@@ -778,19 +778,32 @@ class Version:
             for part in self.parts()])
 
     def step_fit(self):
+        """Merge the parts, fit, commit; the parts are removed only after the
+        commit, so a fit cut short (a job killed, a resume with another
+        scheduling) runs again from them. Parts missing on a resume (removed
+        by an older pipeline before its fit was done) are fetched or rerun,
+        as sweep_fetch does."""
         parts = self.parts()
         if len(parts) > 1:
+            items = [(f"{CONFIG_DIR}/{part}.yml", f"{OUT_DIR}/{part}", self.part_dir(part))
+                     for part in parts]
+            missing = [i for i in items if not self._complete(i[2], i[0])]
+            if missing:
+                self.log(f"{len(missing)} of {len(parts)} sweep parts missing before the "
+                         "fit: fetched again or rerun")
+                self._fetch_all("sweep_jobs", self.data["sweep_sha"], missing)
             self.py("merge_sweeps.py", *[self.part_dir(p) for p in parts],
                     "--out", self.wt / self.sweep / "sweep.json")
             # each part's per-round data beside the sweep (not in git: *.parquet)
             for part in parts:
                 source = self.part_dir(part) / "per_round.parquet"
                 if source.exists():
-                    shutil.move(source, self.wt / self.sweep /
-                                f"per_round_{part.rsplit('_sweep_', 1)[1]}.parquet")
-            shutil.rmtree(self.wt_root / f"{self.stem}.sweep_parts", ignore_errors=True)
+                    shutil.copy2(source, self.wt / self.sweep /
+                                 f"per_round_{part.rsplit('_sweep_', 1)[1]}.parquet")
         self.py("fit_surrogate.py", self.wt / self.sweep)
         self.data["fit_commit"] = self.commit([self.sweep], "sweep")
+        if len(parts) > 1:
+            shutil.rmtree(self.wt_root / f"{self.stem}.sweep_parts", ignore_errors=True)
 
     # -- final run -----------------------------------------------------------
 
