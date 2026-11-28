@@ -4,6 +4,14 @@
 # infra/dais/stages/node-glm53h-2026-11-28.txt. The real campaign of experiment 1, as
 # dais-dsv41h-exp1.yml (the Opus reference's setting, every lineage iterated
 # in every generation: top_k 12) but for the model and the prefix.
+# Scheduling lineages and the tail rule (Levin, 2026-11-28, for compute
+# efficiency; README "Scheduling"): with no pruning, each lineage starts its
+# next version as soon as its own last one ends, rather than waiting for the
+# generation's slowest (GLM's long sessions gain most), and the campaign ends
+# once 75% of the lineages have finished every generation, the rest cut and
+# recorded. Set while job 994876 was in its load stage: if it had already
+# started these campaigns under generations, their resubmission switches
+# them (recorded in the state's setting_changes).
 prefix: pfglmh-exp1-20261128
 reasoning_effort: high
 setting: exp1
@@ -11,6 +19,8 @@ mode: free
 n_fresh: 12
 generations: 6
 top_k: 12
+scheduling: lineages
+stop_when_finished: 0.75
 min_params: 1
 max_params: 5
 sobol_points: 256
