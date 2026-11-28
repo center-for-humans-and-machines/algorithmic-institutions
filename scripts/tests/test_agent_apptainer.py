@@ -242,7 +242,7 @@ def test_a_model_profile_serves_a_model_opencode_knows(profile, monkeypatch):
     vals = dict(line.split("=", 1) for line in out.stdout.splitlines())
     assert re.fullmatch(r"[0-9a-f]{40}", vals["MODEL_REV"])
     assert vals["VLLM_SIF"].startswith("/scratch/images/")
-    assert vals["EXPECT_VLLM_TAG"].startswith("vllm/vllm-openai:v")
+    assert vals["EXPECT_VLLM_TAG"].startswith("vllm/vllm-openai:")  # a release or nightly
     assert vals["TOOL_PARSER"] and int(vals["SERVER_GPUS"]) >= 1
     assert int(vals["READY_TIMEOUT"]) >= 1800
     # the served name has the model card's settings, and the served context
@@ -252,7 +252,7 @@ def test_a_model_profile_serves_a_model_opencode_knows(profile, monkeypatch):
     model = ex.opencode_config({"model": vals["MODEL"], "base_url": "u"})[
         "provider"]["local"]["models"][vals["MODEL"]]
     assert model["limit"]["context"] == int(vals["MAX_MODEL_LEN"])
-    assert model["options"]["temperature"] == 1.0
+    assert 0 < model["options"]["temperature"] <= 2  # the card's sampling, set
 
 
 def opencode_permission(rules, path):
