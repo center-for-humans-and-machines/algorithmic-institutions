@@ -1,0 +1,22 @@
+# Tencent Hy4-FP8 at reasoning effort high (Levin, 2026-11-28: high for every
+# model; high is also the model's own default; REASONING_EFFORT=high in the
+# job, which this file requires: reasoning_effort), stage 2 of
+# infra/dais/stages/node-hy4h-2026-11-28.txt. The load test, experiment 1: smoke size
+# at the real width (12 fresh lineages, the best 4 iterated once), beside its
+# twin of the other experiment (10 agents at once: PF_AGENT_SLOTS).
+prefix: pfhy4hl1-20261128
+reasoning_effort: high
+setting: exp1
+mode: free
+n_fresh: 12
+generations: 1
+top_k: 4
+min_params: 1
+max_params: 5
+sobol_points: 16
+parallel: 12
+error_retries: 1
+retry_wait: 30
+harness: opencode
+model: tencent/Hy4-FP8
+base_url: "{env:PF_LLM_BASE_URL}"

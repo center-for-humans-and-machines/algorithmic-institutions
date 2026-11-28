@@ -1,10 +1,13 @@
-"""Model profiles (infra/dais/model_profiles/*.sh) against LOCAL_MODELS."""
+"""Model profiles (infra/dais/model_profiles/*.sh) against LOCAL_MODELS, and
+the stages files' campaigns against the profiles."""
 
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/policy_finder"))
@@ -36,12 +39,31 @@ def test_a_profile_is_complete_and_matches_its_opencode_entry(path):
     assert ex.LOCAL_MODELS[p["MODEL"]]["limit"]["context"] == int(p["MAX_MODEL_LEN"])
 
 
-def test_hy4_sampling_is_the_model_cards(monkeypatch):
-    monkeypatch.setenv("PF_LLM_CONTEXT", "262144")
+def test_hy4_sampling_and_compaction(monkeypatch):
+    p = profile(ROOT / "infra/dais/model_profiles/hy4-fp8.sh")
+    monkeypatch.setenv("PF_LLM_CONTEXT", p["MAX_MODEL_LEN"])
     conf = ex.opencode_config({"model": "tencent/Hy4-FP8", "base_url": "u"})
     model = conf["provider"]["local"]["models"]["tencent/Hy4-FP8"]
-    # the chat template accepts only "high" and "no_think"
-    assert model["options"] == {"temperature": 0.9, "top_p": 1.0,
-                                "chat_template_kwargs": {"reasoning_effort": "high"}}
+    # the model card's; the effort is the server's default, not set here
+    assert model["options"] == {"temperature": 0.9, "top_p": 1.0}
     assert model["limit"] == {"context": 262144, "input": 262144, "output": 65536}
-    assert conf["compaction"]["reserved"] == 65536 + ex.COMPACTION_MARGIN
+    # sessions get through a version before OpenCode compacts (about 130k)
+    assert 262144 - conf["compaction"]["reserved"] == 131072
+
+
+STAGE_FILES = sorted((ROOT / "infra/dais/stages").glob("node-hy4h-*.txt"))
+
+
+@pytest.mark.parametrize("path", STAGE_FILES, ids=lambda p: p.name)
+def test_hy4_stages_run_its_campaigns_at_effort_high(path):
+    files = [f.split(":")[0] for line in path.read_text().splitlines()
+             if line.startswith("run ") for f in line.split()[4:]]
+    assert files
+    prefixes = set()
+    for f in files:
+        camp = yaml.safe_load((ROOT / f).read_text())
+        assert camp["model"] == "tencent/Hy4-FP8" and camp["reasoning_effort"] == "high"
+        assert camp["base_url"] == "{env:PF_LLM_BASE_URL}"
+        assert re.fullmatch(r"pfhy4h\S+", camp["prefix"])
+        prefixes.add(camp["prefix"])
+    assert len(prefixes) == len(set(files))  # every campaign its own prefix
