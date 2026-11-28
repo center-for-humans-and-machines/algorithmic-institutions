@@ -312,7 +312,7 @@ def test_lineages_do_not_wait_for_each_other(tmp_path, monkeypatch):
     assert starts.index("pf-20990101-2-v4") < starts.index("pf-20990101-1-v2")
     assert campaign.state["scheduling"] == "lineages"
     assert all(g.get("finished") for g in campaign.state["generations"])
-    assert "Scheduling: lineages" in (campaign.dir / "test-campaign.summary.md").read_text()
+    assert "scheduling: lineages" in (campaign.dir / "test-campaign.summary.md").read_text()
 
 
 def test_both_schedulings_run_the_same_versions(tmp_path, monkeypatch):
@@ -359,8 +359,15 @@ def test_scheduling_lineages_needs_no_pruning_and_stays(tmp_path, monkeypatch):
 def test_a_resume_may_switch_to_lineages_and_add_the_rule(tmp_path, monkeypatch):
     # an unpruned campaign started under generations, cut after generation 2
     campaign, fake, _ = unpruned(tmp_path, monkeypatch, "generations")
-    campaign.settings["generations"] = 1
-    campaign.run()
+    calls = []
+
+    def cut():  # the job ends after generation 2
+        calls.append(1)
+        if len(calls) == 2:
+            raise KeyboardInterrupt
+    campaign.summarize = cut
+    with pytest.raises(KeyboardInterrupt):
+        campaign.run()
     campaign, fake, _ = unpruned(tmp_path, monkeypatch, "lineages")
     campaign.settings["stop_when_finished"] = 1.0
     campaign.run()
@@ -483,3 +490,33 @@ def test_a_fresh_campaign_refuses_leftover_tail_markers(tmp_path, monkeypatch):
     (campaign.wt_root / "pf-20990101-2-v3.tail_cut").write_text("old\n")
     with pytest.raises(cm.CampaignError, match="leftover tail-rule markers"):
         campaign.run()
+
+
+def test_the_single_idea_size_is_a_submissions(tmp_path, monkeypatch):
+    real = Path(__file__).resolve().parents[1] / "policy_finder/campaigns/dais-single-exp1.yml"
+    monkeypatch.setenv("PF_MODEL_TAG", "glm-5-3")
+    monkeypatch.setenv("PF_LLM_MODEL", "zai-org/GLM-5.3")
+    for var in ("PF_CHAINS", "PF_CHANGES", "PF_SIZE_TAG"):
+        monkeypatch.delenv(var, raising=False)
+    c = cm.Campaign(real, pf_runs=tmp_path / "a")
+    s = c.settings
+    assert (s["prefix"], s["n_fresh"], s["top_k"], s["parallel"], s["generations"]) == (
+        "pfsi1-exp1-glm-5-3", 20, 20, 20, 20)  # the default: 20 x 20, as before
+    monkeypatch.setenv("PF_CHAINS", "10")
+    monkeypatch.setenv("PF_CHANGES", "10")
+    monkeypatch.setenv("PF_SIZE_TAG", "-c10x10")  # campaign.slurm.sh's
+    c = cm.Campaign(real, pf_runs=tmp_path / "b")
+    s = c.settings
+    assert (s["prefix"], s["n_fresh"], s["top_k"], s["parallel"], s["generations"]) == (
+        "pfsi1-exp1-glm-5-3-c10x10", 10, 10, 10, 10)
+    monkeypatch.setenv("PF_CHAINS", "ten")
+    with pytest.raises(cm.CampaignError, match="not a whole number"):
+        cm.Campaign(real, pf_runs=tmp_path / "c")
+
+
+def test_a_started_campaign_keeps_its_size(tmp_path, monkeypatch):
+    campaign, _ = make(tmp_path, monkeypatch, top_k=4, scheduling="lineages")
+    campaign.run()
+    assert campaign.state["size"] == {"lineages": 4, "generations": 2}
+    with pytest.raises(cm.CampaignError, match="ran with 4 lineages and 2 generations"):
+        make(tmp_path, monkeypatch, top_k=4, scheduling="lineages", generations=3)[0].run()
