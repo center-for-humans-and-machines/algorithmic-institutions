@@ -113,9 +113,12 @@ class CampaignError(Exception):
 #: the campaign is loaded: one file then serves every model, the job naming
 #: the served model (PF_LLM_MODEL) and a short tag for the prefix
 #: (PF_MODEL_TAG; infra/dais/campaign.slurm.sh). `base_url` is not among
-#: them: OpenCode reads it from the agent's environment itself.
-ENV_KEYS = ("prefix", "model")
-ENV_REF = re.compile(r"\{env:([A-Za-z_][A-Za-z0-9_]*)\}")
+#: them: OpenCode reads it from the agent's environment itself. The sizes may
+#: too (a submission's PF_CHAINS and PF_CHANGES for the single-idea files),
+#: with a default, `{env:NAME:-20}`; they must expand to whole numbers.
+ENV_KEYS = ("prefix", "model", "n_fresh", "top_k", "generations", "parallel")
+INT_KEYS = ("n_fresh", "top_k", "generations", "parallel")
+ENV_REF = re.compile(r"\{env:([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 #: A prefix as new_instance.sh accepts instance names
 PREFIX = re.compile(r"[a-z0-9][a-z0-9_-]*")
 
@@ -127,10 +130,17 @@ def expand_env(value, key, path):
 
     def sub(match):
         found = os.environ.get(match.group(1))
+        if not found and match.group(2) is not None:
+            return match.group(2)  # the default, `{env:NAME:-default}`
         if not found:
             raise CampaignError(f"{path}: {key} names {match.group(1)}, which is not set")
         return found
-    return ENV_REF.sub(sub, value)
+    out = ENV_REF.sub(sub, value)
+    if key in INT_KEYS:
+        if not out.isdigit() or int(out) < 1:
+            raise CampaignError(f"{path}: {key} is {out!r}, not a whole number >= 1")
+        return int(out)
+    return out
 
 
 def check_harness(s, path):
@@ -218,6 +228,20 @@ class Campaign:
         if others:
             raise CampaignError(f"{self.path}: its state holds lineages of another prefix "
                                 f"than {self.settings['prefix']}: {', '.join(others[:3])}")
+        # the campaign's size (chains, changes): a submission's, never changed
+        # once it started
+        size = {"lineages": self.settings["n_fresh"],
+                "generations": self.settings["generations"]}
+        # (a state from before sizes were recorded is stamped: another size
+        # than its own has another prefix, which the check above refuses)
+        if self.state["generations"] and self.state.get("size"):
+            recorded = self.state["size"]
+            if recorded != size:
+                raise CampaignError(f"{self.path}: its state ran with {recorded['lineages']}"
+                                    f" lineages and {recorded['generations']} generations "
+                                    f"after the first; this run asks for {size['lineages']}"
+                                    f" and {size['generations']}")
+        self.state["size"] = size
         if "reasoning_effort" not in self.state:
             if self.state["generations"] and effort is not None:
                 raise CampaignError(f"{self.path}: its state started without a recorded "
@@ -509,7 +533,8 @@ class Campaign:
         self.check_scheduling()
         self.save()
         total = 1 + self.settings["generations"]
-        self.log(f"scheduling {self.settings['scheduling']}, {total} generations"
+        self.log(f"{self.settings['n_fresh']} lineages, scheduling "
+                 f"{self.settings['scheduling']}, {total} generations"
                  + (f", stop_when_finished {self.settings['stop_when_finished']}"
                     if self.settings["stop_when_finished"] is not None else ""))
         if self.settings["scheduling"] == "lineages":
@@ -805,7 +830,9 @@ class Campaign:
         agent_head = (" agent: OpenCode catalogue $, tokens in / cached / out (k) |"
                       if opencode else " agent, API-equivalent $ |")
         lines = [f"# Campaign {self.path.stem}", "",
-                 f"Scheduling: {self.state.get('scheduling') or 'generations'}"
+                 f"Size: {self.settings['n_fresh']} lineages x "
+                 f"{1 + self.settings['generations']} generations; "
+                 f"scheduling: {self.state.get('scheduling') or 'generations'}"
                  + (f", reasoning effort {self.state['reasoning_effort']}"
                     if self.state.get("reasoning_effort") else "")
                  + (f", ended by the tail rule (stop_when_finished "
