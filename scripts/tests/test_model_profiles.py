@@ -67,3 +67,15 @@ def test_hy4_stages_run_its_campaigns_at_effort_high(path):
         assert re.fullmatch(r"pfhy4h\S+", camp["prefix"])
         prefixes.add(camp["prefix"])
     assert len(prefixes) == len(set(files))  # every campaign its own prefix
+
+
+def test_hy4_real_campaigns_run_by_lineages_within_the_slots():
+    path = ROOT / "infra/dais/stages/node-hy4h-real.txt"
+    run = next(line for line in path.read_text().splitlines() if line.startswith("run "))
+    camps = [yaml.safe_load((ROOT / f.split(":")[0]).read_text())
+             for f in run.split()[4:]]
+    assert all(c["scheduling"] == "lineages" and c["stop_when_finished"] == 0.75
+               for c in camps)
+    # the job's 10 agent slots (hy4-fp8.sh) are shared: no campaign takes
+    # the other's (infra/dais/README.md, Scheduling)
+    assert sum(c["parallel"] for c in camps) <= 10
