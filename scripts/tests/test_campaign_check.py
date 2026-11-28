@@ -113,3 +113,22 @@ def test_loop_stops_and_expired_runs_are_counted_in_a_scored_version(
     assert cc.main() == 1  # the expired run of a version that scored still counts
     assert json.loads(out.read_text())["tool_loop_stops"] == ["pfx-1 apt-1 (20x write)"]
     assert "runs stopped in a loop of failing tool calls: 1" in capsys.readouterr().out
+
+
+def test_a_version_cut_by_the_tail_rule_is_finished(tmp_path, monkeypatch, capsys):
+    import sys
+    wt = tmp_path / "worktrees"
+    (wt / "pfx-1/.claude").mkdir(parents=True)
+    (wt / "pfx-1/.claude/policy_finder.json").write_text(json.dumps({"version": 1}))
+    (wt / "pfx-1.state.json").write_text(json.dumps({
+        "status": "stopped_tail", "done": ["export"], "error": "cut by the tail rule",
+        "data": {"agent_runs": [{"run_id": "apt-1", "status": "failed", "tail_cut": True,
+                                 "result": {"seconds": 900, "timed_out": True}}]}}))
+    monkeypatch.setenv("PF_RUNS", str(tmp_path))
+    out = tmp_path / "limits.json"
+    monkeypatch.setattr(sys, "argv", ["campaign_check.py", "resume", "pfx-1", "--expect",
+                                      "finished", "--no-limit-stops", "--json-out", str(out)])
+    assert cc.main() == 0  # neither a failure nor a limit stop
+    report = json.loads(out.read_text())
+    assert report["time_limit_stops"] == [] and report["tail_cut_runs"] == ["pfx-1 apt-1"]
+    assert report["agent_run_seconds"] == {}  # the stopped run is in no count

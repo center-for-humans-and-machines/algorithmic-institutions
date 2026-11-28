@@ -523,3 +523,26 @@ def test_reevaluate_refuses_slices_of_another_seed(tmp_path, monkeypatch):
     monkeypatch.setattr(rv, "git", lambda *a, **k: "othersha")
     with pytest.raises(SystemExit, match="commit"):
         rv.check_resume(args, out, 15)
+
+
+def test_reevaluate_reports_lineages_of_different_length_and_the_tail_rule():
+    # lineage b was cut by the tail rule at generation 2, c never iterated
+    def row(lineage, g, rec):
+        return {"generation": g, "lineage": lineage, "stem": f"{lineage}-v{g}",
+                "status": "scored" if rec is not None else "no final", "recorded": rec,
+                "recorded_se": 1.0, "reevaluated": rec, "reevaluated_se": 0.3}
+    rows = [row("a", 1, 60.0), row("b", 1, 62.0), row("a", 2, 63.0), row("b", 2, None),
+            row("a", 3, 64.0)]
+    slices = {r["stem"]: [(r["recorded"] + d, 1.0) for d in (-1, 0, 1, 0)]
+              for r in rows if r["recorded"] is not None}
+    points = rv.curve(rows, slices)
+    assert [p["lineages_reached"] for p in points] == [2, 2, 1]
+    notes = rv.tail_notes(["a", "b"], {"b": 2}, points, rows)
+    assert notes == {"cut_lineages": {"b": 2}}
+    assert [p["lineages_cut_here"] for p in points] == [0, 1, 0]
+    only_b = [r for r in rows if r["lineage"] == "b"]
+    notes = rv.tail_notes(["b"], {"b": 2}, rv.curve(only_b, slices), only_b)
+    assert notes["tail_note"].endswith("covers generations up to 1")
+    assert "cut by the tail rule" in rv.report(points, {
+        "improvement": 1.0, "improvement_se": 0.1, "bar_70": 0.7, "robust": {},
+        "tail_note": "every lineage of this result was cut by the tail rule"})
