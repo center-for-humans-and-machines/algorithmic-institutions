@@ -37,13 +37,18 @@ REASONING_PARSER=hy_v4
 # Served 262,144 with an output limit of 32,768 (LOCAL_MODELS): OpenCode
 # compacts at 262,144 - 32,768 - 65,536 = 163,840 (job 995184's smoke
 # sessions peaked at 120k-133k and each compacted once under the earlier
-# 65,536, two at the compaction point 131,072). The cache holds about 10 sessions of 50k live tokens, so
-# both steps run 10 agents at once (PF_AGENT_SLOTS=10); more would make vLLM
-# preempt and recompute steadily. The README's rule that the campaigns'
-# parallel add up to at most the slots is deliberately not kept for this
-# model: the real campaigns keep parallel 12 each (single-idea 20 each) over
-# the 10 slots, first come first served, so that when the tail rule ends one
-# campaign early the other takes its slots; the slots only queue versions.
+# 65,536, two at the compaction point 131,072).
+# Agent slots: 4 (PF_AGENT_SLOTS=4, AGENT_CORES=4), measured, in both steps.
+# The cache holds about 10 sessions of 50k tokens, but with 10 agents the
+# server thrashed (the first real-stage job: 4 requests running and 4-6
+# waiting, the cache 70-89% full, 41-95 generated tokens/s, no version done
+# in 40 minutes); with 4 (job 995756, from 21:02) it runs 4 requests with
+# none waiting at 260-300 tokens/s and scored 28 versions in 3.3 hours.
+# The README's rule that the campaigns' parallel add up to at most the slots
+# is deliberately not kept for this model: the real campaigns keep parallel
+# 12 each (single-idea 20 each) over the slots, first come first served, so
+# that when the tail rule ends one campaign early the other takes its slots;
+# the slots only queue versions.
 MODEL_VLLM_ARGS=""
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-262144}"
 MOE_BACKEND=auto
