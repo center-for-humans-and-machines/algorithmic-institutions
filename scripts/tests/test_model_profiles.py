@@ -46,9 +46,10 @@ def test_hy4_sampling_and_compaction(monkeypatch):
     model = conf["provider"]["local"]["models"]["tencent/Hy4-FP8"]
     # the model card's; the effort is the server's default, not set here
     assert model["options"] == {"temperature": 0.9, "top_p": 1.0}
-    assert model["limit"] == {"context": 262144, "input": 262144, "output": 65536}
-    # sessions get through a version before OpenCode compacts (about 130k)
-    assert 262144 - conf["compaction"]["reserved"] == 131072
+    assert model["limit"] == {"context": 262144, "input": 262144, "output": 32768}
+    # sessions get through a version before OpenCode compacts (they peaked
+    # at 120k-133k in the smoke campaigns)
+    assert 262144 - conf["compaction"]["reserved"] == 163840
 
 
 STAGE_FILES = sorted((ROOT / "infra/dais/stages").glob("node-hy4h-*.txt"))
@@ -76,6 +77,6 @@ def test_hy4_real_campaigns_run_by_lineages_within_the_slots():
              for f in run.split()[4:]]
     assert all(c["scheduling"] == "lineages" and c["stop_when_finished"] == 0.75
                for c in camps)
-    # the job's 10 agent slots (hy4-fp8.sh) are shared: no campaign takes
-    # the other's (infra/dais/README.md, Scheduling)
-    assert sum(c["parallel"] for c in camps) <= 10
+    # each may use all of the job's 10 agent slots (hy4-fp8.sh), which cap
+    # the total, first come first served: one ending early frees them
+    assert all(c["parallel"] >= 10 for c in camps)

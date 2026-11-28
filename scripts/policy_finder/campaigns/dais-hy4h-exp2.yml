@@ -9,8 +9,8 @@
 # scheduling lineages, each lineage starting its next version as soon as
 # its own last one is done, and the tail rule: the campaign ends once 75%
 # of its lineages have finished, the slow rest cut and recorded. parallel
-# 5: the two campaigns share the job's 10 agent slots (hy4-fp8.sh), and
-# their parallel must not add up to more (infra/dais/README.md, Scheduling).
+# 12 with the job's 10 agent slots, first come first served: when one
+# campaign ends early, the other takes its slots (hy4-fp8.sh).
 prefix: pfhy4h-exp2-20261128
 reasoning_effort: high
 setting: exp2
@@ -23,7 +23,7 @@ stop_when_finished: 0.75
 min_params: 1
 max_params: 5
 sobol_points: 256
-parallel: 5
+parallel: 12
 error_retries: 3
 retry_wait: 600
 summarize: null
