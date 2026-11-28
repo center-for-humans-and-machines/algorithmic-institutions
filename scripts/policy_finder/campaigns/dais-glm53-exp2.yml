@@ -1,0 +1,33 @@
+# GLM-5.3 at reasoning effort high (Levin, 2026-11-28: high for every model;
+# the model's own default is max; REASONING_EFFORT=high in the job, which this
+# file requires: reasoning_effort), stage 3 of
+# infra/dais/stages/node-glm53h-2026-11-28.txt. The real campaign of experiment 2, as
+# dais-dsv41h-exp2.yml (the Opus reference's setting, every lineage iterated
+# in every generation: top_k 12) but for the model and the prefix.
+# Scheduling lineages and the tail rule (Levin, 2026-11-28, for compute
+# efficiency; README "Scheduling"): with no pruning, each lineage starts its
+# next version as soon as its own last one ends, rather than waiting for the
+# generation's slowest (GLM's long sessions gain most), and the campaign ends
+# once 75% of the lineages have finished every generation, the rest cut and
+# recorded. Set while job 994876 was in its load stage: if it had already
+# started these campaigns under generations, their resubmission switches
+# them (recorded in the state's setting_changes).
+prefix: pfglmh-exp2-20261128
+reasoning_effort: high
+setting: exp2
+mode: free
+n_fresh: 12
+generations: 6
+top_k: 12
+scheduling: lineages
+stop_when_finished: 0.75
+min_params: 1
+max_params: 5
+sobol_points: 256
+parallel: 12
+error_retries: 3
+retry_wait: 600
+summarize: null
+harness: opencode
+model: zai-org/GLM-5.3
+base_url: "{env:PF_LLM_BASE_URL}"
