@@ -39,7 +39,7 @@ make_tree() {  # a fresh fake checkout in $T/repo
   git -C "$T/repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
   cat > "$T/repo/infra/dais/common.sh" <<'EOF'
 PF_HERE="$PF_REPO/infra/dais"
-SIM_SIF=/dev/null SIM_SIF_SHA256=x AGENT_SIF=/dev/null AGENT_SIF_SHA256=x MODEL=m MODEL_REV=r VLLM_SIF=/dev/null MAX_MODEL_LEN=131072
+SIM_SIF=/dev/null SIM_SIF_SHA256=x AGENT_SIF=/dev/null AGENT_SIF_SHA256=x MODEL=m MODEL_TAG=m MODEL_REV=r VLLM_SIF=/dev/null MAX_MODEL_LEN=131072
 init_run() { PF_RUN="$PF_SCRATCH/run"; mkdir -p "$PF_RUN/tmp"; BG_PIDS=(); }
 cleanup() { local p; for p in "${BG_PIDS[@]}"; do kill "$p" 2>/dev/null || true; done; }
 assert_vllm_image() { :; }

@@ -136,6 +136,19 @@ export SIM_SIF_SHA256 AGENT_SIF_SHA256 MODEL MODEL_REV
 # preflight expands the prefixes of the job's campaigns
 export PF_LLM_MODEL="$MODEL" PF_MODEL_TAG="$MODEL_TAG"
 echo "campaign files' {env:PF_LLM_MODEL} = $MODEL, {env:PF_MODEL_TAG} = $MODEL_TAG"
+# the single-idea campaigns' size, a submission's: PF_CHAINS chains and
+# PF_CHANGES changes per chain (20 and 20 by default); another size than the
+# default is part of their prefix ({env:PF_SIZE_TAG})
+export PF_CHAINS="${PF_CHAINS:-20}" PF_CHANGES="${PF_CHANGES:-20}"
+for v in "$PF_CHAINS" "$PF_CHANGES"; do
+  [[ "$v" =~ ^[1-9][0-9]*$ ]] || { echo "FATAL: PF_CHAINS and PF_CHANGES are whole numbers" >&2; exit 2; }
+done
+if [ "$PF_CHAINS" = 20 ] && [ "$PF_CHANGES" = 20 ]; then
+  export PF_SIZE_TAG=""
+else
+  export PF_SIZE_TAG="-c${PF_CHAINS}x${PF_CHANGES}"
+fi
+echo "single-idea size: $PF_CHAINS chains x $PF_CHANGES changes (prefix suffix '${PF_SIZE_TAG}')"
 if [ "$MODE" = stages ]; then
   mapfile -t JOB_CAMPAIGNS < <(grep -v '^[[:space:]]*#' "$STAGES" \
     | grep -o '[^[:space:]]*\.yml' | sort -u)
