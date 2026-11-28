@@ -4,6 +4,13 @@
 # infra/dais/stages/node-hy4h-2026-11-28.txt. The real campaign of experiment 1, as
 # dais-dsv41h-exp1.yml (the Opus reference's setting, every lineage iterated
 # in every generation: top_k 12) but for the model and the prefix.
+# Since the resubmission of the real stage after job 995184 (2026-11-28,
+# Levin: every model's real campaigns, for compute efficiency):
+# scheduling lineages, each lineage starting its next version as soon as
+# its own last one is done, and the tail rule: the campaign ends once 75%
+# of its lineages have finished, the slow rest cut and recorded. parallel
+# 5: the two campaigns share the job's 10 agent slots (hy4-fp8.sh), and
+# their parallel must not add up to more (infra/dais/README.md, Scheduling).
 prefix: pfhy4h-exp1-20261128
 reasoning_effort: high
 setting: exp1
@@ -11,10 +18,12 @@ mode: free
 n_fresh: 12
 generations: 6
 top_k: 12
+scheduling: lineages
+stop_when_finished: 0.75
 min_params: 1
 max_params: 5
 sobol_points: 256
-parallel: 12
+parallel: 5
 error_retries: 3
 retry_wait: 600
 summarize: null
