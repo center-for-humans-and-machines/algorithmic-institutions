@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import threading
 from pathlib import Path
 
 import pytest
@@ -257,3 +258,203 @@ def test_a_state_of_another_prefix_or_without_an_effort_is_refused(tmp_path, mon
     campaign.state["generations"][0]["members"][0]["name"] = "pf-other-1"
     with pytest.raises(cm.CampaignError, match="another prefix"):
         campaign.check_effort()
+
+
+# -- scheduling lineages: no barrier without pruning ---------------------------
+
+def unpruned(tmp_path, monkeypatch, scheduling, slow=None, outcomes=None, pools=None):
+    """4 lineages, 3 generations after the first, no pruning; `slow`: the
+    lineage whose versions take longer (make() stubs time.sleep)."""
+    campaign, fake = make(tmp_path, monkeypatch, outcomes=outcomes, pools=pools, n_fresh=4,
+                          top_k=4, generations=3, parallel=4, scheduling=scheduling)
+    run = fake.__call__
+    starts = []
+
+    def execute(args, out):
+        stem = Path(out).name.replace(".campaign.out", "")
+        starts.append(stem)
+        if slow and (stem.startswith(slow + "-v") or stem == slow):
+            threading.Event().wait(0.3)
+        return run(args, out)
+    monkeypatch.setattr(campaign, "execute", execute)
+    return campaign, fake, starts
+
+
+def test_lineages_do_not_wait_for_each_other(tmp_path, monkeypatch):
+    campaign, _, starts = unpruned(tmp_path, monkeypatch, "lineages", slow="pf-20990101-1")
+    campaign.run()
+    # the fast lineages finished all 4 versions before the slow one's second
+    assert starts.index("pf-20990101-2-v4") < starts.index("pf-20990101-1-v2")
+    assert campaign.state["scheduling"] == "lineages"
+    assert all(g.get("finished") for g in campaign.state["generations"])
+    assert "Scheduling: lineages" in (campaign.dir / "test-campaign.summary.md").read_text()
+
+
+def test_both_schedulings_run_the_same_versions(tmp_path, monkeypatch):
+    pools = {"pf-20990101-2": 70, "pf-20990101-3-v2": 72, "pf-20990101-1-v3": 50}
+    results = {}
+    for scheduling in ("generations", "lineages"):
+        campaign, _, _ = unpruned(tmp_path / scheduling, monkeypatch, scheduling,
+                                  pools=pools)
+        campaign.run()
+        results[scheduling] = (
+            [sorted(g) for g in stems(campaign)],
+            {r["stem"]: (r["status"], r["pool"]) for r in campaign.rows()})
+    assert results["generations"] == results["lineages"]
+    assert results["lineages"][0][3] == sorted(f"pf-20990101-{i}-v4" for i in range(1, 5))
+
+
+def test_a_resume_continues_each_lineage_where_it_was(tmp_path, monkeypatch):
+    # lineage 3's second version fails to start: the campaign stops with the
+    # lineages at different versions
+    outcomes = {"pf-20990101-3-v2": [("crash",), ("scored", 61.0)]}
+    campaign, fake, _ = unpruned(tmp_path, monkeypatch, "lineages", outcomes=outcomes)
+    with pytest.raises(cm.CampaignError, match="pf-20990101-3-v2: start failed"):
+        campaign.run()
+    campaign, fake, starts = unpruned(tmp_path, monkeypatch, "lineages", outcomes=outcomes)
+    campaign.run()
+    assert all(g.get("finished") for g in campaign.state["generations"])
+    assert len(campaign.state["generations"]) == 4
+    # every version started once in all (the crashed one twice)
+    ran = [c[1:] for c in fake.commands]
+    assert sum(1 for s in starts if s == "pf-20990101-3-v2") == 1
+    assert len(ran) == len(starts)
+
+
+def test_scheduling_lineages_needs_no_pruning_and_stays(tmp_path, monkeypatch):
+    with pytest.raises(cm.CampaignError, match="needs no pruning"):
+        make(tmp_path / "a", monkeypatch, scheduling="lineages")  # top_k 2 < n_fresh 4
+    campaign, _ = make(tmp_path / "b", monkeypatch)
+    campaign.run()
+    assert campaign.state["scheduling"] == "generations"
+    with pytest.raises(cm.CampaignError, match="ran pruned generations"):
+        make(tmp_path / "b", monkeypatch, top_k=4, scheduling="lineages")[0].run()
+
+
+def test_a_resume_may_switch_to_lineages_and_add_the_rule(tmp_path, monkeypatch):
+    # an unpruned campaign started under generations, cut after generation 2
+    campaign, fake, _ = unpruned(tmp_path, monkeypatch, "generations")
+    campaign.settings["generations"] = 1
+    campaign.run()
+    campaign, fake, _ = unpruned(tmp_path, monkeypatch, "lineages")
+    campaign.settings["stop_when_finished"] = 1.0
+    campaign.run()
+    changes = [(c["setting"], c["from"], c["to"]) for c in campaign.state["setting_changes"]]
+    assert changes == [("scheduling", "generations", "lineages"),
+                       ("stop_when_finished", None, 1.0)]
+    assert len(stems(campaign)) == 4 and all(len(g) == 4 for g in stems(campaign))
+    assert all(len([c for c in fake.commands if c[1:2] == [f"pf-20990101-{i}"]]) == 0
+               for i in range(1, 5))  # nothing of the first run ran again
+
+
+def test_lineages_back_to_generations_only_at_one_version(tmp_path, monkeypatch):
+    outcomes = {"pf-20990101-3-v2": [("crash",), ("scored", 61.0)]}
+    campaign, _, _ = unpruned(tmp_path, monkeypatch, "lineages", outcomes=outcomes)
+    with pytest.raises(cm.CampaignError):
+        campaign.run()
+    campaign, _, _ = unpruned(tmp_path, monkeypatch, "generations", outcomes=outcomes)
+    with pytest.raises(cm.CampaignError, match="cannot resume under generations"):
+        campaign.run()
+
+
+# -- the tail rule (stop_when_finished) ------------------------------------------
+
+def tailed(tmp_path, monkeypatch, slow=("pf-20990101-3", "pf-20990101-4"), wait=1.0,
+           **settings):
+    """4 lineages, 3 versions each, stop_when_finished 0.5; the `slow`
+    lineages' versions sit in their agent step until the campaign's marker
+    cuts them (as pipeline.py does: stopped_tail) or `wait` seconds pass."""
+    settings = {"stop_when_finished": 0.5, **settings}
+    campaign, fake = make(tmp_path, monkeypatch, n_fresh=4, top_k=4, generations=2,
+                          parallel=4, scheduling="lineages", **settings)
+    run = fake.__call__
+
+    def execute(args, out):
+        stem = Path(out).name.replace(".campaign.out", "")
+        name = next((n for n in slow if stem == n or stem.startswith(n + "-v")), None)
+        if name:
+            version = 1 if stem == name else int(stem.rsplit("-v", 1)[1])
+            conf = campaign.wt_root / name / ".claude/policy_finder.json"
+            conf.parent.mkdir(parents=True, exist_ok=True)
+            conf.write_text(json.dumps({"name": name, "version": version, "rule_name": stem}))
+            state_path = campaign.wt_root / f"{stem}.state.json"
+            state_path.write_text(json.dumps({"status": "running", "done": ["export"],
+                                              "data": {}}))
+            marker = campaign.wt_root / f"{stem}.tail_cut"
+            for _ in range(int(wait / 0.05)):
+                if marker.exists():
+                    state_path.write_text(json.dumps({
+                        "status": "stopped_tail", "done": ["export"],
+                        "error": marker.read_text().strip(), "data": {}}))
+                    return 1
+                threading.Event().wait(0.05)
+            # not cut: the fake pipeline runs the version from its start
+            if version == 1:
+                conf.unlink()
+            else:
+                conf.write_text(json.dumps({"name": name, "version": version - 1,
+                                            "rule_name": cm.stem_of(name, version - 1)}))
+        return run(args, out)
+    monkeypatch.setattr(campaign, "execute", execute)
+    return campaign, fake
+
+
+def test_the_tail_rule_cuts_at_its_threshold(tmp_path, monkeypatch):
+    campaign, _ = tailed(tmp_path, monkeypatch)
+    campaign.run()
+    tail = campaign.state["tail"]
+    log = (campaign.dir / "test-campaign.log").read_text()
+    # not before the second lineage finished every generation
+    fired = log.index("tail rule:")
+    assert log.index("pf-20990101-1-v3: scored") < fired
+    assert log.index("pf-20990101-2-v3: scored") < fired
+    assert tail["finished_lineages"] == ["pf-20990101-1", "pf-20990101-2"]
+    assert tail["lineages"] == {
+        "pf-20990101-1": {"completed": 3, "cut_at": None},
+        "pf-20990101-2": {"completed": 3, "cut_at": None},
+        "pf-20990101-3": {"completed": 0, "cut_at": 1},
+        "pf-20990101-4": {"completed": 0, "cut_at": 1}}
+    assert sorted(tail["not_started"]) == ["pf-20990101-3-v2", "pf-20990101-3-v3",
+                                           "pf-20990101-4-v2", "pf-20990101-4-v3"]
+    # the generations keep what ran, every one finished
+    assert stems(campaign)[1] == ["pf-20990101-1-v2", "pf-20990101-2-v2"]
+    assert all(g.get("finished") for g in campaign.state["generations"])
+    statuses = {r["stem"]: r["status"] for r in campaign.rows()}
+    assert statuses["pf-20990101-3"] == statuses["pf-20990101-4"] == "stopped_tail"
+    assert "ended by the tail rule" in (campaign.dir / "test-campaign.summary.md").read_text()
+
+
+def test_the_tail_rule_is_remembered_on_resume(tmp_path, monkeypatch):
+    # a job killed after the rule fired, before it marked anything: the slow
+    # lineages' first versions are still running in their agent step
+    campaign, _ = tailed(tmp_path, monkeypatch)
+    monkeypatch.setattr(campaign, "stop_cut_agents", lambda total: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        campaign.run()
+    for n in (3, 4):  # their pipelines died with the job
+        (campaign.wt_root / f"pf-20990101-{n}.state.json").write_text(json.dumps(
+            {"status": "running", "done": ["export"], "data": {}}))
+    assert "tail" in json.loads(campaign.state_path.read_text())
+    campaign, fake = tailed(tmp_path, monkeypatch)
+    campaign.run()
+    # the cut lineages resumed only into their cut, the finished ones not at all
+    assert [c for c in fake.commands] == []
+    assert campaign.state["tail"]["lineages"]["pf-20990101-3"]["cut_at"] == 1
+    assert all(g.get("finished") for g in campaign.state["generations"])
+
+
+def test_the_tail_rule_is_off_by_default_and_needs_lineages(tmp_path, monkeypatch):
+    campaign, _ = tailed(tmp_path / "off", monkeypatch, stop_when_finished=None, wait=0.2)
+    campaign.run()
+    assert "tail" not in campaign.state
+    assert len(stems(campaign)) == 3 and all(len(g) == 4 for g in stems(campaign))
+    with pytest.raises(cm.CampaignError, match="needs scheduling lineages"):
+        make(tmp_path / "gen", monkeypatch, stop_when_finished=0.75)
+
+
+def test_a_fresh_campaign_refuses_leftover_tail_markers(tmp_path, monkeypatch):
+    campaign, _ = tailed(tmp_path, monkeypatch)
+    campaign.wt_root.mkdir(parents=True, exist_ok=True)
+    (campaign.wt_root / "pf-20990101-2-v3.tail_cut").write_text("old\n")
+    with pytest.raises(cm.CampaignError, match="leftover tail-rule markers"):
+        campaign.run()
