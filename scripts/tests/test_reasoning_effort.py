@@ -64,3 +64,21 @@ def test_glm_efforts_are_its_chat_templates(effort, shown, prompt):
 def test_glm_takes_no_other_effort(effort):
     code, _, err = resolve(effort, profile=GLM)
     assert code == 2 and "FATAL: reasoning effort" in err
+
+
+HY4 = DAIS / "model_profiles/hy4-fp8.sh"
+
+
+@pytest.mark.parametrize("effort, shown", [(None, "high"), ("high", "high"),
+                                           ("no_think", "no_think")])
+def test_hy4_efforts_are_its_chat_templates(effort, shown):
+    # the template renders "...reasoning_effort:<effort>" in the system turn
+    code, (resolved, args, check), _ = resolve(effort, profile=HY4)
+    assert code == 0 and resolved == shown and check == f"reasoning_effort:{shown}"
+    assert args == '--default-chat-template-kwargs {"reasoning_effort":"%s"}' % shown
+
+
+@pytest.mark.parametrize("effort", ["max", "low", "50", "none"])
+def test_hy4_takes_no_other_effort(effort):
+    code, _, err = resolve(effort, profile=HY4)
+    assert code == 2 and "FATAL: reasoning effort" in err
