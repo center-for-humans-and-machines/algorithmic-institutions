@@ -185,3 +185,45 @@ def test_a_cut_while_waiting_for_a_slot_starts_no_run(version, monkeypatch):
     monkeypatch.setattr(pl.agent_runner, "start", lambda *a, **k: pytest.fail("started"))
     with pytest.raises(pl.TailCut):
         version.step_agent()
+
+
+def test_a_fit_cut_short_reruns_its_missing_sweep_parts(tmp_path, monkeypatch):
+    # pfsi1-exp1-dsv41-high-13-v11 (job 994603 cancelled in its fit, at
+    # 20:39): its state says the sweep was fetched, but its parts are gone
+    stem, name = "pfsi1-exp1-dsv41-high-13-v11", "pfsi1-exp1-dsv41-high-13"
+    monkeypatch.setenv("PF_RUNS", str(tmp_path))
+    monkeypatch.delenv("PF_WORKTREE_ROOT", raising=False)
+    conf = tmp_path / f"worktrees/{name}/.claude/policy_finder.json"
+    conf.parent.mkdir(parents=True)
+    conf.write_text(json.dumps({"name": name, "rule_name": stem, "version": 11,
+                                "harness": "opencode", "model": "q/c", "setting": "exp1"}))
+    state = json.loads((Path(__file__).parent / "fixtures/state_fit_without_parts.json")
+                       .read_text())
+    (tmp_path / f"worktrees/{stem}.state.json").write_text(json.dumps(state))
+    v = pl.Version(name)
+    submitted, merged = [], []
+
+    def fetch(sha, remote, local, key=None):
+        if remote not in submitted:  # the first run's outputs are gone too
+            raise pl.cluster_proxy.NoOutput(remote)
+        Path(local).mkdir(parents=True, exist_ok=True)
+        part = Path(remote).name
+        (Path(local) / "sweep.json").write_text(json.dumps(
+            {"points": [{"name": f"{stem}_s{part}"}]}))
+        return 1
+
+    def submit(config, sha, run_group=None):
+        submitted.append(config.replace(pl.CONFIG_DIR, pl.OUT_DIR).replace(".yml", ""))
+        return f"job-{len(submitted)}"
+    monkeypatch.setattr(pl.cluster_proxy, "fetch", fetch)
+    monkeypatch.setattr(pl.cluster_proxy, "submit", submit)
+    monkeypatch.setattr(pl.cluster_proxy, "wait", lambda jobs: None)
+    monkeypatch.setattr(pl.cluster_proxy, "lost", lambda job: False)
+    monkeypatch.setattr(v, "py", lambda *a: merged.append(a))
+    monkeypatch.setattr(v, "commit", lambda paths, what: "c0ffee")
+    v.step_fit()
+    assert len(submitted) == 32  # every missing part rerun once
+    assert all(len(jobs) == 2 for jobs in v.data["sweep_jobs"].values())
+    assert merged[0][0] == "merge_sweeps.py" and merged[1][0] == "fit_surrogate.py"
+    assert v.data["fit_commit"] == "c0ffee"
+    assert not (v.wt_root / f"{stem}.sweep_parts").exists()  # removed after the commit
