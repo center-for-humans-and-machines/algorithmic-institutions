@@ -323,6 +323,17 @@ LOCAL_MODELS = {
         "options": {"temperature": 1.0, "top_p": 1.0},
         "limit": {"context": 1048576, "output": 262144},
     },
+    # huggingface.co/tencent/Hy4-FP8 (revision 78037597), "Recommended
+    # parameters": temperature 0.9, top_p 1.0 (also generation_config.json).
+    # The effort is the server's default, chosen per job (REASONING_EFFORT;
+    # high or no_think, the profile's default high), as is the context
+    # (262,144: infra/dais/model_profiles/hy4-fp8.sh). The card gives no
+    # output limit; 65,536 per step is ours: OpenCode compacts at
+    # 262,144 - 65,536 - 65,536 = 131,072 tokens.
+    "tencent/Hy4-FP8": {
+        "options": {"temperature": 0.9, "top_p": 1.0},
+        "limit": {"context": 262144, "output": 65536},
+    },
 }
 #: Tokens OpenCode keeps free before it compacts (its `compaction.reserved`),
 #: beyond the output limit: room for the tool results one step adds (one
