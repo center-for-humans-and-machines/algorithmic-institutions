@@ -77,6 +77,6 @@ def test_hy4_real_campaigns_run_by_lineages_within_the_slots():
              for f in run.split()[4:]]
     assert all(c["scheduling"] == "lineages" and c["stop_when_finished"] == 0.75
                for c in camps)
-    # each may use all of the job's 10 agent slots (hy4-fp8.sh), which cap
+    # each may use all of the job's agent slots (4, hy4-fp8.sh), which cap
     # the total, first come first served: one ending early frees them
-    assert all(c["parallel"] >= 10 for c in camps)
+    assert all(c["parallel"] >= 4 for c in camps)
