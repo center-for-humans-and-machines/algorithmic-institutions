@@ -125,7 +125,7 @@ def main():
         first = set(members)
     seconds, first_scored, expired, endpoint, lost = [], 0, [], [], 0
     time_stops, output_stops, lost_to_limits, limits_seen = [], [], [], set()
-    loop_stops, efforts, rule_code = [], set(), []
+    loop_stops, efforts, rule_code, tail_cut_runs = [], set(), [], []
     overflows, overflows_recovered, limit_hit, length_cut = 0, 0, 0, 0
     for name, version in members:
         stem = name if version == 1 else f"{name}-v{version}"
@@ -137,6 +137,10 @@ def main():
         lost += len(data.get("lost_runs") or [])
         stopped_here = []
         for r in data.get("agent_runs") or []:
+            if r.get("tail_cut"):
+                # stopped by the campaign's tail rule: in no per-run count
+                tail_cut_runs.append(f"{stem} {r.get('run_id')}")
+                continue
             if (r.get("result") or {}).get("seconds") is not None:
                 seconds.append(r["result"]["seconds"])
             if "reasoning_effort" in r:
@@ -207,6 +211,8 @@ def main():
           + (", ".join(sorted(str(e) for e in efforts)) or "not recorded"))
     print(f"versions whose rule's code failed in the sims (the agent's): "
           f"{len(rule_code)} {rule_code}")
+    print(f"agent runs stopped by the tail rule (left out of the counts above and "
+          f"below): {len(tail_cut_runs)} {tail_cut_runs}")
     print(f"runs stopped in a loop of failing tool calls: {len(loop_stops)} {loop_stops}")
     print(f"versions lost with a limit stop among their attempts (rerun them with a "
           f"higher cap): {len(lost_to_limits)} {lost_to_limits}")
@@ -216,7 +222,7 @@ def main():
              "versions_lost_with_limit_stops": lost_to_limits,
              "tool_loop_stops": loop_stops,
              "rule_code_failures": rule_code,
-             "scheduling": scheduling, "tail": tail,
+             "scheduling": scheduling, "tail": tail, "tail_cut_runs": tail_cut_runs,
              "reasoning_efforts": sorted(efforts, key=str),
              "agent_run_seconds": durations}, indent=1) + "\n")
     print(f"first generation: {first_scored} of {len(first)} scored; expired runs: "

@@ -361,6 +361,8 @@ class Version:
                 if run_id:
                     self.log(f"attaching to agent run {run_id}")
                 else:
+                    # again: the back-off and the wait for a slot may outlast a cut
+                    self.tail_cut()
                     # a fresh copy for every run after the first: an earlier
                     # run (failed, expired, lost, on a failing endpoint, or one
                     # whose start failed after its worker was launched) may
@@ -386,6 +388,9 @@ class Version:
                     self.log(f"agent run {run_id} started")
                 try:
                     record = agent_runner.finish(run_id, log=self.log, harness=self.harness)
+                    if (self.wt_root / TAIL_CUT.format(stem=self.stem)).exists():
+                        # stopped by the campaign's tail rule, not the model's failure
+                        record["tail_cut"] = True
                 except agent_runner.BudgetError:
                     # not started: a resume starts a new run once there is budget
                     self.data.pop("agent_current", None)

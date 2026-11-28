@@ -328,8 +328,10 @@ class Campaign:
             if status == "stopped_tail":
                 self.log(f"{stem}: stopped_tail (the tail rule)")
                 return status
-            if not state and "tail" in self.state:
-                # queued before the tail rule fired: never started
+            if (not state and "tail" in self.state
+                    and (self.conf(name) or {}).get("version", 0) < version):
+                # queued before the tail rule fired and never started (one
+                # whose start began is cut by its marker instead)
                 self.log(f"{stem}: not started (the tail rule)")
                 return "not_started"
             if status in ("scored", "failed"):
@@ -422,21 +424,55 @@ class Campaign:
         return members
 
     def check_scheduling(self):
-        """The scheduling a state ran under (generations before it was
-        recorded) is this run's: a result says which one produced it."""
-        recorded = self.state.get("scheduling") or (
-            "generations" if self.state["generations"] else None)
-        if recorded and recorded != self.settings["scheduling"]:
-            raise CampaignError(f"{self.path}: its state ran with scheduling {recorded}, "
-                                f"the file says {self.settings['scheduling']}")
-        self.state["scheduling"] = self.settings["scheduling"]
-        share = self.settings["stop_when_finished"]
-        if self.state["generations"] and self.state.get("stop_when_finished") != share:
-            raise CampaignError(f"{self.path}: its state ran with stop_when_finished "
-                                f"{self.state.get('stop_when_finished')}, the file says {share}")
-        self.state["stop_when_finished"] = share
+        """The scheduling and the tail rule a state ran under (generations
+        and none before they were recorded) against this run's. Without
+        pruning, a campaign started under generations may resume under
+        lineages (the state is the same), and the rule may be added or
+        changed as long as it has not fired; lineages back to generations
+        only when every lineage is at the same version. Each change is
+        recorded in the state (`setting_changes`) with its time."""
+        s, state = self.settings, self.state
+        started = bool(state["generations"])
+        changes = state.setdefault("setting_changes", [])
+        when = time.strftime("%Y-%m-%d %H:%M:%S")
+        recorded = state.get("scheduling") or ("generations" if started else None)
+        if recorded and recorded != s["scheduling"]:
+            everyone = set(self.lineages())
+            if s["scheduling"] == "lineages" and any(
+                    {m["name"] for m in g["members"]} != everyone
+                    for g in state["generations"]):
+                raise CampaignError(f"{self.path}: its state ran pruned generations: it "
+                                    "cannot resume under scheduling lineages")
+            if s["scheduling"] == "generations":
+                versions = {(self.conf(n) or {}).get("version", 0) for n in self.lineages()}
+                if len(versions) > 1:
+                    raise CampaignError(f"{self.path}: its state ran with scheduling lineages"
+                                        f" and the lineages are at versions {sorted(versions)}:"
+                                        " it cannot resume under generations")
+            changes.append({"setting": "scheduling", "from": recorded,
+                            "to": s["scheduling"], "at": when})
+            self.log(f"scheduling changed from {recorded} to {s['scheduling']} on this resume")
+        state["scheduling"] = s["scheduling"]
+        share = s["stop_when_finished"]
+        if started and state.get("stop_when_finished") != share:
+            if "tail" in state:
+                self.log(f"stop_when_finished {share} ignored: the tail rule fired at "
+                         f"{state['tail']['fired']} (stop_when_finished "
+                         f"{state['tail']['stop_when_finished']}); the campaign stays ended")
+                return
+            changes.append({"setting": "stop_when_finished",
+                            "from": state.get("stop_when_finished"), "to": share, "at": when})
+            self.log(f"stop_when_finished changed from {state.get('stop_when_finished')} "
+                     f"to {share} on this resume")
+        state["stop_when_finished"] = share
 
     def run(self):
+        if not self.state["generations"]:
+            leftover = sorted(self.wt_root.glob(f"{self.settings['prefix']}-*.tail_cut"))
+            if leftover:
+                raise CampaignError(f"{self.path}: a fresh campaign over leftover tail-rule "
+                                    f"markers ({', '.join(p.name for p in leftover[:3])}):"
+                                    " remove them or use a new prefix")
         self.check_effort()
         self.check_scheduling()
         self.save()
@@ -528,15 +564,15 @@ class Campaign:
                     done.add((name, version))
                 except Exception as e:  # noqa: BLE001 - the others finish first
                     errors.append(e)
-                self.write_summary()
                 g = self.state["generations"][version - 1]
                 if not g.get("finished") and all(
                         (m["name"], m["version"]) in done for m in g["members"]):
                     g["finished"] = time.strftime("%Y-%m-%d %H:%M:%S")
                     self.save()
                     self.log(f"generation {version}/{total} finished")
-                    self.summarize()
-                if not fired and self.tail_due(total):
+                    self.bookkeeping(self.summarize)
+                self.bookkeeping(self.write_summary)
+                if not fired and self.bookkeeping(lambda: self.tail_due(total)):
                     fired = True
                     self.fire_tail(total)
                 if version < total and not errors and not fired:
@@ -547,6 +583,15 @@ class Campaign:
             self.end_tail(total)
         self.write_summary()
         self.log("campaign done" + (" (ended by the tail rule)" if fired else ""))
+
+    def bookkeeping(self, call):
+        """A summary or the rule's count while versions run: a transient read
+        error is logged, not the end of the driver (None then)."""
+        try:
+            return call()
+        except Exception as e:  # noqa: BLE001 - retried at the next completion
+            self.log(f"bookkeeping failed ({type(e).__name__}: {e}); retried later")
+            return None
 
     # -- the tail rule (stop_when_finished) ------------------------------------
 
@@ -620,11 +665,17 @@ class Campaign:
 
         import agent_apptainer
 
+        run = agent_apptainer.run_dir(run_id)
         try:
-            pid = int((agent_apptainer.run_dir(run_id) / "container.pid").read_text())
+            # only a container of a worker alive on this node (a resume after
+            # the job died finds a stale pid, maybe another node's)
+            worker = json.loads((run / "worker.json").read_text())
+            if not agent_apptainer._alive(worker, run):
+                return
+            pid = int((run / "container.pid").read_text())
             os.killpg(pid, signal.SIGTERM)
             self.log(f"{stem}: agent run {run_id} stopped (TERM)")
-        except (OSError, ValueError):
+        except (OSError, ValueError, KeyError):
             pass  # not started yet (retried), or already ended
 
     def end_tail(self, total):
@@ -642,7 +693,9 @@ class Campaign:
                     kept.append(m)
             g["members"] = kept
             g.setdefault("finished", time.strftime("%Y-%m-%d %H:%M:%S"))
-        tail["not_started"] = not_started
+        # a rerun of a campaign the rule ended keeps what the first end recorded
+        tail["not_started"] = tail.get("not_started", []) + [
+            v for v in not_started if v not in tail.get("not_started", [])]
         tail["lineages"] = {}
         for name in self.lineages():
             statuses = [(self.version_state(name, v) or {}).get("status")

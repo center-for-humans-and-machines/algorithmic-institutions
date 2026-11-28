@@ -367,6 +367,23 @@ def analysis(rows, slices, k):
     return points, {**with_ci(improvement(points), k), "robust": robust(rows, slices)}
 
 
+def tail_notes(lineages, cut_at, points, rows):
+    """The tail rule selects against slow lineages: which lineages of a result
+    it cut (lineage: generation), each curve point's count of lineages cut
+    there (a lineage cut at g started g but did not finish it), and a note
+    when it cut every one before the last generation: the result then covers
+    generations only up to the last any of them finished."""
+    cut = {n: cut_at[n] for n in lineages if n in cut_at}
+    for point in points:
+        point["lineages_cut_here"] = sum(1 for g in cut.values() if g == point["generation"])
+    out = {"cut_lineages": cut}
+    if lineages and len(cut) == len(lineages):
+        covered = max((r["generation"] for r in rows if r["status"] == "scored"), default=None)
+        out["tail_note"] = (f"every lineage of this result was cut by the tail rule; it "
+                            f"covers generations up to {covered}")
+    return out
+
+
 def lineage_curves(rows):
     """Per lineage and generation: its best version so far by recorded score,
     with that version's re-evaluated score."""
@@ -501,11 +518,7 @@ def main():
     for name, lineages in subsets.items():
         part = [r for r in rows if r["lineage"] in lineages]
         points, result = analysis(part, results, k)
-        # the tail rule selects against slow lineages: which of these it cut
-        result["cut_lineages"] = {n: cut_at[n] for n in lineages if n in cut_at}
-        for point in points:  # a lineage cut at g started g but did not finish it
-            point["lineages_cut_here"] = sum(
-                1 for n in lineages if cut_at.get(n) == point["generation"])
+        result.update(tail_notes(lineages, cut_at, points, part))
         write_tsv(out / ("curve.tsv" if name == "all" else f"curve_{name}.tsv"), points)
         results_by[name] = {"lineages": lineages, **result, "points": points}
     head = results_by.get("comparable", results_by["all"])
@@ -557,6 +570,8 @@ def report(points, summary):
                 + (f", {p['lineages_cut_here']} cut there" if p.get("lineages_cut_here")
                    else "") + ")" if "lineages_reached" in p else "")
              for p in points]
+    if summary.get("tail_note"):
+        lines.append(summary["tail_note"])
     if summary["improvement"] is None:
         lines.append(summary["note"])
     else:

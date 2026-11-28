@@ -327,8 +327,34 @@ def test_scheduling_lineages_needs_no_pruning_and_stays(tmp_path, monkeypatch):
     campaign, _ = make(tmp_path / "b", monkeypatch)
     campaign.run()
     assert campaign.state["scheduling"] == "generations"
-    with pytest.raises(cm.CampaignError, match="ran with scheduling generations"):
+    with pytest.raises(cm.CampaignError, match="ran pruned generations"):
         make(tmp_path / "b", monkeypatch, top_k=4, scheduling="lineages")[0].run()
+
+
+def test_a_resume_may_switch_to_lineages_and_add_the_rule(tmp_path, monkeypatch):
+    # an unpruned campaign started under generations, cut after generation 2
+    campaign, fake, _ = unpruned(tmp_path, monkeypatch, "generations")
+    campaign.settings["generations"] = 1
+    campaign.run()
+    campaign, fake, _ = unpruned(tmp_path, monkeypatch, "lineages")
+    campaign.settings["stop_when_finished"] = 1.0
+    campaign.run()
+    changes = [(c["setting"], c["from"], c["to"]) for c in campaign.state["setting_changes"]]
+    assert changes == [("scheduling", "generations", "lineages"),
+                       ("stop_when_finished", None, 1.0)]
+    assert len(stems(campaign)) == 4 and all(len(g) == 4 for g in stems(campaign))
+    assert all(len([c for c in fake.commands if c[1:2] == [f"pf-20990101-{i}"]]) == 0
+               for i in range(1, 5))  # nothing of the first run ran again
+
+
+def test_lineages_back_to_generations_only_at_one_version(tmp_path, monkeypatch):
+    outcomes = {"pf-20990101-3-v2": [("crash",), ("scored", 61.0)]}
+    campaign, _, _ = unpruned(tmp_path, monkeypatch, "lineages", outcomes=outcomes)
+    with pytest.raises(cm.CampaignError):
+        campaign.run()
+    campaign, _, _ = unpruned(tmp_path, monkeypatch, "generations", outcomes=outcomes)
+    with pytest.raises(cm.CampaignError, match="cannot resume under generations"):
+        campaign.run()
 
 
 # -- the tail rule (stop_when_finished) ------------------------------------------
@@ -424,3 +450,11 @@ def test_the_tail_rule_is_off_by_default_and_needs_lineages(tmp_path, monkeypatc
     assert len(stems(campaign)) == 3 and all(len(g) == 4 for g in stems(campaign))
     with pytest.raises(cm.CampaignError, match="needs scheduling lineages"):
         make(tmp_path / "gen", monkeypatch, stop_when_finished=0.75)
+
+
+def test_a_fresh_campaign_refuses_leftover_tail_markers(tmp_path, monkeypatch):
+    campaign, _ = tailed(tmp_path, monkeypatch)
+    campaign.wt_root.mkdir(parents=True, exist_ok=True)
+    (campaign.wt_root / "pf-20990101-2-v3.tail_cut").write_text("old\n")
+    with pytest.raises(cm.CampaignError, match="leftover tail-rule markers"):
+        campaign.run()
