@@ -40,6 +40,22 @@ Agreed after the first Qwen campaigns. It refines the Success section above; the
 - **Time limit:** a cap stays against stalls, but must not distort results: a load stage halts the job when any run hits the time or output limit, and a version lost with such a stop among its attempts is rerun with a higher cap.
 - **Kimi K3.1 Pro:** everything that needs no two-node reservation is prepared now; a single run of both experiments follows once the other three models' step-1 runs are in.
 
+## Results so far (2026-11-29, 00:30)
+
+Step 1 (free mode, 12 first rules, 7 generations, no pruning), re-evaluated on DAIS with the Opus campaigns' seeds; the Opus-comparable result (the 4 lineages best after generation 1). Reasoning effort `high` where the model has one.
+
+| Model | Experiment | Best first rule | Final best rule | Improvement | 70% bar | Opus final best |
+|---|---|---|---|---|---|---|
+| Qwen3-Coder-Next (rerun) | 2 | 70.34 ± 0.28 | 70.34 | 0.00 | 2.49 | 73.39 |
+| Qwen3-Coder-Next (rerun) | 1 | 637.32 ± 0.22 | 642.48 ± 0.24 | 5.16 ± 0.15 | 4.03 | 655.37 |
+| DeepSeek-V4.1-Flash | 2 | 70.04 ± 0.29 | 72.21 ± 0.28 | 2.17 ± 0.12 (cross-fit 2.27) | 2.49 | 73.39 |
+| DeepSeek-V4.1-Flash | 1 | 648.79 ± 0.21 | 650.89 ± 0.20 | 2.10 ± 0.08 (cross-fit 1.73) | 4.03 | 655.37 |
+
+- **DeepSeek** starts where Opus started (Opus's best first rules: 69.84 and 649.61) and ends 1.2 points below Opus in experiment 2 and 4.5 below in experiment 1. It improves over the generations in both, but by less than the bar. Its campaigns ran on independent lineages from generation 2 on and ended by the tail rule (3 and 2 lineages cut; none of the Opus-comparable ones).
+- **References on the same seeds:** experiment 2: `ah` against itself 56.37, never punishing 60.62, `thr9_p10` 60.96, Levin's sigmoid rule 69.42, `pf-20261008-3-v6` 72.32. Experiment 1: human-like clone 548.62, never punishing 588.21; the RL manager 656.8 ± 0.4 on Raven, other seeds.
+- **Step 2 (single-idea, 20 chains, DeepSeek)** has finished in both experiments (recorded bests 72.2 and 654.4, ended by the tail rule after 21 versions); its re-evaluation is running. GLM-5.3 and Hy4 are in their step-1 campaigns; their step 2 runs with 10 changes and 10 and 5 chains.
+- **Not merged:** the work is consolidated into `policy-finder-open-weights` and one draft pull request against `main`.
+
 ## Status (2026-11-28, midday)
 
 The pipeline runs end to end on one DAIS node, and the first real campaigns with Qwen3-Coder-Next are in. Experiment 1 passes its bar on improvement but ends below Opus; experiment 2 does not pass.
