@@ -15,6 +15,15 @@ mode: single_idea
 n_fresh: 20
 generations: 20
 top_k: 20
+# Added 2026-11-28 (Levin: compute efficiency), for every model's step 2 and
+# for a running campaign at its resubmission (single-idea-real.txt; the state
+# switches from generations, recorded in setting_changes): each chain
+# advances on its own instead of waiting for the slowest change of its
+# generation, and once 15 of the 20 chains have made all 20 changes the other
+# 5 are stopped (the tail rule). The smoke and load files keep generations:
+# their gates count a stage's versions, which the tail rule would cut.
+scheduling: lineages
+stop_when_finished: 0.75
 min_params: 0
 max_params: 0
 iterate_max_params: 4
