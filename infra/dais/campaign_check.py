@@ -91,15 +91,28 @@ def main():
                     "had a step cut at the output limit (stage option +nolimits)")
     ap.add_argument("--json-out", help="write the limit report here as JSON")
     args = ap.parse_args()
-    ok_status = ("scored",) if args.expect == "scored" else ("scored", "failed")
+    # the tail rule's cut (campaign.py stop_when_finished) ends a lineage
+    # without failing it
+    ok_status = ("scored",) if args.expect == "scored" else (
+        "scored", "failed", "stopped_tail")
     pf_runs = Path(os.environ["PF_RUNS"])
     wt_root = Path(os.environ.get("PF_WORKTREE_ROOT") or pf_runs / "worktrees")
     bad = []
+    scheduling, tail = None, None
     if args.mode == "campaign":
         import campaign
 
         c = campaign.Campaign(args.target, pf_runs)
         gens = c.state.get("generations", [])
+        scheduling = c.state.get("scheduling") or "generations"
+        print(f"scheduling {scheduling}")
+        tail = c.state.get("tail")
+        if tail:
+            print(f"ended by the tail rule (stop_when_finished {tail['stop_when_finished']})"
+                  f" at {tail['fired']}; per lineage, versions completed and cut: "
+                  + ", ".join(f"{n} {x['completed']}"
+                              + (f" cut at {x['cut_at']}" if x.get("cut_at") else "")
+                              for n, x in (tail.get("lineages") or {}).items()))
         want = 1 + c.settings["generations"]
         if len(gens) < want or not all(g.get("finished") for g in gens[:want]):
             bad.append(f"{sum(bool(g.get('finished')) for g in gens)} of {want}"
@@ -203,6 +216,7 @@ def main():
              "versions_lost_with_limit_stops": lost_to_limits,
              "tool_loop_stops": loop_stops,
              "rule_code_failures": rule_code,
+             "scheduling": scheduling, "tail": tail,
              "reasoning_efforts": sorted(efforts, key=str),
              "agent_run_seconds": durations}, indent=1) + "\n")
     print(f"first generation: {first_scored} of {len(first)} scored; expired runs: "

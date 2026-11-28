@@ -12,6 +12,17 @@ A campaign is a YAML file (scripts/policy_finder/campaigns/*.yml):
     sobol_points: 256
     parallel: 12            # versions running at once (agents are capped
                             #   separately by agent_runner's slots)
+    scheduling: generations # generations: each generation starts when the
+                            #   last one has finished (the ranking needs
+                            #   them all); lineages (only without pruning,
+                            #   top_k >= n_fresh): each lineage starts its
+                            #   next version when its own last one finished
+    stop_when_finished: null  # scheduling lineages only: once this share of
+                            #   the lineages has finished every generation,
+                            #   the others stop (the tail rule): no new
+                            #   version starts, a version still before or in
+                            #   its agent step is cut (stopped_tail), one past
+                            #   it runs to its end; the campaign is finished
     error_retries: 3        # resumes of a version whose pipeline hit an error
     retry_wait: 600         # seconds before such a resume
     summarize: null         # a shell command run after each generation
@@ -41,8 +52,15 @@ given to another lineage. The driver reads every score, but an agent gets
 nothing from it: new_instance.sh and pipeline.py give the agent its own
 lineage only.
 
+Without pruning, generation g is every lineage at version g under either
+scheduling, so both run the same versions of each lineage, in the same
+order, and leave the same state; `lineages` only drops the wait for the
+slowest version of each generation. The scheduling is recorded in the state
+(a resume under another one is refused) and printed in the log and summary.
+
 State is `$PF_RUNS/campaign/<campaign>.json`: the members of each generation,
-written before the generation runs. `run` resumes a killed campaign: scored and
+written before the generation runs (with `lineages`, when its first version
+starts). `run` resumes a killed campaign: scored and
 failed versions stay as they are, a version that stopped resumes where it
 stopped. Before resuming a version after an error the campaign waits until
 Raven answers; an error while Raven was down is not counted. A version that
@@ -62,7 +80,7 @@ import subprocess
 import sys
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError, as_completed
 from pathlib import Path
 
 import yaml
@@ -76,8 +94,12 @@ DEFAULTS = {
     "sobol_points": 256, "parallel": 12, "error_retries": 3, "retry_wait": 600,
     "setting": "exp2", "mode": "free", "iterate_max_params": None,
     "summarize": None, "harness": "claude", "model": None, "providers": None,
-    "base_url": None,
+    "base_url": None, "scheduling": "generations", "stop_when_finished": None,
 }
+#: A version's terminal statuses: the tail rule's cut is neither a failure nor
+#: an expiry
+TERMINAL = ("scored", "failed", "stopped_tail")
+SCHEDULINGS = ("generations", "lineages")
 
 
 class CampaignError(Exception):
@@ -118,6 +140,20 @@ class Campaign:
         if not self.settings.get("prefix"):
             raise CampaignError(f"{path}: no prefix")
         check_harness(self.settings, path)
+        s = self.settings
+        if s["scheduling"] not in SCHEDULINGS:
+            raise CampaignError(f"{path}: scheduling is one of {SCHEDULINGS}, "
+                                f"not {s['scheduling']!r}")
+        if s["scheduling"] == "lineages" and s["top_k"] < s["n_fresh"]:
+            raise CampaignError(f"{path}: scheduling lineages needs no pruning "
+                                f"(top_k {s['top_k']} < n_fresh {s['n_fresh']})")
+        share = s["stop_when_finished"]
+        if share is not None and (
+                s["scheduling"] != "lineages" or isinstance(share, bool)
+                or not isinstance(share, (int, float)) or not 0 < share <= 1):
+            raise CampaignError(f"{path}: stop_when_finished is a share in (0, 1] and "
+                                "needs scheduling lineages")
+
         self.pf_runs = Path(pf_runs or os.environ.get("PF_RUNS") or "")
         if not str(self.pf_runs) or str(self.pf_runs) == ".":
             raise CampaignError("set PF_RUNS")
@@ -178,13 +214,26 @@ class Campaign:
         prefix = self.settings["prefix"]
         return [f"{prefix}-{i}" for i in range(1, self.settings["n_fresh"] + 1)]
 
+    @staticmethod
+    def read_json(path, tries=20):
+        """A JSON file, or None when there is none; a file caught while being
+        written (scheduling lineages reads the instance file and the state of
+        versions that run meanwhile) is read again."""
+        for attempt in range(tries):
+            if not path.exists():
+                return None
+            try:
+                return json.loads(path.read_text())
+            except ValueError:
+                if attempt == tries - 1:
+                    raise
+                threading.Event().wait(0.1)
+
     def conf(self, name):
-        path = self.wt_root / name / ".claude/policy_finder.json"
-        return json.loads(path.read_text()) if path.exists() else None
+        return self.read_json(self.wt_root / name / ".claude/policy_finder.json")
 
     def version_state(self, name, version):
-        path = self.wt_root / f"{stem_of(name, version)}.state.json"
-        return json.loads(path.read_text()) if path.exists() else None
+        return self.read_json(self.wt_root / f"{stem_of(name, version)}.state.json")
 
     @staticmethod
     def rank_score(score):
@@ -276,6 +325,13 @@ class Campaign:
                 # the agent's budget (agent_runner.BudgetError) in this run: not
                 # the version's; a later `campaign run` resumes it
                 raise CampaignError(f"{stem}: stopped: {state.get('error', '')[-800:]}")
+            if status == "stopped_tail":
+                self.log(f"{stem}: stopped_tail (the tail rule)")
+                return status
+            if not state and "tail" in self.state:
+                # queued before the tail rule fired: never started
+                self.log(f"{stem}: not started (the tail rule)")
+                return "not_started"
             if status in ("scored", "failed"):
                 self.log(f"{stem}: {status}" + (
                     f" {state['data']['score']['pool']:.2f}"
@@ -301,6 +357,10 @@ class Campaign:
                 self.log(f"{stem}: resuming")
             else:
                 self.log(f"{stem}: starting")
+            # a check's slow lineages: PF_CAMPAIGN_SLOW=<lineage>=<s>[,...]
+            for slow in filter(None, os.environ.get("PF_CAMPAIGN_SLOW", "").split(",")):
+                if slow.partition("=")[0] == name:
+                    time.sleep(float(slow.partition("=")[2]))
             code = self.execute(self.start_command(name, version), out)
             ran = True
             after = self.version_state(name, version)
@@ -361,10 +421,31 @@ class Campaign:
         self.save()
         return members
 
+    def check_scheduling(self):
+        """The scheduling a state ran under (generations before it was
+        recorded) is this run's: a result says which one produced it."""
+        recorded = self.state.get("scheduling") or (
+            "generations" if self.state["generations"] else None)
+        if recorded and recorded != self.settings["scheduling"]:
+            raise CampaignError(f"{self.path}: its state ran with scheduling {recorded}, "
+                                f"the file says {self.settings['scheduling']}")
+        self.state["scheduling"] = self.settings["scheduling"]
+        share = self.settings["stop_when_finished"]
+        if self.state["generations"] and self.state.get("stop_when_finished") != share:
+            raise CampaignError(f"{self.path}: its state ran with stop_when_finished "
+                                f"{self.state.get('stop_when_finished')}, the file says {share}")
+        self.state["stop_when_finished"] = share
+
     def run(self):
         self.check_effort()
+        self.check_scheduling()
         self.save()
         total = 1 + self.settings["generations"]
+        self.log(f"scheduling {self.settings['scheduling']}, {total} generations"
+                 + (f", stop_when_finished {self.settings['stop_when_finished']}"
+                    if self.settings["stop_when_finished"] is not None else ""))
+        if self.settings["scheduling"] == "lineages":
+            return self.run_lineages(total)
         for index in range(total):
             members = self.members(index)
             self.log(f"generation {index + 1}/{total}: "
@@ -385,6 +466,195 @@ class Campaign:
             self.save()
             self.summarize()
         self.log("campaign done")
+
+    def generation(self, index):
+        """Generation `index`'s entry under scheduling lineages: every lineage
+        at version index + 1, written when its first version starts."""
+        generations = self.state["generations"]
+        new = len(generations) <= index
+        while len(generations) <= index:
+            g = len(generations)
+            generations.append({
+                "index": g + 1,
+                "members": [{"name": n, "version": g + 1} for n in self.lineages()],
+                "started": time.strftime("%Y-%m-%d %H:%M:%S")})
+        if new:
+            self.save()
+            self.log(f"generation {index + 1}/{1 + self.settings['generations']} started")
+        return generations[index]
+
+    def run_lineages(self, total):
+        """Each lineage's versions 1..total in order, the next one submitted
+        as soon as its own previous one is scored or failed; at most
+        `parallel` at once, first come first served (so breadth-first when
+        there are fewer workers than lineages). A version's error stops new
+        starts; the running ones finish, then the campaign stops. With
+        stop_when_finished, the tail rule (tail) may end it early."""
+        fired = "tail" in self.state or self.tail_due(total)
+        if fired:
+            self.fire_tail(total)
+        done = {(m["name"], m["version"])
+                for g in self.state["generations"] for m in g["members"]
+                if (self.version_state(m["name"], m["version"]) or {}).get("status")
+                in TERMINAL}
+        errors, futures = [], {}
+        with ThreadPoolExecutor(self.settings["parallel"]) as pool:
+
+            def submit(name, version):
+                self.generation(version - 1)
+                future = pool.submit(self.run_version, name, version)
+                futures[future] = (name, version)
+
+            for name in self.lineages():
+                if not fired:
+                    submit(name, 1)
+                    continue
+                # after the rule: only a started version of an unfinished
+                # lineage, to its end (past its agent step) or its cut
+                version = (self.conf(name) or {}).get("version", 0)
+                state = self.version_state(name, version) if version else None
+                if state and state.get("status") not in TERMINAL:
+                    submit(name, version)
+            while futures:
+                try:
+                    finished = next(as_completed(list(futures), timeout=60))
+                except TimeoutError:
+                    if fired:
+                        self.stop_cut_agents(total)  # a run that started late
+                    continue
+                name, version = futures.pop(finished)
+                try:
+                    finished.result()
+                    done.add((name, version))
+                except Exception as e:  # noqa: BLE001 - the others finish first
+                    errors.append(e)
+                self.write_summary()
+                g = self.state["generations"][version - 1]
+                if not g.get("finished") and all(
+                        (m["name"], m["version"]) in done for m in g["members"]):
+                    g["finished"] = time.strftime("%Y-%m-%d %H:%M:%S")
+                    self.save()
+                    self.log(f"generation {version}/{total} finished")
+                    self.summarize()
+                if not fired and self.tail_due(total):
+                    fired = True
+                    self.fire_tail(total)
+                if version < total and not errors and not fired:
+                    submit(name, version + 1)
+        if errors:
+            raise CampaignError("; ".join(map(str, errors)))
+        if fired:
+            self.end_tail(total)
+        self.write_summary()
+        self.log("campaign done" + (" (ended by the tail rule)" if fired else ""))
+
+    # -- the tail rule (stop_when_finished) ------------------------------------
+
+    def finished_lineages(self, total):
+        """The lineages whose last version is scored or failed."""
+        return [n for n in self.lineages()
+                if (self.version_state(n, total) or {}).get("status") in ("scored", "failed")]
+
+    def tail_due(self, total):
+        share = self.settings["stop_when_finished"]
+        return share is not None and (
+            len(self.finished_lineages(total)) >= share * len(self.lineages()) - 1e-9)
+
+    def fire_tail(self, total):
+        """The rule, in an order a killed job resumes from: the state first
+        (the rule fired), then each cut version's marker (its pipeline stops
+        before its next agent run: pipeline.TAIL_CUT), then TERM to its
+        running agent (recorded, its transcripts kept and redacted, by its
+        pipeline as any stopped run). A version past its agent step runs on."""
+        if "tail" not in self.state:
+            finished = self.finished_lineages(total)
+            self.state["tail"] = {
+                "fired": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "stop_when_finished": self.settings["stop_when_finished"],
+                "finished_lineages": finished}
+            self.save()
+            self.log(f"tail rule: {len(finished)} of {len(self.lineages())} lineages "
+                     f"finished (stop_when_finished {self.settings['stop_when_finished']}):"
+                     " no new versions; versions before or in their agent step are cut")
+        self.stop_cut_agents(total)
+
+    def cut_versions(self, total):
+        """(name, version, state) of each unfinished lineage's started version
+        that has not passed its agent step."""
+        finished = set(self.finished_lineages(total))
+        out = []
+        for name in self.lineages():
+            version = (self.conf(name) or {}).get("version", 0)
+            if name in finished or not version:
+                continue
+            state = self.version_state(name, version) or {}
+            if state.get("status") in TERMINAL or "agent" in state.get("done", []):
+                continue
+            out.append((name, version, state))
+        return out
+
+    def stop_cut_agents(self, total):
+        """Mark each version the rule cuts and stop its running agent run."""
+        for name, version, state in self.cut_versions(total):
+            stem = stem_of(name, version)
+            marker = self.wt_root / f"{stem}.tail_cut"
+            if not marker.exists():
+                tmp = marker.with_suffix(".tmp")
+                tmp.write_text(f"cut by the tail rule (stop_when_finished "
+                               f"{self.settings['stop_when_finished']}) at "
+                               f"{self.state['tail']['fired']}\n")
+                os.replace(tmp, marker)
+                self.log(f"{stem}: cut by the tail rule")
+            run_id = (state.get("data") or {}).get("agent_current")
+            if run_id:
+                self.stop_agent(stem, run_id)
+
+    def stop_agent(self, stem, run_id):
+        """TERM to an agent run's container (the Apptainer backend's; another
+        backend's run goes on to its own time limit)."""
+        if os.environ.get("PF_AGENT_BACKEND") != "apptainer":
+            self.log(f"{stem}: agent run {run_id} not stopped (backend "
+                     f"{os.environ.get('PF_AGENT_BACKEND') or 'spawner'}): it ends at its limit")
+            return
+        import signal
+
+        import agent_apptainer
+
+        try:
+            pid = int((agent_apptainer.run_dir(run_id) / "container.pid").read_text())
+            os.killpg(pid, signal.SIGTERM)
+            self.log(f"{stem}: agent run {run_id} stopped (TERM)")
+        except (OSError, ValueError):
+            pass  # not started yet (retried), or already ended
+
+    def end_tail(self, total):
+        """After the rule: versions never started leave the generations
+        (listed in tail.not_started), every generation is finished, and each
+        lineage's completed versions and cut are recorded."""
+        tail = self.state["tail"]
+        not_started = []
+        for g in self.state["generations"]:
+            kept = []
+            for m in g["members"]:
+                if self.version_state(m["name"], m["version"]) is None:
+                    not_started.append(stem_of(m["name"], m["version"]))
+                else:
+                    kept.append(m)
+            g["members"] = kept
+            g.setdefault("finished", time.strftime("%Y-%m-%d %H:%M:%S"))
+        tail["not_started"] = not_started
+        tail["lineages"] = {}
+        for name in self.lineages():
+            statuses = [(self.version_state(name, v) or {}).get("status")
+                        for v in range(1, total + 1)]
+            cut = [v for v, st in enumerate(statuses, 1) if st == "stopped_tail"]
+            tail["lineages"][name] = {
+                "completed": sum(st in ("scored", "failed") for st in statuses),
+                "cut_at": cut[0] if cut else None}
+        self.save()
+        cut = {n: x["cut_at"] for n, x in tail["lineages"].items() if x["cut_at"]}
+        self.log(f"tail rule: cut {len(cut)} lineage(s) {cut}; not started: "
+                 f"{len(not_started)}")
 
     def summarize(self):
         command = self.settings.get("summarize")
@@ -450,6 +720,13 @@ class Campaign:
         agent_head = (" agent: OpenCode catalogue $, tokens in / cached / out (k) |"
                       if opencode else " agent, API-equivalent $ |")
         lines = [f"# Campaign {self.path.stem}", "",
+                 f"Scheduling: {self.state.get('scheduling') or 'generations'}"
+                 + (f", reasoning effort {self.state['reasoning_effort']}"
+                    if self.state.get("reasoning_effort") else "")
+                 + (f", ended by the tail rule (stop_when_finished "
+                    f"{self.state['tail']['stop_when_finished']}) at "
+                    f"{self.state['tail']['fired']}" if self.state.get("tail") else ""),
+                 "",
                  f"| gen | version | status | GP peak | best of n |{extra}{agent_head}",
                  "|---|---|---|---|---|" + "---|" * (len(rivals) + gains) + "---|"]
         for r in rows:

@@ -137,6 +137,15 @@ def rule_code_error(logs, stem):
     return last
 
 
+#: The tail rule's marker (campaign.py stop_when_finished): beside the state,
+#: written by the campaign to stop a version before or in its agent step
+TAIL_CUT = "{stem}.tail_cut"
+
+
+class TailCut(Exception):
+    """The campaign's tail rule stopped this version (not a failure)."""
+
+
 class Failed(Exception):
     pass
 
@@ -247,7 +256,7 @@ class Version:
             self.log("another pipeline runs this version: waiting for it")
             fcntl.lockf(self._lock, fcntl.LOCK_EX)
             self.state = json.loads(self.state_path.read_text())
-        if self.state["status"] in ("scored", "failed"):
+        if self.state["status"] in ("scored", "failed", "stopped_tail"):
             self.log(f"already {self.state['status']}")
             return self.state
         return self._run(prompt)
@@ -281,6 +290,11 @@ class Version:
             self.state["status"] = "failed"
             self.state["error"] = str(e)[-6000:]
             self.log(f"FAILED: {e}")
+        except TailCut as e:
+            # the campaign's tail rule: neither a failure nor an expiry
+            self.state["status"] = "stopped_tail"
+            self.state["error"] = str(e)
+            self.log(f"STOPPED by the tail rule: {e}")
         except agent_runner.BudgetError as e:
             # the OpenRouter cap, not the version: the campaign stops here
             self.state["status"] = "stopped"
@@ -306,7 +320,16 @@ class Version:
             except Exception as e:  # noqa: BLE001 - only disk space is at stake
                 self.log(f"snapshot {sha[:12]} not removed: {e}")
 
+    def tail_cut(self):
+        """Stop here when the campaign's tail rule cut this version (checked
+        before the export and before each agent run: a run the campaign
+        stopped is recorded, its transcripts kept and redacted, first)."""
+        marker = self.wt_root / TAIL_CUT.format(stem=self.stem)
+        if marker.exists():
+            raise TailCut(marker.read_text().strip() or "cut by the tail rule")
+
     def step_export(self):
+        self.tail_cut()
         if self.seeded:
             notes = self.wt / f"notes/policy_finder/{self.stem}.md"
             for path in (self.wt / self.rule, notes):
@@ -328,6 +351,8 @@ class Version:
         attempts = self.data.setdefault("agent_runs", [])
         limit = AGENT_ATTEMPTS if self.harness == "claude" else OPENCODE_ATTEMPTS
         while len(attempts) < limit:
+            if not self.data.get("agent_current"):
+                self.tail_cut()
             if self.harness != "claude" and attempts and not self.data.get("agent_current"):
                 # bounded back-off after a failed attempt (a rate limit, say)
                 time.sleep(OPENCODE_RETRY_WAIT * len(attempts))
@@ -427,6 +452,7 @@ class Version:
             if ok:
                 (self.wt_root / f"{self.stem}.report.md").write_text(report + "\n")
                 return
+        self.tail_cut()  # a last attempt the tail rule stopped is no failure
         raise Failed(f"the agent failed {limit} times: {attempts[-1]}")
 
     def keep_transcripts(self, run_id):
