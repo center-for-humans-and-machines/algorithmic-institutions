@@ -21,7 +21,8 @@ KEYS = ["MODEL", "MODEL_REV", "VLLM_SIF", "EXPECT_VLLM_TAG", "TOOL_PARSER",
 
 def profile(path):
     """The variables a profile sets, sourced as common.sh does."""
-    script = f'source "{path}"; ' + "; ".join(f'echo "{k}=${{{k}}}"' for k in KEYS)
+    script = (f'source "{path}"; ' + "; ".join(f'echo "{k}=${{{k}}}"' for k in KEYS)
+              + '; echo "SERVER_NODES=${SERVER_NODES:-}"')
     out = subprocess.run(["bash", "-euc", script], capture_output=True, text=True,
                          check=True, env={"PF_SCRATCH": "/scratch/x", "PATH": "/usr/bin:/bin"})
     return dict(line.split("=", 1) for line in out.stdout.splitlines())
@@ -37,6 +38,8 @@ def test_a_profile_is_complete_and_matches_its_opencode_entry(path):
     # the served name has OpenCode settings, for the context the server serves
     assert p["MODEL"] in ex.LOCAL_MODELS
     assert ex.LOCAL_MODELS[p["MODEL"]]["limit"]["context"] == int(p["MAX_MODEL_LEN"])
+    assert int(p["SERVER_NODES"] or 1) >= 1  # a server across nodes (Kimi K3.1 Pro: 2)
+    ex.local_model(p["MODEL"])  # raises if the context is too small for compaction
 
 
 def test_hy4_sampling_and_compaction(monkeypatch):
