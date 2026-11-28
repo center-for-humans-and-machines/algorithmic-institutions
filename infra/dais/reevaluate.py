@@ -188,7 +188,10 @@ def curve(rows, slices=None):
                 best = r
         if g == min(r["generation"] for r in rows):
             first = best  # None when no generation-1 version has a final
-        point = {"generation": g, "best_so_far": best["stem"] if best else None}
+        point = {"generation": g, "best_so_far": best["stem"] if best else None,
+                 # how many lineages reached g (fewer after the tail rule)
+                 "lineages_reached": len({r.get("lineage", r["stem"]) for r in rows
+                                         if r["generation"] == g})}
         for key in ("recorded", "recorded_se", "reevaluated", "reevaluated_se"):
             point[key] = best[key] if best else None
         point["gain_vs_first"] = point["gain_se"] = None
@@ -376,6 +379,23 @@ def analysis(rows, slices, k):
     return points, {**with_ci(improvement(points), k), "robust": robust(rows, slices)}
 
 
+def tail_notes(lineages, cut_at, points, rows):
+    """The tail rule selects against slow lineages: which lineages of a result
+    it cut (lineage: generation), each curve point's count of lineages cut
+    there (a lineage cut at g started g but did not finish it), and a note
+    when it cut every one before the last generation: the result then covers
+    generations only up to the last any of them finished."""
+    cut = {n: cut_at[n] for n in lineages if n in cut_at}
+    for point in points:
+        point["lineages_cut_here"] = sum(1 for g in cut.values() if g == point["generation"])
+    out = {"cut_lineages": cut}
+    if lineages and len(cut) == len(lineages):
+        covered = max((r["generation"] for r in rows if r["status"] == "scored"), default=None)
+        out["tail_note"] = (f"every lineage of this result was cut by the tail rule; it "
+                            f"covers generations up to {covered}")
+    return out
+
+
 def lineage_curves(rows):
     """Per lineage and generation: its best version so far by recorded score,
     with that version's re-evaluated score."""
@@ -543,14 +563,20 @@ def main():
     if len(iterated) > args.compare_top_k and not args.single_idea:
         subsets["comparable"] = top_lineages(rows, args.compare_top_k)
     results_by = {}
+    cut_at = {n: x["cut_at"] for n, x in
+              ((state.get("tail") or {}).get("lineages") or {}).items() if x.get("cut_at")}
     for name, lineages in subsets.items():
         part = [r for r in rows if r["lineage"] in lineages]
         points, result = analysis(part, results, k)
+        result.update(tail_notes(lineages, cut_at, points, part))
         write_tsv(out / ("curve.tsv" if name == "all" else f"curve_{name}.tsv"), points)
         results_by[name] = {"lineages": lineages, **result, "points": points}
     head = results_by.get("comparable", results_by["all"])
     summary = {"state": str(args.state),
                "reasoning_effort": state.get("reasoning_effort", "not recorded"),
+               "scheduling": state.get("scheduling") or "generations",
+               "tail": {k: v for k, v in (state.get("tail") or {}).items()
+                        if k != "not_started"} or None,
                "refs": args.refs, "seed": args.seed,
                "slices": k, "target_se": args.target_se, "code": args.code,
                "no_final": missing, "references": ref_rows,
@@ -564,9 +590,12 @@ def main():
                "subsets": {n: {k_: v for k_, v in r.items() if k_ != "points"}
                            for n, r in results_by.items()}}
     (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
-    print(f"reasoning effort: {summary['reasoning_effort']}")
+    print(f"reasoning effort: {summary['reasoning_effort']}, scheduling: "
+          f"{summary['scheduling']}")
     for name, r in results_by.items():
-        print(f"== {name}: {len(r['lineages'])} lineages")
+        print(f"== {name}: {len(r['lineages'])} lineages"
+              + (f"; cut by the tail rule (lineage: generation): {r['cut_lineages']}"
+                 if r.get("cut_lineages") else ""))
         print(report(r["points"], r))
     if ref_rows:
         print("== references")
@@ -588,7 +617,13 @@ def _num(x, se=None):
 def report(points, summary):
     """The run's summary lines."""
     lines = [f"gen {p['generation']}: {p['best_so_far']} recorded {_num(p['recorded'])}"
-             f" re-evaluated {_num(p['reevaluated'], p['reevaluated_se'])}" for p in points]
+             f" re-evaluated {_num(p['reevaluated'], p['reevaluated_se'])}"
+             + (f" ({p['lineages_reached']} lineages reached it"
+                + (f", {p['lineages_cut_here']} cut there" if p.get("lineages_cut_here")
+                   else "") + ")" if "lineages_reached" in p else "")
+             for p in points]
+    if summary.get("tail_note"):
+        lines.append(summary["tail_note"])
     if summary["improvement"] is None:
         lines.append(summary["note"])
     else:

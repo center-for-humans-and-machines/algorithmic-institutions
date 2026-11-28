@@ -11,6 +11,13 @@ mode: free
 n_fresh: 12
 generations: 6
 top_k: 12
+# Added at the resubmission of the real stage (Levin, 2026-11-28, compute
+# efficiency): each lineage advances on its own instead of waiting for the
+# slowest version of its generation (the state switches from generations,
+# recorded in setting_changes), and once 9 of the 12 lineages have finished
+# all 7 generations the other 3 are stopped (the tail rule).
+scheduling: lineages
+stop_when_finished: 0.75
 min_params: 1
 max_params: 5
 sobol_points: 256
