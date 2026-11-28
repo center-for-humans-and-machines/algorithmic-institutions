@@ -324,11 +324,13 @@ LOCAL_MODELS = {
     # The effort is the server's default, chosen per job (REASONING_EFFORT;
     # high or no_think, the profile's default high), as is the context
     # (262,144: infra/dais/model_profiles/hy4-fp8.sh). The card gives no
-    # output limit; 65,536 per step is ours: OpenCode compacts at
-    # 262,144 - 65,536 - 65,536 = 131,072 tokens.
+    # output limit; 32,768 per step is ours (the largest step of the smoke
+    # sessions of job 995184 was 25,902 tokens with reasoning): OpenCode
+    # compacts at 262,144 - 32,768 - 65,536 = 163,840 tokens, above the
+    # 120k-133k those sessions peaked at (each compacted once).
     "tencent/Hy4-FP8": {
         "options": {"temperature": 0.9, "top_p": 1.0},
-        "limit": {"context": 262144, "output": 65536},
+        "limit": {"context": 262144, "output": 32768},
     },
 }
 #: Tokens OpenCode keeps free before it compacts (its `compaction.reserved`),

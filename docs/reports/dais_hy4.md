@@ -12,6 +12,8 @@ Serving `tencent/Hy4-FP8` as a model profile (`MODEL_PROFILE=hy4-fp8`, `infra/da
 | Serve and probe on a full node, `serve.slurm.sh` MODE=probe (the probe's old 600-token budget) | job 993531, `gpu`, 8 B200, daisg201 | Loads and answers. Weights loaded in 1,776 s (106.2 GiB per GPU, GPFS, cold page cache), engine init 231 s, ready after 2,125 s. vLLM chose `FLASHMLA_SPARSE` for all 78 layers itself (the sink-capable path), TRTLLM_RAGGED for MLA prefill, bf16, a BF16 KV cache (`kv_cache_dtype auto`): 43.5 GiB per GPU, **504,256 tokens** (92.6 KB per token, the MLA cache replicated on every GPU), "maximum concurrency for 262,144 tokens per request: 1.92x". 162.7 of 179.1 GiB used per GPU. One stream generates about 90 tokens/s; prefill about 6,500 tokens/s. Probe: chat PASS; every failed tool trial (10 of 15) ended at `finish_reason=length` with all 600 tokens spent on reasoning; the 5 trials that finished were well-formed `tool_calls`. The server log has no parser error and no malformed-tool fallback. `PROBE_MAX_TOKENS` (8192 for a reasoning model) has since fixed the budget. |
 | Preflight, step 1 (`preflight.py --dais`) and the six campaign files loaded by `campaign.py` at effort high | jobs 995138, 995139, `small` | all PASS |
 | Preflight, step 2 (`--campaigns`, the single-idea stages) | job 995179, `small` | all PASS (prefixes `pfs*-hy4`, references' model files present) |
+| Step-1 job, smoke stage (effort high, 65,536 output then) | job 995184, `gpu`, daisg214, cancelled after the smoke stage | Ready after 1,681 s. Three agent sessions ran end to end with working tool calls (table below); `pfhy4hs1-1` scored 544.97, `pfhy4hs2-2` 64.38, `pfhy4hs2-1` failed at `image_check` (its rule's code: `"clamp_max_scalar_cpu" not implemented for 'Bool'` in torch 1.11), which the smoke gate (`scored`) would have refused. |
+| Dry run of the real campaigns' start under `scheduling: lineages` | job 995529, `small`, copies of the campaign state in throwaway folders, `run_version` stubbed | A fresh start logs `scheduling lineages, 7 generations, stop_when_finished 0.75`; a state begun under generations resumes under lineages with both changes in `setting_changes`. |
 
 ## Read from documentation (not measured)
 
@@ -22,19 +24,35 @@ Serving `tencent/Hy4-FP8` as a model profile (`MODEL_PROFILE=hy4-fp8`, `infra/da
 - **Reasoning effort:** the template takes `high` (its default) or `no_think` and raises an error on anything else; it renders `<｜reasoning_mode:opensource｜>reasoning_effort:<effort>` at the end of the system turn. The profile declares both, default `high`; the campaigns run at `high` (Levin: high for every model).
 - **Context:** 1,048,576 positions natively; served 262,144.
 
+## The first agent sessions (job 995184, smoke size)
+
+From each session's OpenCode export (`<stem>.transcripts/apt-<n>/session.json`): per assistant step, the prompt (input + cache read + cache write), the output and the reasoning tokens.
+
+| Version | Run | Duration | Steps | Peak prompt | Output | Reasoning | Compactions |
+|---|---|---|---|---|---|---|---|
+| pfhy4hs1-20261128-1 | apt-1 | 22.8 min | 48 | 133,476 | 18,939 | 82,762 | 1 (at 133k) |
+| pfhy4hs2-20261128-2 | apt-3 | 29.3 min | 75 | 130,413 | 24,199 | 106,380 | 1 (at 130k) |
+| pfhy4hs2-20261128-1 | apt-2 | 33.6 min | 103 | 120,632 | 31,398 | 120,752 | 1 (at 92k) |
+
+Reasoning is about 4.5 times the visible output. The largest single step was 25,902 tokens of output and reasoning. Per session: about 270k to 300k uncached input and 4.9M to 6.6M cached input tokens (the campaign summary).
+
+**Earlier reasoning is not sent back.** OpenCode 1.19.6 does not return Hy4's earlier reasoning in the history, so the template renders earlier turns with empty think tags. Measured, not read from the source: a step's prompt grows by about the previous step's output plus the tool result, never by its reasoning. In `pfhy4hs2-2` a step with 2,185 reasoning and 1,220 output tokens is followed by 1,204 tokens of growth; in `pfhy4hs1-1` a step with 2,945 reasoning and 61 output tokens by 801. An earlier review concluded the opposite for GLM-5.3 from reading OpenCode's source; that review did not measure it, and for Hy4 the token counts show otherwise.
+
 ## Campaign settings
 
-- **Context and compaction:** 262,144 served, output limit 65,536, so OpenCode compacts at 262,144 - 65,536 - 65,536 = 131,072 tokens, above the 60k to 120k that sessions on this task peak at.
+- **Context and compaction:** 262,144 served, output limit 32,768, so OpenCode compacts at 262,144 - 32,768 - 65,536 = 163,840 tokens. The smoke sessions peaked at 120k to 133k and each compacted once under the earlier limit of 65,536 (compaction point 131,072): two at the compaction point, one at 92k (`pfhy4hs2-1`; not at the limit, the cause not looked into); the largest step, 25,902 tokens, fits 32,768.
 - **KV cache format:** an `fp8_ds_mla` cache (656 bytes per layer instead of 1,152) would hold about 866k tokens instead of 504k. The nightly's source supports it with the sink (`HYV4FlashMLASparseImpl._fp8_flash_mla_kernel` passes the sink; the base backend lists `fp8_ds_mla`). But neither the model card nor the recipe has run Hy4 with it on NVIDIA: the recipe offers it on ROCm only (PR #70004, measured on Hy4-preview), and a backend that cannot apply the sink disables it with a warning only, which would make the model answer wrongly without failing. It stays off; `MODEL_VLLM_ARGS` is empty but for the effort.
-- **Agent slots:** 504,256 tokens hold about 10 sessions of 50k live tokens. Both steps run **10 agents at once** (`PF_AGENT_SLOTS=10`, `AGENT_CORES=10`), not 24 (step 1) or 40 (step 2). At 24, the cache would be oversubscribed about 2.4 times and vLLM would preempt and recompute steadily. The slot is taken before an agent's clock starts (`pipeline.py`), so waiting for a slot does not count against the agent's time limit. `GPU_UTIL` stays 0.90 (12.9 GiB per GPU left unused; no profile variable sets it).
-- **Step 1** (`stages/node-hy4h-2026-11-28.txt`, branch `policy-finder-dais-hy4`): smoke of both experiments, load `finished/10+nolimits`, then the two real campaigns without pruning (12 lineages, 7 generations, `top_k: 12`, 256 points), re-evaluated in the job. Prefixes `pfhy4h*`, `PF_RUNS=/dais/fs/scratch/levinb/policy-finder-hy4/pf_runs_hy4h`. After a cut in the real stage: `stages/node-hy4h-real.txt`.
+- **Agent slots:** 504,256 tokens hold about 10 sessions of 50k live tokens. Both steps run **10 agents at once** (`PF_AGENT_SLOTS=10`, `AGENT_CORES=10`), not 24 (step 1) or 40 (step 2). At 24, the cache would be oversubscribed about 2.4 times and vLLM would preempt and recompute steadily. The slot is taken before an agent's clock starts (`pipeline.py`), so waiting for a slot does not count against the agent's time limit. `GPU_UTIL` stays 0.90 (12.9 GiB per GPU left unused; no profile variable sets it). The campaigns keep `parallel: 12` each (single-idea: 20 each) over the 10 slots, first come first served: the README's rule that the parallels add up to at most the slots is deliberately not kept, so that when the tail rule ends one campaign early the other takes its slots.
+- **Scheduling:** the real campaigns run with `scheduling: lineages` and `stop_when_finished: 0.75` from their first submission after job 995184, without a load stage (`stages/node-hy4h-real.txt`).
+- **Step 1** (branch `policy-finder-dais-hy4`): `stages/node-hy4h-2026-11-28.txt` ran its smoke stage in job 995184, which was then cancelled; the real campaigns (12 lineages, 7 generations, `top_k: 12`, 256 points, re-evaluated in the job) run from `stages/node-hy4h-real.txt`. Prefixes `pfhy4h*`, `PF_RUNS=/dais/fs/scratch/levinb/policy-finder-hy4/pf_runs_hy4h`. After a cut in the real stage: `stages/node-hy4h-real.txt`.
 - **Step 2** (`stages/single-idea.txt`, branch `policy-finder-dais-single-idea-hy4`, the single-idea branch with this profile merged): prefixes `pfs*-hy4` from `MODEL_TAG=hy4`, `PF_RUNS=/dais/fs/scratch/levinb/policy-finder-hy4/pf_runs_single_hy4`, re-evaluated afterwards in CPU jobs.
 
 ## Known problems and open points
 
 - **Loading takes 35 minutes** (2,125 s of the 3,600 s `READY_TIMEOUT`); a busier GPFS could push it closer.
-- **Preemption** at 10 slots is still possible when several sessions are near their compaction point (131k each); the job log prints `vllm:num_preemptions_total` only on branches that carry the GLM engineer's change.
+- **Preemption** at 10 slots is still possible when several sessions are near their compaction point (164k each); the job log prints `vllm:num_preemptions_total` only on branches that carry the GLM engineer's change.
 - **The tool calls of an agent session at effort high are not proven** beyond the probe's 5 well-formed trials: the step-1 job's smoke stage is the test.
-- **Reasoning in the history.** With tools, the template puts earlier turns' reasoning back into the prompt when the request carries it as `reasoning` or `reasoning_content`; whether OpenCode 1.19.6 sends it back is unverified. If it does, sessions grow faster than Qwen's.
+- **Reasoning in the history** is not sent back (above): earlier turns render with empty think tags, unlike the template's `preserved_thinking` intent with tools.
+- **A rule that fails in the sim image's torch 1.11** (`image_check`) is the agent's failure but stops a `scored` gate, as in the smoke stage.
 - **Offline snapshot check.** The nightly's huggingface_hub refused a snapshot with skipped files (job 993479); the 7 asset files were fetched, and `download_model.sh` now fetches every file.
 - **Not used:** DFly2 speculative decoding, H200, the vision encoder (loaded anyway), torch.compile (not supported for this model; CUDA graphs run FULL_DECODE_ONLY).
