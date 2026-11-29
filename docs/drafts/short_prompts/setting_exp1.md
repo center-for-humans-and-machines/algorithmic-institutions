@@ -4,7 +4,7 @@
 
 Four players form one group with one manager and play 24 rounds (t = 0 to 23); nobody joins or leaves. Each round every player receives 20 points and contributes 0–20 of them to the group's pool. The manager then deals each player a punishment of 0–30 points, deducted from both that player's payoff and the pool. A player who times out contributes nothing, cannot be punished and takes no part in that round's pool. A valid player's payoff in a round is `20 - c - p + (1.6 * sum(c) - sum(p)) / n`, the sums and n over the round's valid players.
 
-The score is the average payoff: per round the mean payoff of the valid players (0 if all timed out), summed over the 24 rounds and averaged over the games. Punishment costs twice, the punished player's points and the pool's, so it pays only through the contributions it brings later.
+The score is the average payoff: per round the mean payoff of the valid players (0 if all timed out), summed over the 24 rounds and averaged over the games. Punishment costs twice: it is deducted from the punished player's payoff and from the pool.
 
 The code sees every player:
 

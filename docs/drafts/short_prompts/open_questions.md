@@ -33,3 +33,6 @@ Decisions the drafts cannot make. Each says what the draft does now. Renumbered 
 - **The instance folder is renamed on the open-weight path** (its name is open, question 7 above); the blocks write `{{instance_dir}}`.
 - **What an idea is** (old question 9): settled by the first decision above, no examples at all.
 - **The one-group sentence on the double cost of punishment stays undecided** (question 4 above); it remains in `setting_exp1.md`.
+
+- **The one-group block states the cost of punishment as a fact only** (decided 2026-11-29): "Punishment costs twice: it is deducted from the punished player's payoff and from the pool." The clause "so it pays only through the contributions it brings later" is removed.
+- **The instance folder is not hidden** in the open-weight version (Levin, 2026-11-29: "should the folder really be hidden?"); the name is still to be confirmed (candidate `policy_finder/`).
