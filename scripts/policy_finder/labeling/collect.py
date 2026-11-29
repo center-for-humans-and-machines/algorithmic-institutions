@@ -7,17 +7,26 @@ Reads every campaign state in <PF_RUNS>/campaign/ (campaign.py's
 lists them), or only the named ones. For each version: its state
 (<PF_RUNS>/worktrees/<stem>.state.json), its notes
 (<PF_RUNS>/worktrees/<chain>/notes/policy_finder/<stem>.md) and its rule
-(<PF_RUNS>/worktrees/<chain>/configs/managers/rule_based/<stem>.yml). A version
+(<PF_RUNS>/worktrees/<chain>/configs/managers/rule_based/<stem>.yml), and the
+rule of its base version (the one its Change section names). A version
 without an agent run (the seed of a one-change chain) is skipped, and so is
 one whose notes or rule are missing (named on stderr).
 
 One line per version: id (<campaign>/<stem>), campaign, mode (one-change or
-zero-shot, from the campaign's name), setting (exp1, exp2), chain, version,
-stem, base_version (from the Change section's "Base version:", a number;
-None for a first rule), operation, origin_model (the model of the accepted
-agent run), status, sections (the notes' "## " sections by heading), code,
-params (each parameter's definition, type and sweep range), score and
-score_se (the recorded GP peak's pool and its standard error).
+zero-shot, from the campaign's name), setting, chain, version, stem,
+base_version, base_id, operation (as the Change section states it),
+origin_model (the model of the accepted agent run), status, sections (the
+notes' "## " sections by heading, References included when there is one),
+references (note_references: a list, or None when the notes give none),
+code, params (each parameter's definition, type and sweep range),
+base_code, base_params, change_kind, score and score_se (the recorded GP
+peak's pool and its standard error).
+
+change_kind, decided by script: "first rule" (no base version), "first
+punishment" (the base never punishes: the seed, or code that only sets
+zeros), "values only" (the code equals the base's but for whitespace and
+comments; only parameters or ranges differ) or "rated" (a rater labels the
+change).
 """
 
 import argparse
@@ -30,6 +39,7 @@ import yaml
 
 NOTES = "notes/policy_finder"
 RULES = "configs/managers/rule_based"
+REFERENCE_LINE = re.compile(r"^\s*(?:[-*]\s*)?Reference:\s*(.+?)\s*$", re.I | re.M)
 
 
 def stem_of(name, version):
@@ -49,6 +59,22 @@ def sections(text):
     return {k: "\n".join(v).strip() for k, v in out.items()}
 
 
+def note_references(parts):
+    """The works a version's notes cite: the lines of its "## References"
+    section (list markers dropped; "none" is an empty list), else the
+    Rationale's "Reference: ..." lines; None when the notes have neither."""
+    if "References" in parts:
+        lines = [
+            re.sub(r"^\s*(?:[-*]|\d+[.)])\s*", "", line).strip()
+            for line in parts["References"].splitlines()
+        ]
+    else:
+        lines = REFERENCE_LINE.findall(parts.get("Rationale") or "")
+        if not lines:
+            return None
+    return [x for x in lines if x and x.strip(" .").lower() != "none"]
+
+
 def change_fields(change, chain):
     """(base version number or None, operation or None) from a Change section."""
     base = re.search(r"Base version:\s*`?([\w.-]+)", change or "")
@@ -58,6 +84,28 @@ def change_fields(change, chain):
         found = re.fullmatch(re.escape(chain) + r"(?:-v(\d+))?", base.group(1))
         number = int(found.group(1) or 1) if found else None
     return number, op.group(1).lower() if op else None
+
+
+def bare_code(code):
+    """The code without comments and whitespace, for comparing two rules."""
+    return re.sub(r"\s+", "", re.sub(r"#[^\n]*", "", code or ""))
+
+
+def never_punishes(code):
+    return (
+        re.fullmatch(r"punishment=th\.zeros_like\([^;]*\)", bare_code(code)) is not None
+    )
+
+
+def change_kind(base, code, base_code):
+    """first rule, first punishment, values only or rated (module doc)."""
+    if base is None:
+        return "first rule"
+    if base["seed"] or never_punishes(base_code):
+        return "first punishment"
+    if bare_code(code) == bare_code(base_code):
+        return "values only"
+    return "rated"
 
 
 def campaign_mode(name):
@@ -75,6 +123,17 @@ def origin_model(state):
     return accepted[-1]["models"][0].split("/", 1)[-1]
 
 
+def read_rule(path):
+    """(code, params with their ranges) of a rule file."""
+    config = yaml.safe_load(path.read_text()) or {}
+    ranges = config.get("sweep_config") or {}
+    params = {
+        p: {**(spec or {}), "range": ranges.get(p)}
+        for p, spec in (config.get("params") or {}).items()
+    }
+    return config.get("code", ""), params
+
+
 def version_record(runs, campaign, name, version):
     """The record of one version, or None (with the reason) if it is skipped."""
     stem = stem_of(name, version)
@@ -89,13 +148,25 @@ def version_record(runs, campaign, name, version):
     if not notes.exists() or not rule.exists():
         return None, f"{stem}: no notes or no rule in worktrees/{name}"
     parts = sections(notes.read_text())
-    config = yaml.safe_load(rule.read_text()) or {}
-    ranges = config.get("sweep_config") or {}
-    params = {
-        p: {**(spec or {}), "range": ranges.get(p)}
-        for p, spec in (config.get("params") or {}).items()
-    }
-    base, operation = change_fields(parts.get("Change"), name)
+    code, params = read_rule(rule)
+    number, operation = change_fields(parts.get("Change"), name)
+    base, base_code, base_params = None, None, None
+    if number is not None and number != version:
+        base_stem = stem_of(name, number)
+        base_rule = runs / "worktrees" / name / RULES / f"{base_stem}.yml"
+        if not base_rule.exists():
+            return None, f"{stem}: no rule of its base {base_stem}"
+        base_code, base_params = read_rule(base_rule)
+        base_state = runs / "worktrees" / f"{base_stem}.state.json"
+        seed = not (
+            base_state.exists()
+            and json.loads(base_state.read_text()).get("data", {}).get("agent_runs")
+        )
+        base = {"id": f"{campaign}/{base_stem}", "seed": seed}
+    if base is None and campaign_mode(campaign) == "one-change":
+        print(
+            f"{stem}: its Change section names no base: a first rule", file=sys.stderr
+        )
     score = state.get("data", {}).get("score") or {}
     setting = re.search(r"exp\d+", campaign)
     return {
@@ -106,13 +177,18 @@ def version_record(runs, campaign, name, version):
         "chain": name,
         "version": version,
         "stem": stem,
-        "base_version": base,
+        "base_version": number if base else None,
+        "base_id": base["id"] if base else None,
         "operation": operation,
         "origin_model": origin_model(state),
         "status": state.get("status"),
         "sections": parts,
-        "code": config.get("code", ""),
+        "references": note_references(parts),
+        "code": code,
         "params": params,
+        "base_code": base_code,
+        "base_params": base_params,
+        "change_kind": change_kind(base, code, base_code),
         "score": score.get("pool"),
         "score_se": score.get("pool_se"),
     }, None
@@ -156,7 +232,10 @@ def main():
     with open(args.out, "w") as f:
         for record in records:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
-    print(f"{len(records)} versions to {args.out}")
+    kinds = {}
+    for r in records:
+        kinds[r["change_kind"]] = kinds.get(r["change_kind"], 0) + 1
+    print(f"{len(records)} versions to {args.out}: {kinds}")
 
 
 if __name__ == "__main__":

@@ -1,24 +1,24 @@
 """The published works each version's notes cite, resolved to canonical records.
 
-    python references.py --versions versions.jsonl --ratings r1.jsonl r2.jsonl
-        r3.jsonl --out-dir <dir> [--cache references_cache.json] [--offline]
+    python references.py --versions versions.jsonl --out-dir <dir>
+        [--cache references_cache.json] [--offline]
 
-Per version, the citations come from:
-(a) its notes, when the Rationale has lines "Reference: <authors, year, title>"
-    (or "Reference: none"): read by script, no model;
-(b) otherwise the raters' "references" lists: a citation counts when at least
-    two of the three raters give it, matched by first author and year
-    (citation_key); the longest of the agreeing strings is kept.
-Each distinct citation is looked up in OpenAlex, then Crossref, for one
-canonical record (id, DOI, authors, year, title, match score) or "not found".
-Citations that resolve to the same work (same DOI, else same id) are merged.
-Lookups are cached in --cache, so a rerun makes no new request for a
+The citations are read by script, no model: the notes' "## References"
+section, one work per line as authors, year, title (or "none"), and for
+notes without that section the Rationale's "Reference: ..." lines
+(collect.note_references, already in each version's "references"). Each
+distinct citation is looked up in OpenAlex, then Crossref, for one
+canonical record (id, DOI, authors, year, title, match score) or "not
+found". Citations that resolve to the same work (same DOI, else same id) are
+merged. Lookups are cached in --cache, so a rerun makes no new request for a
 citation seen before. Only the citation string is sent, with a generic
 User-Agent and no email address, one request per second at most.
 
 Writes to --out-dir: references.csv (one row per version and citation:
-version id, source, citation, work key, found, match score) and works.json
-(one entry per work: its record, the citation variants, the versions citing it).
+version id, source, citation, work key, found, match score; source "none"
+for notes that cite nothing and "absent" for notes with no references
+given) and works.json (one entry per work: its record, the citation
+variants, the versions citing it).
 """
 
 import argparse
@@ -32,17 +32,15 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from collect import note_references  # noqa: E402
 from rate import read_jsonl  # noqa: E402
 
 USER_AGENT = "citation-lookup/0.1"
 MIN_INTERVAL = 1.0  # seconds between requests
 MATCH_THRESHOLD = 0.7
-MIN_RATERS = 2
-REFERENCE_LINE = re.compile(r"^\s*(?:[-*]\s*)?Reference:\s*(.+?)\s*$", re.I | re.M)
 
 
 def normalise(text):
@@ -51,50 +49,9 @@ def normalise(text):
     return " ".join(re.sub(r"[^a-z0-9]+", " ", text.lower()).split())
 
 
-def note_references(rationale):
-    """The citations of the Rationale's "Reference:" lines: a list (empty for
-    "Reference: none"), or None when it has no such line."""
-    lines = REFERENCE_LINE.findall(rationale or "")
-    if not lines:
-        return None
-    return [r for r in lines if normalise(r) not in ("none", "")]
-
-
 def year_of(citation):
     found = re.search(r"\b(19|20)\d{2}\b", citation)
     return int(found.group(0)) if found else None
-
-
-def first_author(citation):
-    """The first word of two or more letters: the first author's surname in
-    "Surname, A." and "A. Surname" alike."""
-    for word in normalise(citation).split():
-        if len(word) > 1 and word.isalpha():
-            return word
-    return None
-
-
-def citation_key(citation):
-    """What two raters' citations of one work share: first author and year,
-    or the whole normalised string when there is no year."""
-    year = year_of(citation)
-    if year is None:
-        return normalise(citation)
-    return f"{first_author(citation)} {year}"
-
-
-def rater_references(ratings, min_raters=MIN_RATERS):
-    """The citations at least `min_raters` raters give (one per key, the
-    longest string), from each rater's list for one version."""
-    by_key = defaultdict(dict)
-    for rater, refs in ratings.items():
-        for ref in refs or []:
-            by_key[citation_key(ref)].setdefault(rater, ref)
-    return [
-        max(found.values(), key=len)
-        for found in by_key.values()
-        if len(found) >= min_raters
-    ]
 
 
 def title_guess(citation):
@@ -229,38 +186,27 @@ def resolve(citations, cache_path, offline=False):
     return out
 
 
-def version_citations(versions, ratings_files):
-    """[(version id, source, [citations])]: from the notes when they have
-    "Reference:" lines, else from the raters."""
-    by_rater = []
-    for path in ratings_files:
-        latest = {}
-        for r in read_jsonl(path):
-            if r.get("valid"):
-                latest[r["id"]] = r["references"]
-        by_rater.append(latest)
+def version_citations(versions):
+    """[(version id, source, [citations])]: source "note", "none" (the notes
+    cite nothing) or "absent" (the notes give no references)."""
     out = []
     for v in versions:
-        refs = note_references(v["sections"].get("Rationale"))
-        if refs is not None:
-            out.append((v["id"], "note", refs))
-        else:
-            given = {i: rater.get(v["id"]) for i, rater in enumerate(by_rater)}
-            out.append((v["id"], "raters", rater_references(given)))
+        refs = v["references"] if "references" in v else note_references(v["sections"])
+        source = "absent" if refs is None else "note" if refs else "none"
+        out.append((v["id"], source, refs or []))
     return out
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--versions", required=True)
-    parser.add_argument("--ratings", nargs="*", default=[])
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--cache", default=None, help="default <out-dir>/cache")
     parser.add_argument("--offline", action="store_true", help="the cache only")
     args = parser.parse_args()
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    cited = version_citations(read_jsonl(args.versions), args.ratings)
+    cited = version_citations(read_jsonl(args.versions))
     distinct = sorted({c for _, _, refs in cited for c in refs})
     records = resolve(
         distinct, args.cache or out / "references_cache.json", args.offline
@@ -270,6 +216,8 @@ def main():
         writer = csv.writer(f)
         writer.writerow(["id", "source", "citation", "work", "found", "match_score"])
         for vid, source, refs in cited:
+            if not refs:
+                writer.writerow([vid, source, "", "", "", ""])
             for c in refs:
                 record = records[c]
                 key = work_key(record, c)

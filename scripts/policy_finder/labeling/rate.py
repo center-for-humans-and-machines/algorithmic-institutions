@@ -4,19 +4,25 @@
         --out ratings/<model>.jsonl (--key-file <file> | --key-env <VAR>)
         [--rulebook rulebook.md] [--workers 16] [--max-tokens 32768]
 
-One request per version: the rulebook word for word as the system message,
-the version's RATED_SECTIONS and its rule's code as the user message. The
-answer is a JSON object (the server's guided JSON output when it accepts it,
-otherwise parsed from the text), every label checked against the rulebook's
-categories; an invalid answer is asked again with the reasons, up to
-ATTEMPTS times. Temperature 0. One line per version in --out: the model, the
-rulebook's hash, the labels and references (None when no attempt was
-valid), every attempt's raw answer, the token counts. Resumable: a version
-with a valid line for this model and rulebook hash is not asked again. The
-key is read from the file or variable and never printed.
+Raters see code, never the notes. Each version gives one or two items: its
+rule (code and parameters), and, when its change_kind is "rated", its change
+(a diff of the base version's code and parameters against its own). One
+request per item: the rulebook word for word as the system message, the
+item in its FRAMES wording as the user message; the chain's name (which
+carries the model's tag) is replaced by "version <n>". The answer is a JSON
+object (the server's guided JSON output when it accepts it, otherwise
+parsed from the text), every label checked against the rulebook's
+categories and "none of these" only on its own; an invalid answer is asked
+again with the reasons, up to ATTEMPTS times. Temperature 0. One line per
+item in --out: the model, the rulebook's hash, the labels (None when no
+attempt was valid), every attempt's raw answer, the token counts.
+Resumable: an item with a valid line for this model and rulebook hash is
+not asked again. The key is read from the file or variable and never
+printed.
 """
 
 import argparse
+import difflib
 import hashlib
 import json
 import os
@@ -31,9 +37,17 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RULEBOOK = HERE / "rulebook.md"
-#: The notes' sections a rater sees (Explorations and Findings are left out
-#: to keep requests short)
-RATED_SECTIONS = ("Change", "Rule", "Rationale")
+#: The user message of each kind of item (README.md shows them)
+FRAMES = {
+    "rule": "This is a rule: its parameters and its code. Name the features"
+    " the rule contains.\n\n{body}",
+    "change": "This is a change to a rule: lines removed are marked -, lines"
+    " added are marked +, unmarked lines are unchanged context. Name the"
+    " features the change touches.\n\n{body}",
+}
+#: The one category that stands alone in a choose-all-that-apply answer
+NONE = "none of these"
+DIFF_CONTEXT = 2
 ATTEMPTS = 3
 HTTP_TRIES = 5
 
@@ -86,7 +100,6 @@ def answer_schema(dims):
     for name, dim in dims.items():
         enum = {"type": "string", "enum": dim["categories"]}
         props[name] = {"type": "array", "items": enum} if dim["multi"] else enum
-    props["references"] = {"type": "array", "items": {"type": "string"}}
     return {
         "type": "object",
         "properties": props,
@@ -109,12 +122,11 @@ def validate(answer, dims):
             bad = [v for v in value if v not in dim["categories"]]
             if bad or len(set(value)) != len(value):
                 errors.append(f"{name!r}: {bad or 'a category twice'} not allowed")
+            elif NONE in value and len(value) > 1:
+                errors.append(f"{name!r}: {NONE!r} only on its own")
         elif value not in dim["categories"]:
             errors.append(f"{name!r}: {value!r} is not one of {dim['categories']}")
-    refs = answer.get("references", [])
-    if not isinstance(refs, list) or not all(isinstance(r, str) for r in refs):
-        errors.append("'references' must be a list of strings")
-    extra = set(answer) - set(dims) - {"references"}
+    extra = set(answer) - set(dims)
     if extra:
         errors.append(f"unknown keys {sorted(extra)}")
     return errors
@@ -135,28 +147,62 @@ def parse_answer(content):
         return None
 
 
-def user_message(version):
-    """What the rater sees of a version. The chain's name (which carries the
-    model's tag) is replaced by "version <n>"."""
-    chain = version["chain"]
+def blind(text, chain):
+    """`text` with the chain's name and its versions' stems, which carry the
+    model's tag, replaced by "version <n>"."""
+    return re.sub(
+        re.escape(chain) + r"(?:-v(\d+))?",
+        lambda m: f"version {m.group(1) or 1}",
+        text or "",
+    )
 
-    def blind(text):
-        return re.sub(
-            re.escape(chain) + r"(?:-v(\d+))?",
-            lambda m: f"version {m.group(1) or 1}",
-            text or "",
+
+def rule_lines(code, params):
+    """A rule as the rater reads it: its parameters, then its code."""
+    lines = ["Parameters:"]
+    for name, spec in (params or {}).items():
+        lines.append(
+            f"  {name} ({spec.get('type')}, range {json.dumps(spec.get('range'))}):"
+            f" {spec.get('definition', '')}"
         )
+    if not params:
+        lines.append("  none")
+    return lines + ["Code:"] + ["  " + x for x in (code or "").rstrip().splitlines()]
 
-    if version.get("mode") == "one-change":
-        head = "This version changes one earlier version of its rule."
-    else:
-        head = "This version is a first rule, written from scratch."
-    parts = [head]
-    for name in RATED_SECTIONS:
-        if name in version["sections"]:
-            parts.append(f"## {name}\n\n{blind(version['sections'][name])}")
-    parts.append(f"## The rule's code\n\n{version['code'].rstrip()}")
-    return "\n\n".join(parts) + "\n"
+
+def diff_lines(old, new, context=DIFF_CONTEXT):
+    """A unified diff of two lists of lines without its file headers; a
+    jump between hunks is a line "..."."""
+    out = []
+    for line in difflib.unified_diff(old, new, n=context, lineterm=""):
+        if line.startswith(("---", "+++")):
+            continue
+        out.append("..." if line.startswith("@@") else line)
+    return out[1:] if out[:1] == ["..."] else out
+
+
+def items_of(version):
+    """The items of a version to rate: [{"id", "version_id", "kind",
+    "message"}], its rule, and its change when its change_kind is rated."""
+    chain = version["chain"]
+    rule = rule_lines(version["code"], version["params"])
+    body = "\n".join(blind(x, chain) for x in rule)
+    items = [{"kind": "rule", "body": body}]
+    if version.get("change_kind") == "rated":
+        base = rule_lines(version["base_code"], version["base_params"])
+        diff = diff_lines(base, rule)
+        items.append(
+            {"kind": "change", "body": "\n".join(blind(x, chain) for x in diff)}
+        )
+    return [
+        {
+            "id": f"{version['id']}#{i['kind']}",
+            "version_id": version["id"],
+            "kind": i["kind"],
+            "message": FRAMES[i["kind"]].format(body=i["body"]) + "\n",
+        }
+        for i in items
+    ]
 
 
 class Client:
@@ -217,13 +263,13 @@ class Client:
         raise RuntimeError("no answer")
 
 
-def rate(client, version, system, sha, dims):
-    """The rating record of one version: up to ATTEMPTS requests, each after
-    an invalid answer with its reasons."""
+def rate(client, item, system, sha, dims):
+    """The rating record of one item: up to ATTEMPTS requests, each after an
+    invalid answer with its reasons."""
     schema = answer_schema(dims)
     messages = [
         {"role": "system", "content": system},
-        {"role": "user", "content": user_message(version)},
+        {"role": "user", "content": item["message"]},
     ]
     usage = {"prompt_tokens": 0, "completion_tokens": 0, "reasoning_tokens": 0}
     raw, errors, answer, t0 = [], [], None, time.time()
@@ -254,12 +300,13 @@ def rate(client, version, system, sha, dims):
         ]
     valid = not errors
     return {
-        "id": version["id"],
+        "id": item["id"],
+        "version_id": item["version_id"],
+        "kind": item["kind"],
         "model": client.model,
         "rulebook_sha": sha,
         "valid": valid,
         "labels": {k: answer[k] for k in dims} if valid else None,
-        "references": answer.get("references", []) if valid else None,
         "errors": errors,
         "attempts": len(raw),
         "guided": client.guided,
@@ -308,7 +355,8 @@ def main():
         for r in read_jsonl(args.out)
         if r.get("valid") and r["model"] == args.model and r["rulebook_sha"] == sha
     }
-    todo = [v for v in read_jsonl(args.versions) if v["id"] not in done]
+    items = [i for v in read_jsonl(args.versions) for i in items_of(v)]
+    todo = [i for i in items if i["id"] not in done]
     print(
         f"rulebook {sha[:12]}, model {args.model}: {len(done)} rated before,"
         f" {len(todo)} to rate with {args.workers} workers",
@@ -317,13 +365,13 @@ def main():
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     lock, failed, records = threading.Lock(), [], []
 
-    def one(version):
+    def one(item):
         try:
-            record = rate(client, version, system, sha, dims)
+            record = rate(client, item, system, sha, dims)
         except RuntimeError as e:  # the endpoint failed: no line, a rerun asks again
             with lock:
-                failed.append(version["id"])
-                print(f"FAILED {version['id']}: {e}", flush=True)
+                failed.append(item["id"])
+                print(f"FAILED {item['id']}: {e}", flush=True)
             return
         with lock:
             with open(args.out, "a") as f:

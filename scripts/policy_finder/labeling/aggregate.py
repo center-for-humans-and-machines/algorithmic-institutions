@@ -3,20 +3,24 @@
     python aggregate.py --versions versions.jsonl --ratings r1.jsonl r2.jsonl
         r3.jsonl --out-dir <dir> [--rulebook rulebook.md]
 
-Uses each rater's latest line per version made with this rulebook (its hash);
+Uses each rater's latest line per item made with this rulebook (its hash);
 lines of another rulebook are counted and left out. An invalid answer is a
 missing label.
 
-labels.csv, one row per version: its fields, and per dimension each rater's
-label and the majority (the label at least two raters give; empty when all
-differ or fewer than two answered). A choose-all-that-apply dimension is
-written as ";"-joined categories, its majority the categories at least two
-raters chose, and each of its categories is also scored as a yes/no item
-("<dimension>: <category>") in the agreement.
+labels.csv, one row per version: its fields, change_kind and the stated
+operation; for its rule and its change, each rater's features (";"-joined)
+and the majority set (the features at least two raters name). A change
+that is not rated takes its majority by script: a first punishment's change
+features are its rule features, a values-only change has "none of these",
+a first rule has no change. consistent: for a rated change whose base is
+labelled too, whether the features that differ between the base's and the
+version's majority rule features are all among the majority change
+features (a consistency check, not a verdict).
 
-agreement.md and agreement.json: per item, each pair's agreement, Cohen's
-kappa and confusion table (versions both answered), and Fleiss' kappa over
-the three (versions all answered).
+agreement.md and agreement.json: per feature, separately for rule items and
+change items, each pair's agreement, Cohen's kappa and confusion table
+(items both answered) and Fleiss' kappa over the three (items all
+answered); and the consistency rate.
 """
 
 import argparse
@@ -28,46 +32,35 @@ from itertools import combinations
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rate import RULEBOOK, load_rulebook, read_jsonl  # noqa: E402
+from rate import NONE, RULEBOOK, load_rulebook, read_jsonl  # noqa: E402
 
 FIELDS = ("id", "campaign", "mode", "setting", "chain", "version", "base_version")
-FIELDS += ("operation", "origin_model", "status", "score", "score_se")
+FIELDS += ("origin_model", "status", "score", "score_se", "change_kind", "operation")
+KINDS = ("rule", "change")
 
 
 def load_ratings(path, sha):
-    """(rater name, {version id: labels or None}, lines of other rulebooks)."""
+    """(rater name, {item id: features or None}, lines of other rulebooks)."""
     latest, other, names = {}, 0, set()
     for r in read_jsonl(path):
         if r["rulebook_sha"] != sha:
             other += 1
             continue
         names.add(r["model"])
-        latest[r["id"]] = r["labels"] if r["valid"] else None
+        latest[r["id"]] = r["labels"]["features"] if r["valid"] else None
     if len(names) > 1:
         raise SystemExit(f"{path}: more than one model {sorted(names)}")
     return (names.pop() if names else Path(path).stem), latest, other
 
 
-def majority(values, min_votes=2):
-    """The value at least `min_votes` of the given (non-None) values share."""
-    counts = Counter(v for v in values if v is not None)
-    top = counts.most_common(1)
-    return top[0][0] if top and top[0][1] >= min_votes else None
-
-
-def items(dims, labels):
-    """{item: value} of one rater's labels for one version: each choose-one
-    dimension, and each category of a choose-all-that-apply one as yes/no."""
-    out = {}
-    for name, dim in dims.items():
-        if dim["multi"]:
-            for c in dim["categories"]:
-                out[f"{name}: {c}"] = (
-                    None if labels is None else ("yes" if c in labels[name] else "no")
-                )
-        else:
-            out[name] = None if labels is None else labels[name]
-    return out
+def majority_set(answers, categories, min_votes=2):
+    """The categories at least `min_votes` of the answers (lists or None)
+    name, in the rulebook's order; None when fewer than min_votes answered."""
+    given = [a for a in answers if a is not None]
+    if len(given) < min_votes:
+        return None
+    counts = Counter(c for a in given for c in a)
+    return [c for c in categories if counts[c] >= min_votes]
 
 
 def cohen_kappa(a, b):
@@ -97,32 +90,35 @@ def fleiss_kappa(rows):
 
 
 def agreement(per_rater):
-    """{"pairs": [...], "fleiss": {...}} for one item, from {rater: {version:
+    """{"pairs": [...], "fleiss": {...}} for one item, from {rater: {id:
     value}}."""
     raters = list(per_rater)
-    versions = sorted(set().union(*[set(v) for v in per_rater.values()]))
+    ids = sorted(set().union(*[set(v) for v in per_rater.values()]))
     pairs = []
     for r1, r2 in combinations(raters, 2):
         both = [
-            (per_rater[r1].get(v), per_rater[r2].get(v))
-            for v in versions
-            if per_rater[r1].get(v) is not None and per_rater[r2].get(v) is not None
+            (per_rater[r1].get(i), per_rater[r2].get(i))
+            for i in ids
+            if per_rater[r1].get(i) is not None and per_rater[r2].get(i) is not None
         ]
         a, b = [x for x, _ in both], [y for _, y in both]
-        confusion = Counter(f"{x} | {y}" for x, y in both)
         pairs.append(
             {
                 "raters": [r1, r2],
                 "n": len(both),
-                "agreement": sum(x == y for x, y in both) / len(both) if both else None,
+                "agreement": (
+                    sum(x == y for x, y in both) / len(both) if both else None
+                ),
                 "cohen_kappa": cohen_kappa(a, b),
-                "confusion": dict(sorted(confusion.items())),
+                "confusion": dict(
+                    sorted(Counter(f"{x} | {y}" for x, y in both).items())
+                ),
             }
         )
     full = [
-        [per_rater[r].get(v) for r in raters]
-        for v in versions
-        if all(per_rater[r].get(v) is not None for r in raters)
+        [per_rater[r].get(i) for r in raters]
+        for i in ids
+        if all(per_rater[r].get(i) is not None for r in raters)
     ]
     fleiss = fleiss_kappa(full) if len(raters) >= 3 else None
     return {"pairs": pairs, "fleiss": {"n": len(full), "kappa": fleiss}}
@@ -134,35 +130,38 @@ def fmt(x):
 
 def report_md(results, sha):
     lines = [f"# Rater agreement\n\nRulebook sha256 {sha[:12]}.\n"]
-    for item, res in results.items():
-        lines.append(f"## {item}\n")
-        lines.append(
-            f"Fleiss' kappa {fmt(res['fleiss']['kappa'])} (n {res['fleiss']['n']})\n"
-        )
-        lines.append("| raters | n | agreement | Cohen's kappa |\n|---|---|---|---|")
-        for p in res["pairs"]:
-            lines.append(
-                f"| {p['raters'][0]} / {p['raters'][1]} | {p['n']} |"
-                f" {fmt(p['agreement'])} | {fmt(p['cohen_kappa'])} |"
-            )
-        for p in res["pairs"]:
-            rows = sorted({k.split(" | ")[0] for k in p["confusion"]})
-            cols = sorted({k.split(" | ")[1] for k in p["confusion"]})
-            lines.append(
-                f"\nConfusion, rows {p['raters'][0]}, columns {p['raters'][1]}:\n"
-            )
-            lines.append("| | " + " | ".join(cols) + " |")
-            lines.append("|---" * (len(cols) + 1) + "|")
-            for r in rows:
-                cells = [str(p["confusion"].get(f"{r} | {c}", 0)) for c in cols]
-                lines.append(f"| {r} | " + " | ".join(cells) + " |")
-        lines.append("")
+    c = results["consistency"]
+    lines.append(
+        f"Consistency of rated changes: {c['consistent']} of {c['n']}"
+        f" ({fmt(c['rate'])}); {c['no_difference']} with no difference in"
+        " the majority rule features.\n"
+    )
+    for kind in KINDS:
+        lines.append(f"## {kind.capitalize()} items\n")
+        for feature, res in results[kind].items():
+            lines.append(f"### {feature}\n")
+            fleiss = res["fleiss"]
+            lines.append(f"Fleiss' kappa {fmt(fleiss['kappa'])} (n {fleiss['n']})\n")
+            lines.append("| raters | n | agreement | Cohen's kappa | confusion |")
+            lines.append("|---|---|---|---|---|")
+            for p in res["pairs"]:
+                conf = ", ".join(f"{k}: {v}" for k, v in p["confusion"].items())
+                lines.append(
+                    f"| {p['raters'][0]} / {p['raters'][1]} | {p['n']} |"
+                    f" {fmt(p['agreement'])} | {fmt(p['cohen_kappa'])} | {conf} |"
+                )
+            lines.append("")
     return "\n".join(lines) + "\n"
 
 
+def joined(features):
+    return None if features is None else ";".join(features)
+
+
 def aggregate(versions, ratings_files, rulebook=RULEBOOK):
-    """(table rows, agreement results, rulebook sha)."""
+    """(table rows, results, rulebook sha)."""
     _, sha, dims = load_rulebook(rulebook)
+    categories = dims["features"]["categories"]
     raters = {}
     for path in ratings_files:
         name, latest, other = load_ratings(path, sha)
@@ -171,37 +170,59 @@ def aggregate(versions, ratings_files, rulebook=RULEBOOK):
                 f"{path}: {other} lines of another rulebook left out", file=sys.stderr
             )
         raters[name] = latest
-    rows, per_item = [], {}
+    rows, majorities = [], {}
+    per_feature = {k: {f: {r: {} for r in raters} for f in categories} for k in KINDS}
     for v in versions:
         row = {k: v.get(k) for k in FIELDS}
-        labels = {r: raters[r].get(v["id"]) for r in raters}
-        for name, dim in dims.items():
-            for r, lab in labels.items():
-                value = None if lab is None else lab[name]
-                row[f"{name} [{r}]"] = (
-                    ";".join(value) if dim["multi"] and value else value
-                )
-            if dim["multi"]:
-                chosen = [
-                    c
-                    for c in dim["categories"]
-                    if majority(
-                        [
-                            None if lab is None else c in lab[name]
-                            for lab in labels.values()
-                        ]
+        for kind in KINDS:
+            item = f"{v['id']}#{kind}"
+            answers = {r: raters[r].get(item) for r in raters}
+            for r, a in answers.items():
+                row[f"{kind} [{r}]"] = joined(a)
+                for f in categories:
+                    per_feature[kind][f][r][item] = (
+                        None if a is None else ("yes" if f in a else "no")
                     )
-                ]
-                row[f"{name} [majority]"] = ";".join(chosen)
-            else:
-                row[f"{name} [majority]"] = majority(
-                    [None if lab is None else lab[name] for lab in labels.values()]
-                )
+            row[f"{kind} [majority]"] = majority_set(answers.values(), categories)
+        kind = v.get("change_kind")
+        if kind == "first punishment":
+            row["change [majority]"] = row["rule [majority]"]
+        elif kind == "values only":
+            row["change [majority]"] = [NONE]
+        elif kind != "rated":
+            row["change [majority]"] = None
+        majorities[v["id"]] = row["rule [majority]"]
         rows.append(row)
-        for r, lab in labels.items():
-            for item, value in items(dims, lab).items():
-                per_item.setdefault(item, {q: {} for q in raters})[r][v["id"]] = value
-    return rows, {item: agreement(pr) for item, pr in per_item.items()}, sha
+    n = consistent = empty = 0
+    for v, row in zip(versions, rows):
+        row["consistent"] = None
+        base = majorities.get(v.get("base_id"))
+        own, change = row["rule [majority]"], row["change [majority]"]
+        if v.get("change_kind") != "rated" or None in (base, own, change):
+            continue
+        differ = (set(base) ^ set(own)) - {NONE}
+        row["consistent"] = differ <= set(change)
+        n += 1
+        consistent += row["consistent"]
+        empty += not differ
+    for row in rows:
+        for kind in KINDS:
+            row[f"{kind} [majority]"] = joined(row[f"{kind} [majority]"])
+    results = {
+        kind: {
+            f: agreement(per_feature[kind][f])
+            for f in categories
+            if any(per_feature[kind][f][r] for r in raters)
+        }
+        for kind in KINDS
+    }
+    results["consistency"] = {
+        "n": n,
+        "consistent": consistent,
+        "rate": consistent / n if n else None,
+        "no_difference": empty,
+    }
+    return rows, results, sha
 
 
 def main():
@@ -222,7 +243,7 @@ def main():
         writer.writerows(rows)
     (out / "agreement.json").write_text(json.dumps(results, indent=1))
     (out / "agreement.md").write_text(report_md(results, sha))
-    print(f"{len(rows)} versions, {len(results)} items to {out}")
+    print(f"{len(rows)} versions to {out}; consistency {results['consistency']}")
 
 
 if __name__ == "__main__":

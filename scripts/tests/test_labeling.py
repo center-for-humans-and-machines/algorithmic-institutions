@@ -1,6 +1,7 @@
 """The labelling pipeline (scripts/policy_finder/labeling/): the rulebook's
-categories, collecting versions, checking answers, the majority and kappas,
-the sample, and reading and resolving references (HTTP mocked)."""
+categories, collecting versions and their change kind, what a rater sees,
+checking answers, majorities, kappas and the consistency check, the sample,
+and reading and resolving references (HTTP mocked)."""
 
 import importlib.util
 import json
@@ -31,12 +32,11 @@ sample = load("sample")
 def test_the_rulebook_names_its_categories():
     text, sha, dims = rate.load_rulebook()
     assert len(sha) == 64 and "## Label:" in text
-    assert dims["changed feature"]["multi"] is False
-    assert "first rule" in dims["changed feature"]["categories"]
-    assert dims["rule features"]["multi"] is True
-    assert "none of these" in dims["rule features"]["categories"]
-    # every category is a top-level item: the examples below it are not
-    assert not any("Example" in c for d in dims.values() for c in d["categories"])
+    assert list(dims) == ["features"] and dims["features"]["multi"] is True
+    cats = dims["features"]["categories"]
+    assert cats[0] == "fixed standard" and cats[-1] == rate.NONE
+    # the examples below a category and the Task's bold items are not categories
+    assert not any("Example" in c or "rule" in c for c in cats)
 
 
 @pytest.mark.parametrize(
@@ -53,45 +53,67 @@ def test_a_malformed_rulebook_is_refused(text):
         rate.parse_rulebook(text)
 
 
-DIMS = {
-    "kind": {"multi": False, "categories": ["a", "b", "c"]},
-    "features": {"multi": True, "categories": ["x", "y"]},
-}
+DIMS = {"features": {"multi": True, "categories": ["x", "y", rate.NONE]}}
 
 
 def test_answers_are_checked_against_the_categories():
-    good = {"kind": "a", "features": ["x", "y"], "references": ["Fehr 2000"]}
-    assert rate.validate(good, DIMS) == []
-    assert rate.validate({"kind": "a", "features": ["x"]}, DIMS) == []
-    assert rate.validate({"kind": "d", "features": ["x"]}, DIMS)
-    assert rate.validate({"kind": "a", "features": []}, DIMS)
-    assert rate.validate({"kind": "a", "features": ["x", "x"]}, DIMS)
-    assert rate.validate({"kind": "a", "features": ["x"], "other": 1}, DIMS)
-    assert rate.parse_answer('Sure:\n```json\n{"kind": "a"}\n```') == {"kind": "a"}
+    assert rate.validate({"features": ["x", "y"]}, DIMS) == []
+    assert rate.validate({"features": [rate.NONE]}, DIMS) == []
+    assert rate.validate({"features": ["x", rate.NONE]}, DIMS)  # not on its own
+    assert rate.validate({"features": ["z"]}, DIMS)
+    assert rate.validate({"features": []}, DIMS)
+    assert rate.validate({"features": ["x", "x"]}, DIMS)
+    assert rate.validate({"features": ["x"], "references": []}, DIMS)
+    assert rate.parse_answer('Sure:\n```json\n{"a": 1}\n```') == {"a": 1}
     assert rate.parse_answer("no json") is None
 
 
+BASE_CODE = "# the base\npunishment = slope * th.relu(target - c[..., -1])\n"
+CODE = (
+    "# pf-x-1-v2: the base plus a stop round\n"
+    "punishment = slope * th.relu(target - c[..., -1])\n"
+    "punishment = punishment * (t < stop)\n"
+)
+PARAMS = {"slope": {"type": "float", "definition": "per point", "range": [0, 1]}}
 VERSION = {
     "id": "c/pf-x-1-v2",
     "chain": "pf-x-1",
-    "mode": "one-change",
-    "sections": {
-        "Explorations": "long",
-        "Change": "- Base version: pf-x-1\n- Operation: add",
-        "Rule": "r",
-        "Rationale": "Builds on pf-x-1-v3.",
-    },
-    "code": "punishment = c * 0",
+    "change_kind": "rated",
+    "sections": {"Rationale": "secret notes"},
+    "code": CODE,
+    "params": {**PARAMS, "stop": {"type": "int", "definition": "", "range": [0, 24]}},
+    "base_code": BASE_CODE,
+    "base_params": PARAMS,
 }
 
 
-def test_the_user_message_has_the_rated_sections_only_and_no_chain_name():
-    message = rate.user_message(VERSION)
-    assert "## Change" in message and "## Rationale" in message
-    assert "Explorations" not in message and "long" not in message
-    assert "punishment = c * 0" in message
-    assert "pf-x-1" not in message
-    assert "Base version: version 1" in message and "version 3" in message
+def test_a_rater_sees_the_rule_and_the_diff_and_no_names():
+    rule, change = rate.items_of(VERSION)
+    assert (rule["id"], change["id"]) == ("c/pf-x-1-v2#rule", "c/pf-x-1-v2#change")
+    assert rule["message"].startswith("This is a rule")
+    assert "slope (float, range [0, 1]): per point" in rule["message"]
+    assert "punishment * (t < stop)" in rule["message"]
+    lines = change["message"].splitlines()
+    assert lines[0].startswith("This is a change")
+    assert "+  stop (int, range [0, 24]): " in lines
+    assert "+  punishment = punishment * (t < stop)" in lines
+    assert "-  # the base" in lines
+    assert "   punishment = slope * th.relu(target - c[..., -1])" in lines
+    for item in (rule, change):
+        assert "pf-x-1" not in item["message"] and "secret" not in item["message"]
+    assert "version 2: the base" in rule["message"]
+    assert len(rate.items_of({**VERSION, "change_kind": "first rule"})) == 1
+
+
+def test_the_change_kind_is_decided_by_script():
+    agent = {"seed": False}
+    assert collect.change_kind(None, CODE, None) == "first rule"
+    assert collect.change_kind({"seed": True}, CODE, BASE_CODE) == "first punishment"
+    zero = "punishment = th.zeros_like(c[..., -1])  # never\n"
+    assert collect.change_kind(agent, CODE, zero) == "first punishment"
+    reformatted = "punishment = slope*th.relu(target - c[...,-1])  # same\n"
+    assert collect.change_kind(agent, reformatted, BASE_CODE) == "values only"
+    assert collect.change_kind(agent, CODE, BASE_CODE) == "rated"
 
 
 class FakeClient:
@@ -112,19 +134,15 @@ class FakeClient:
 
 
 def test_an_invalid_answer_is_asked_again_with_its_reasons():
-    client = FakeClient(
-        [
-            '{"kind": "z", "features": ["x"]}',
-            '{"kind": "b", "features": ["y"], "references": []}',
-        ]
-    )
-    record = rate.rate(client, VERSION, "rules", "sha", DIMS)
+    item = rate.items_of(VERSION)[0]
+    client = FakeClient(['{"features": ["x", "none of these"]}', '{"features": ["y"]}'])
+    record = rate.rate(client, item, "rules", "sha", DIMS)
     assert record["valid"] and record["attempts"] == 2
-    assert record["labels"] == {"kind": "b", "features": ["y"]}
-    assert "'z' is not one of" in client.seen[1][-1]["content"]
+    assert record["labels"] == {"features": ["y"]} and record["kind"] == "rule"
+    assert "only on its own" in client.seen[1][-1]["content"]
     assert record["usage"]["prompt_tokens"] == 20
     client = FakeClient(["nonsense"] * 3)
-    record = rate.rate(client, VERSION, "rules", "sha", DIMS)
+    record = rate.rate(client, item, "rules", "sha", DIMS)
     assert not record["valid"] and record["attempts"] == 3 and record["labels"] is None
 
 
@@ -134,141 +152,154 @@ def write(path, text):
 
 
 def test_collect_reads_the_run_folder_and_skips_the_seed(tmp_path):
+    chain = "pfsoc-exp2-m-1"
     camp = {
         "generations": [
-            {"index": 1, "members": [{"name": "pfsoc-exp2-m-1", "version": 1}]},
-            {"index": 2, "members": [{"name": "pfsoc-exp2-m-1", "version": 2}]},
+            {"index": g, "members": [{"name": chain, "version": g}]} for g in (1, 2, 3)
         ]
     }
     write(tmp_path / "campaign/dais-one-change-exp2.json", json.dumps(camp))
     write(tmp_path / "campaign/dais-one-change-exp2.rows.json", "[]")
     wt = tmp_path / "worktrees"
-    write(
-        wt / "pfsoc-exp2-m-1.state.json", json.dumps({"status": "scored", "data": {}})
-    )
+    write(wt / f"{chain}.state.json", json.dumps({"status": "scored", "data": {}}))
     run = {"models": ["local/org/Model-X"], "accepted": True}
-    state = {
-        "status": "scored",
-        "data": {"agent_runs": [run], "score": {"pool": 64.2, "pool_se": 1.5}},
-    }
-    write(wt / "pfsoc-exp2-m-1-v2.state.json", json.dumps(state))
-    notes = (
-        "# pfsoc-exp2-m-1-v2\n\n## Explorations\n\n1. a\n\n## Change\n\n"
-        "- Base version: pfsoc-exp2-m-1\n- Operation: add\n\n## Rule\n\nR\n\n"
-        "## Rationale\n\nWhy.\n"
-    )
-    write(wt / "pfsoc-exp2-m-1/notes/policy_finder/pfsoc-exp2-m-1-v2.md", notes)
-    rule = {
-        "params": {"k": {"definition": "a factor", "type": "float"}},
-        "sweep_config": {"k": [0, 1]},
-        "code": "punishment = k * c\n",
-    }
+    score = {"pool": 64.2, "pool_se": 1.5}
+    state = {"status": "scored", "data": {"agent_runs": [run], "score": score}}
+    rules = wt / chain / "configs/managers/rule_based"
     write(
-        wt / "pfsoc-exp2-m-1/configs/managers/rule_based/pfsoc-exp2-m-1-v2.yml",
-        yaml.safe_dump(rule),
+        rules / f"{chain}.yml", "params: {}\ncode: |\n  punishment = th.zeros_like(c)\n"
     )
-    (record,) = collect.collect(tmp_path)
-    assert record["id"] == "dais-one-change-exp2/pfsoc-exp2-m-1-v2"
-    assert (record["mode"], record["setting"], record["version"]) == (
+    for v, base, refs in (
+        (2, chain, ""),
+        (3, f"{chain}-v2", "## References\n\n- none\n"),
+    ):
+        write(wt / f"{chain}-v{v}.state.json", json.dumps(state))
+        notes = (
+            f"# x\n\n## Explorations\n\n1. a\n\n## Change\n\n- Base version: {base}\n"
+            "- Operation: add\n\n## Rule\n\nR\n\n## Rationale\n\nWhy.\n\n" + refs
+        )
+        write(wt / f"{chain}/notes/policy_finder/{chain}-v{v}.md", notes)
+        rule = {
+            "params": {"k": {"definition": "a factor", "type": "float"}},
+            "sweep_config": {"k": [0, v]},
+            "code": "punishment = k * c\n",
+        }
+        write(rules / f"{chain}-v{v}.yml", yaml.safe_dump(rule))
+    first, second = collect.collect(tmp_path)
+    assert first["id"] == f"dais-one-change-exp2/{chain}-v2"
+    assert (first["mode"], first["setting"], first["version"]) == (
         "one-change",
         "exp2",
         2,
     )
-    assert (record["base_version"], record["operation"]) == (1, "add")
-    assert record["origin_model"] == "org/Model-X"
-    assert record["sections"]["Rationale"] == "Why."
-    assert record["params"]["k"]["range"] == [0, 1]
-    assert (record["score"], record["code"]) == (64.2, "punishment = k * c\n")
+    assert (first["base_version"], first["operation"]) == (1, "add")
+    assert first["change_kind"] == "first punishment"
+    assert first["origin_model"] == "org/Model-X"
+    assert first["sections"]["Rationale"] == "Why."
+    assert first["params"]["k"]["range"] == [0, 2]
+    assert (first["score"], first["code"]) == (64.2, "punishment = k * c\n")
+    assert first["references"] is None  # no References section: absent
+    assert second["base_id"] == first["id"] and second["references"] == []
+    assert second["change_kind"] == "values only"  # only the range differs
 
 
 def test_majority_and_kappas():
-    assert aggregate.majority(["a", "a", "b"]) == "a"
-    assert aggregate.majority(["a", "b", "c"]) is None
-    assert aggregate.majority(["a", None, None]) is None
+    cats = ["x", "y", "z"]
+    assert aggregate.majority_set([["x", "y"], ["x"], ["y", "z"]], cats) == ["x", "y"]
+    assert aggregate.majority_set([["x"], None, None], cats) is None
     assert aggregate.cohen_kappa(list("aabb"), list("abbb")) == pytest.approx(0.5)
     rows = [list("aaa"), list("aab"), list("bbb"), list("abb")]
     assert aggregate.fleiss_kappa(rows) == pytest.approx(1 / 3)
     assert aggregate.fleiss_kappa([list("aaa"), list("bbb")]) == pytest.approx(1)
 
 
-def test_aggregate_writes_majorities_and_agreement(tmp_path):
+def test_aggregate_writes_majorities_agreement_and_consistency(tmp_path):
     book = tmp_path / "rulebook.md"
     book.write_text(
-        "## Label: kind\n\nChoose one.\n\n- **a**: A.\n- **b**: B.\n\n"
         "## Label: features\n\nChoose all that apply.\n\n"
-        "- **x**: X.\n- **y**: Y.\n"
+        "- **x**: X.\n- **y**: Y.\n- **none of these**: N.\n"
     )
     _, sha, _ = rate.load_rulebook(book)
-    given = {
-        "r1": [("a", ["x"]), ("a", ["x", "y"])],
-        "r2": [("a", ["x"]), ("b", ["y"])],
-        "r3": [("b", ["y"]), None],
+    given = {  # item: the three raters' features
+        "v1#rule": (["x"], ["x"], ["y"]),
+        "v2#rule": (["x", "y"], ["x", "y"], None),
+        "v2#change": (["y"], ["y"], ["x"]),
+        "v3#rule": (["x"], ["x"], ["x"]),
     }
     paths = []
-    for rater, answers in given.items():
+    for i, rater in enumerate(("r1", "r2", "r3")):
         lines = [
             {
-                "id": f"v{i}",
+                "id": item,
                 "model": rater,
                 "rulebook_sha": sha,
-                "valid": a is not None,
-                "labels": a and {"kind": a[0], "features": a[1]},
+                "valid": answers[i] is not None,
+                "labels": answers[i] and {"features": answers[i]},
             }
-            for i, a in enumerate(answers)
+            for item, answers in given.items()
         ]
         lines.append({**lines[0], "rulebook_sha": "old", "labels": None})
         paths.append(tmp_path / f"{rater}.jsonl")
         paths[-1].write_text("".join(json.dumps(x) + "\n" for x in lines))
-    versions = [{"id": "v0"}, {"id": "v1"}]
+    versions = [
+        {"id": "v1", "change_kind": "first rule"},
+        {"id": "v2", "change_kind": "rated", "base_id": "v1"},
+        {"id": "v3", "change_kind": "first punishment", "base_id": "v0"},
+    ]
     rows, results, _ = aggregate.aggregate(versions, paths, book)
-    assert rows[0]["kind [majority]"] == "a" and rows[0]["features [majority]"] == "x"
-    assert rows[1]["kind [majority]"] is None  # a and b, the third invalid
-    assert rows[1]["features [majority]"] == "y"
-    assert rows[0]["features [r1]"] == "x"
-    pair = results["kind"]["pairs"][0]
-    assert pair["raters"] == ["r1", "r2"] and pair["n"] == 2
-    assert pair["confusion"] == {"a | a": 1, "a | b": 1}
-    assert results["kind"]["fleiss"]["n"] == 1
-    assert "features: y" in results
+    assert rows[0]["rule [majority]"] == "x" and rows[0]["change [majority]"] is None
+    assert rows[1]["rule [majority]"] == "x;y" and rows[1]["change [majority]"] == "y"
+    assert rows[1]["consistent"] is True  # y added, and the change names y
+    assert rows[2]["change [majority]"] == "x"  # its rule features
+    assert rows[1]["rule [r3]"] is None and rows[1]["change [r3]"] == "x"
+    pair = results["rule"]["x"]["pairs"][0]
+    assert pair["raters"] == ["r1", "r2"] and pair["n"] == 3
+    assert results["change"]["y"]["fleiss"]["n"] == 1
+    assert results["consistency"] == {
+        "n": 1,
+        "consistent": 1,
+        "rate": 1.0,
+        "no_difference": 0,
+    }
     assert "Fleiss" in aggregate.report_md(results, sha)
 
 
-def test_the_sample_is_stratified_and_fixed_by_its_seed():
+def test_the_sample_is_stratified_by_item_kind_and_fixed_by_its_seed():
     rows = [
-        {"id": f"v{i}", "origin_model": m, "mode": "zero-shot", "k [majority]": lab}
-        for i, (m, lab) in enumerate([("A", "a")] * 5 + [("B", "")] * 3)
+        {
+            "id": f"v{i}",
+            "origin_model": m,
+            "mode": "one-change",
+            "change_kind": kind,
+            "rule [majority]": "x",
+            "change [majority]": "y" if kind == "rated" else "",
+        }
+        for i, (m, kind) in enumerate([("A", "rated")] * 5 + [("B", "first rule")] * 3)
     ]
-    drawn = sample.draw(rows, "k", 2, seed=1)
-    assert set(drawn) == {("A", "zero-shot", "a"), ("B", "zero-shot", "none")}
-    assert all(len(v) == 2 for v in drawn.values())
-    assert drawn == sample.draw(list(reversed(rows)), "k", 2, seed=1)
-
-
-def test_reference_lines_are_read_from_the_rationale():
-    text = (
-        "Because.\n\nReference: Fehr and Gächter, 2000, Cooperation and "
-        "punishment\n- Reference: Ostrom, 1990, Governing the commons\n"
-    )
-    assert references.note_references(text) == [
-        "Fehr and Gächter, 2000, Cooperation and punishment",
-        "Ostrom, 1990, Governing the commons",
-    ]
-    assert references.note_references("Why.\n\nReference: none\n") == []
-    assert references.note_references("No references here.") is None
-
-
-def test_rater_citations_count_when_two_of_three_agree():
-    given = {
-        0: [
-            "Fehr, E. & Gächter, S. (2000). Cooperation and punishment in public "
-            "goods experiments",
-            "Smith 1999 A paper only one rater saw",
-        ],
-        1: ["E. Fehr and S. Gaechter, 2000, Cooperation and punishment"],
-        2: [],
+    drawn = sample.draw(rows, 2, seed=1)
+    assert set(drawn) == {
+        ("rule", "A", "one-change", "x"),
+        ("change", "A", "one-change", "y"),
+        ("rule", "B", "one-change", "x"),
     }
-    (kept,) = references.rater_references(given)
-    assert kept.startswith("Fehr, E.")  # the longest of the agreeing strings
+    assert all(len(v) == 2 for v in drawn.values())
+    assert drawn == sample.draw(list(reversed(rows)), 2, seed=1)
+
+
+def test_references_are_read_from_the_notes():
+    refs = "1. Fehr and Gächter, 2000, Cooperation and punishment\n- Ostrom, 1990, X\n"
+    assert collect.note_references({"References": refs}) == [
+        "Fehr and Gächter, 2000, Cooperation and punishment",
+        "Ostrom, 1990, X",
+    ]
+    assert collect.note_references({"References": "none"}) == []
+    old = {"Rationale": "Why.\n\nReference: Ostrom, 1990, X\n"}
+    assert collect.note_references(old) == ["Ostrom, 1990, X"]
+    assert collect.note_references({"Rationale": "No references."}) is None
+    cited = references.version_citations(
+        [{"id": "a", "references": None}, {"id": "b", "references": []}]
+    )
+    assert cited == [("a", "absent", []), ("b", "none", [])]
 
 
 def test_lookup_merges_variants_and_caches(tmp_path, monkeypatch):
@@ -306,6 +337,6 @@ def test_lookup_merges_variants_and_caches(tmp_path, monkeypatch):
     assert a["found"] and a["doi"] == "10.1257/aer.90.4.980" and a["year"] == 2000
     assert references.work_key(a, citations[0]) == references.work_key(b, citations[1])
     assert not c["found"]
-    assert all("User-Agent" not in u and "mailto" not in u for u in calls)
+    assert all("mailto" not in u for u in calls)
     n = len(calls)
     assert references.resolve(citations, cache) == found and len(calls) == n
