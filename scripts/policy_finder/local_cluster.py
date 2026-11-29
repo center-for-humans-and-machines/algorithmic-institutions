@@ -4,7 +4,7 @@ The second backend behind cluster_proxy.py's functions, selected by
 PF_CLUSTER_BACKEND=local (cluster_proxy.py installs these functions in place
 of its own). Built for a DAIS CPU job (infra/dais/pipeline.slurm.sh), where
 the unchanged sim image runs fastest as many single-threaded processes, one
-per hyperthread (docs/reports/dais_feasibility.md):
+per hyperthread (docs/reports/dais_open_weight_setup.md):
 
   - `snapshot(ref)`: the commit's files (`git archive`) in
     $PF_LOCAL_ROOT/snapshots/<sha>/tree, made under a lock; its sims write
@@ -39,7 +39,7 @@ Slicing: the pipeline asks this backend how many parts a sweep of the real
 design (distinct Sobol points) has (`sweep_parts`) and splits it with
 generate_sim_config.py's own `--n-parts`; merge_sweeps.py joins them as for
 Raven's two parts. Parts of about PF_LOCAL_PART_EPISODES episodes each
-(default 4000, a slice of the feasibility report) keep every CPU of the pool
+(default 4000) keep every CPU of the pool
 busy. A sim seeds its batch i with `seed + i` and part k starts after the
 batches of the parts before it, so a split plays the same games as one whole
 sim exactly when every part but the last fills whole batches. The smallest such split is

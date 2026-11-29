@@ -25,7 +25,7 @@
 # AGENT_CORES for the agents (groups of PF_AGENT_CPUS hyperthreads, one per
 # agent, PF_AGENT_SLOTS at most at once), the rest the sim pool (one slot per
 # hyperthread). Server and pool on separate cores do not slow each other
-# (docs/reports/dais_feasibility.md, B3).
+# (docs/reports/dais_open_weight_setup.md).
 #
 # It exits non-zero unless the campaign (or instance) reached the expected
 # state (campaign_check.py: every version scored; PF_EXPECT=finished accepts

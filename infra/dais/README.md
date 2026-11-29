@@ -1,6 +1,6 @@
 # DAIS scripts
 
-Scripts for the open-weight policy finder on the DAIS cluster (`docs/plans/policy-finder-open-weights.md`). The measurements behind them are in `docs/reports/dais_feasibility.md`; `common.sh` holds the shared settings.
+Scripts for the open-weight policy finder on the DAIS cluster (`docs/plans/policy-finder-open-weights.md`). The measurements behind them are in `docs/reports/dais_open_weight_setup.md`; `common.sh` holds the shared settings.
 
 ## The pipeline on DAIS
 
@@ -186,7 +186,7 @@ The model server's start-up caches live in `$PF_SCRATCH/cache` by default, as be
 
 **Unset.** Nothing changes.
 
-`docs/reports/dais_shared_vllm_cache.md` has the reasons and measurements.
+`docs/reports/dais_open_weight_setup.md` has the measurements.
 
 ### Model profiles
 

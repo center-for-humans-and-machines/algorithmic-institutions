@@ -1,12 +1,12 @@
 # Shared settings and helpers for the DAIS job scripts in infra/dais/.
-# Sourced, not run. See docs/reports/dais_feasibility.md for the measurements
+# Sourced, not run. See docs/reports/dais_open_weight_setup.md for the measurements
 # these defaults come from.
 #
 # Every job writes into its own run folder, $PF_RUN (init_run), never into the
 # checkout: the checkout holds committed results (sweep.json files from Raven)
 # that a failed sim must not be mistaken for.
 #
-# Prerequisites (see docs/reports/dais_feasibility.md, "Prerequisites"):
+# Prerequisites:
 # the logs folder (Slurm opens the -o file before the script runs), the sim
 # image, the weights, and $PF_SCRATCH/env.sh, not in git, which sets VLLM_SIF
 # to the vLLM image's path on this cluster.
@@ -43,7 +43,7 @@ EXPECT_VLLM_TAG="${EXPECT_VLLM_TAG:-vllm/vllm-openai:v0.25.1}"
 # folder that is not the user's or that others can write (its entries are
 # code the server runs), and before the server starts fetches what a
 # published seed (VLLM_CACHE_SEED, below) has and the folder lacks.
-# docs/reports/dais_shared_vllm_cache.md has the reasons.
+# docs/reports/dais_open_weight_setup.md has the reasons.
 VLLM_CACHE_CAP=""
 if [ -n "${VLLM_CACHE_SHARED:-}" ]; then
   VLLM_CACHE_HOST="$VLLM_CACHE_SHARED/$(printf '%s' "$EXPECT_VLLM_TAG" | tr -c 'A-Za-z0-9._-' '_')"
@@ -605,7 +605,7 @@ in_vllm_image() {
 # no GPU. The
 # checkout is read-only (REPO_MODE=rw to write configs into it); only the run
 # folder is writable; this folder's scripts are at /opt/dais. SIM_THREADS
-# (default 1, the cheapest shape per CPU in B1) sets the OMP/MKL threads, which
+# (default 1, the cheapest shape per CPU) sets the OMP/MKL threads, which
 # torch 1.11 honours (the sim itself does not set them).
 in_sim_image() {
   sim_argv

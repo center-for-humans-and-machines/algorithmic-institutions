@@ -176,7 +176,7 @@ def check_dais():
     index = snap / "model.safetensors.index.json"
     if not (hf and model and rev) or not index.is_file():
         report("FAIL", f"no weights of {model!r} at revision {rev!r} under {hf!r}",
-               "download them with HF_HOME set (docs/reports/dais_feasibility.md)")
+               "download them with HF_HOME set (docs/reports/dais_open_weight_setup.md)")
     else:
         files = set(json.loads(index.read_text())["weight_map"].values())
         missing = [f for f in files if not (snap / f).exists()]

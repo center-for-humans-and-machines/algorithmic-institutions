@@ -4,7 +4,7 @@ The second backend behind agent_runner.py's `start`, `finish` and `run_home`,
 selected by PF_AGENT_BACKEND=apptainer (agent_runner.py installs these
 functions in place of its own). Built for one DAIS job that also serves the
 model (infra/dais/campaign.slurm.sh), where no Docker-compatible runtime
-exists and the container spawner cannot run (docs/reports/dais_feasibility.md).
+exists and the container spawner cannot run (docs/reports/dais_open_weight_setup.md).
 
 The agent gets what the spawner gives it, in the agent image converted to a
 SIF (PF_AGENT_SIF):

@@ -7,7 +7,7 @@
 # Model profile (common.sh MODEL_PROFILE): Kimi K3.1 Pro, the official
 # checkpoint, on TWO nodes of 8 B200. Kimi K3.1 Pro licence (modified MIT;
 # research use allowed), ungated, pinned revision. See
-# docs/reports/dais_kimi_k31_pro.md.
+# docs/reports/dais_open_weight_setup.md.
 #
 # 1,561,293,160,568 bytes (1,454 GiB): routed experts MXFP4, the rest BF16
 # (KimiK31ForConditionalGeneration: 93 layers, 69 KDA + 24 gated DSA, 896
@@ -57,7 +57,7 @@ MODEL_VLLM_ARGS='--trust-remote-code --language-model-only --kv-cache-dtype fp8 
 # thinking_effort and accepts, for kimi_k31, low, medium, high and max
 # (_K31_THINKING_EFFORTS; none turns thinking off and is not offered); the
 # repository's encoder writes "Now the system is invoked with
-# `thinking_effort=<effort>`." into the prompt (docs/reports/dais_kimi_k31_pro.md),
+# `thinking_effort=<effort>`." into the prompt (docs/reports/dais_open_weight_setup.md),
 # checked on the running server
 REASONING_EFFORT_DEFAULT=max
 REASONING_EFFORT_LEVELS="low=low medium=medium high=high max=max"
