@@ -34,13 +34,15 @@ EXPECT_VLLM_TAG="${EXPECT_VLLM_TAG:-vllm/vllm-openai:v0.25.1}"
 # The model server's start-up caches (compiled kernels, autotuning results):
 # by default $PF_SCRATCH/cache, bound at its own path, as before. With
 # VLLM_CACHE_SHARED=<dir> (opt-in, e.g. /dais/fs/scratch/$USER/vllm-cache)
-# every project of the user shares one folder per vLLM image,
-# <dir>/<EXPECT_VLLM_TAG made a file name>, bound at the fixed path
+# every project of the user shares one folder per vLLM image and GPU type,
+# <dir>/<EXPECT_VLLM_TAG made a file name>/sm<compute capability>, bound at the fixed path
 # /vllm-cache, so that entries that record absolute paths (Triton's) hit
 # from any project; TileLang's and the CUDA JIT's caches, in the job's home
 # otherwise, go there too.
 if [ -n "${VLLM_CACHE_SHARED:-}" ]; then
   VLLM_CACHE_HOST="$VLLM_CACHE_SHARED/$(printf '%s' "$EXPECT_VLLM_TAG" | tr -c 'A-Za-z0-9._-' '_')"
+  VLLM_CACHE_HOST+="/sm$( (nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null \
+    || echo unknown) | head -1 | tr -cd 'a-z0-9')"
   VLLM_CACHE_IN=/vllm-cache
 else
   VLLM_CACHE_HOST="$PF_SCRATCH/cache"
