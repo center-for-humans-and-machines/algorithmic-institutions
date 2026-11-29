@@ -380,7 +380,7 @@ def test_the_rerun_files_are_sized_by_the_submission(tmp_path, monkeypatch):
     real = campaigns / "dais-one-change-exp1.yml"
     monkeypatch.setenv("PF_MODEL_TAG", "glm-5-3")
     monkeypatch.setenv("PF_LLM_MODEL", "zai-org/GLM-5.3")
-    for var in ("PF_CHAINS", "PF_CHANGES", "PF_SIZE_TAG"):
+    for var in ("PF_CHAINS", "PF_CHANGES", "PF_SIZE_TAG", "PF_RUN_TAG"):
         monkeypatch.delenv(var, raising=False)
     c = cm.Campaign(real, pf_runs=tmp_path / "a")
     s = c.settings
@@ -397,6 +397,10 @@ def test_the_rerun_files_are_sized_by_the_submission(tmp_path, monkeypatch):
     s = c.settings
     assert (s["prefix"], s["n_fresh"], s["top_k"], s["parallel"], s["generations"]) == (
         "pfoc-exp1-glm-5-3-c10x10", 10, 10, 10, 10)
+    monkeypatch.setenv("PF_RUN_TAG", "-r2")  # campaign.slurm.sh's, from RUN_TAG=r2
+    assert cm.Campaign(real, pf_runs=tmp_path / "r").settings["prefix"] == (
+        "pfoc-exp1-glm-5-3-c10x10-r2")
+    monkeypatch.delenv("PF_RUN_TAG")
     monkeypatch.setenv("PF_CHAINS", "ten")
     with pytest.raises(cm.CampaignError, match="not a whole number"):
         cm.Campaign(real, pf_runs=tmp_path / "c")

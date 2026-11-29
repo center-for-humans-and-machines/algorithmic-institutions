@@ -8,7 +8,7 @@
 # Versions declare 0 to 5 parameters (new_instance.sh). Three attempts per
 # version (pipeline.py), effort high, the tool budget PF_TOOL_BUDGET (100),
 # both recorded in the campaign's state. Stage line: default default.
-prefix: "pfoc-exp2-{env:PF_MODEL_TAG}{env:PF_SIZE_TAG:-}"
+prefix: "pfoc-exp2-{env:PF_MODEL_TAG}{env:PF_SIZE_TAG:-}{env:PF_RUN_TAG:-}"
 setting: exp2
 mode: single_idea
 n_fresh: "{env:PF_CHAINS:-20}"

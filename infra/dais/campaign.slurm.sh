@@ -166,6 +166,13 @@ else
   export PF_SIZE_TAG="-c${PF_CHAINS}x${PF_CHANGES}"
 fi
 echo "size: $PF_CHAINS chains x $PF_CHANGES changes (prefix suffix '${PF_SIZE_TAG}')"
+# a run's own tag (RUN_TAG, [a-z0-9]+): a second run of the same campaign
+# files, model and size gets prefixes of its own (-<tag>), so it never meets
+# the first run's branches (which campaign.py would refuse to remove)
+[[ -z "${RUN_TAG:-}" || "$RUN_TAG" =~ ^[a-z0-9]+$ ]] \
+  || { echo "FATAL: RUN_TAG is [a-z0-9]+, not '$RUN_TAG'" >&2; exit 2; }
+export PF_RUN_TAG="${RUN_TAG:+-$RUN_TAG}"
+echo "run tag: '${RUN_TAG:-none}' (prefix suffix '${PF_RUN_TAG}')"
 # the agents' tool budget per session (opencode_run.py --tool-budget, through
 # agent_runner.runner_options; 0: none), recorded in each campaign's state
 # (campaign.py refuses a resume with another)

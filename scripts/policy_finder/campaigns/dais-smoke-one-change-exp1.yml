@@ -1,7 +1,7 @@
 # Smoke check of the one-change mode, exp1 (infra/dais/stages/smoke.txt,
 # resume.txt): 2 chains of the seed and 2 changes each, 16 Sobol points, any
 # served model at any effort. Stage line: 20 20.
-prefix: "pfsoc-exp1-{env:PF_MODEL_TAG}"
+prefix: "pfsoc-exp1-{env:PF_MODEL_TAG}{env:PF_RUN_TAG:-}"
 setting: exp1
 mode: single_idea
 n_fresh: 2

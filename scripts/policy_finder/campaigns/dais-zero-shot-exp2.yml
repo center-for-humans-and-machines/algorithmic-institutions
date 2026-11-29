@@ -4,7 +4,7 @@
 # generation. Another size than 20 x 20 joins the prefix (PF_SIZE_TAG).
 # Rules declare 0 to 5 parameters. Three attempts per version, effort high,
 # the tool budget PF_TOOL_BUDGET (100). Stage line: default default.
-prefix: "pfzs-exp2-{env:PF_MODEL_TAG}{env:PF_SIZE_TAG:-}"
+prefix: "pfzs-exp2-{env:PF_MODEL_TAG}{env:PF_SIZE_TAG:-}{env:PF_RUN_TAG:-}"
 setting: exp2
 mode: free
 n_fresh: "{env:PF_CHAINS:-20}"
