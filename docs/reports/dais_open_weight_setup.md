@@ -10,6 +10,8 @@ What the setup in `infra/dais/` rests on, measured on DAIS (account `mpib_inst`)
 - **CPU against Raven's A100:** the DAIS means of the `pf-20261104-1` final run at 24,000 episodes per point lie within 2 standard errors of all six Raven values (chi-squared 8.6 on 6 df). Shifts below about 1 pool point per point are not excluded.
 - Single-threaded against 64 threads: identical in 35,999 of 36,000 episodes (one sampled decision differed through reduction order).
 
+- The agent's image runs torch 2.5, the sims torch 1.11: two zero-shot rules of the DeepSeek rerun passed the agent's own `validate-rule` and failed in the sim image ("expected scalar type double but found float", and the reverse, on CPU as well). The acceptance check therefore validates in the sim image.
+
 ## The agents' network rule
 
 - DAIS gives users no network namespace (`max_net_namespaces` = 0), so an agent's container shares the node's network.

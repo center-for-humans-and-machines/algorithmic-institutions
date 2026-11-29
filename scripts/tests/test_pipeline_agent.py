@@ -299,3 +299,24 @@ def test_an_accepted_attempt_is_not_redone_after_a_kill(version, monkeypatch):
     monkeypatch.setattr(pl.agent_runner, "start", lambda *a, **k: pytest.fail("started"))
     version.step_agent()
     assert len(version.data["agent_runs"]) == 1
+
+
+@pytest.mark.parametrize("local", [True, False])
+def test_on_dais_the_acceptance_check_validates_in_the_sim_image(tmp_path, monkeypatch,
+                                                                 local):
+    monkeypatch.setenv("PF_RUNS", str(tmp_path))
+    monkeypatch.delenv("PF_WORKTREE_ROOT", raising=False)
+    conf = tmp_path / "worktrees/pf-x/.claude/policy_finder.json"
+    conf.parent.mkdir(parents=True)
+    conf.write_text(json.dumps({"name": "pf-x", "rule_name": "pf-x", "version": 1,
+                                "harness": "opencode", "model": "q/c"}))
+    v = pl.Version("pf-x")
+    v.local = local
+    monkeypatch.setattr(pl.export_instance, "collect", lambda *a: [])
+    calls = []
+    monkeypatch.setattr(v, "sh", lambda *a, **k: calls.append(k["env"]) or
+                        subprocess.CompletedProcess(a, 0, "", ""))
+    assert v.accept() == []
+    wrapper = calls[0].get("PF_VALIDATE_PYTHON")
+    assert (wrapper == str(pl.MAIN / "infra/dais/sim_python.sh")) if local else wrapper is None
+    assert not local or (pl.MAIN / "infra/dais/sim_python.sh").exists()

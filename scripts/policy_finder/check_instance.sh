@@ -25,7 +25,9 @@
 # sections say is not checked.
 # --commit then commits the write paths on the instance's branch, since the
 # agent has no git. PF_BASE, PF_RUNS and PF_WORKTREE_ROOT as in
-# new_instance.sh; PF_PYTHON overrides the instance's python.
+# new_instance.sh; PF_PYTHON overrides the instance's python, and
+# PF_VALIDATE_PYTHON that python for validate-rule alone (the open-weight
+# acceptance check on DAIS: the sim image, infra/dais/sim_python.sh).
 
 set -euo pipefail
 
@@ -129,7 +131,7 @@ else
 fi
 
 # the rule passes validate-rule (#227) within the instance's limits
-if ! (cd "$WT" && PYTHONPATH="$WT/src${PYTHONPATH:+:$PYTHONPATH}" "$PY" -m aimanager validate-rule "$RULE" \
+if ! (cd "$WT" && PYTHONPATH="$WT/src${PYTHONPATH:+:$PYTHONPATH}" "${PF_VALIDATE_PYTHON:-$PY}" -m aimanager validate-rule "$RULE" \
     --min-params "$MIN_PARAMS" --max-params "$MAX_PARAMS" \
     --sobol-points "$SOBOL_POINTS" --setting "$SETTING"); then
     echo "FAIL: $RULE does not pass validate-rule" >&2
