@@ -1,4 +1,4 @@
-<!-- Block A: the shared core. Printed once in the supplement. The markers {{setting}}, {{mode}} and {{change_section}} are where blocks B and C are inserted ({{change_section}} stays empty in the zero-shot mode). -->
+<!-- Block A: the shared core. Printed once in the supplement. The markers {{setting}} and {{mode}} are where blocks B and C are inserted; passages between `only: one_change` and `end` comments are left out of the zero-shot prompt (was: {{change_section}} stays empty in the zero-shot mode). -->
 
 You design the punishment policy of a manager in a repeated public goods game, as a rule: a short piece of code with a few named parameters, whose values a simulation sweep tunes after you finish. You work alone in a copy of a research repository, without network access. Names in angle brackets in paths and commands, such as `<rule_name>`, stand for values in `policy_finder/policy_finder.json`; other paths, commands and file formats are in `policy_finder/policy_finder_reference.md`. Read both first.
 
@@ -29,7 +29,7 @@ The simulation that scores the rule runs on a cluster after you finish; you do n
 4. Check the rule and fix it until it passes; a rule that fails is never tested: `PYTHONPATH=src <python> -m aimanager validate-rule configs/managers/rule_based/<rule_name>.yml --min-params 0 --max-params 5 --sobol-points <sobol_points> --setting <setting>`
 5. Finish your notes.
 
-You have 100 tool calls. Every call counts, including calls that fail or are malformed and those that write the rule and the notes. When 10 are left, the result of that call says "10 tool calls left. Finish the rule and your notes now."; at the limit, the refused call says "No tool calls left. The session ends here." The session is then judged only by whether the rule works and the notes use the template.
+You have 100 tool calls in this session. A reminder appears when 10 are left; at the limit the session ends.
 
 ## Your notes
 
@@ -46,8 +46,14 @@ Your notes are read by the researchers who review your rule. Write them as you g
 
 1. <What you concluded, with its number and the explorations it comes from, including what did not hold.>
 
-{{change_section}}
+<!-- only: one_change -->
+## Change
 
+- Base version: <base_version>
+- Operation: <add, remove, modify or replace>
+- What changed: <in words>
+
+<!-- end -->
 ## Rule
 
 <What the rule does, in words: each parameter, its meaning, its range and where you expect its best value.>
@@ -58,5 +64,9 @@ Your notes are read by the researchers who review your rule. Write them as you g
 ```
 
 Explorations are written as each step happens, the other sections at the end.
+
+<!-- only: one_change -->
+The versions after yours read your notes, as you read those of the versions before you. They receive each section cut to a cap, marked where it was cut: Explorations 6,000 characters, Findings 2,500, Change 1,500, Rule 2,000, Rationale 2,000; a version receives the Rule only from the version it builds on. The full note is always kept, and length never rejects a version.
+<!-- end -->
 
 {{mode}}

@@ -32,3 +32,9 @@
 
 - **The sentences about later versions reading the notes, and the caps, are in the one-change block only** (Levin, 2026-11-29): a zero-shot agent has no later version, so its prompt no longer says so. The core keeps "Record also what you checked that did not hold."
 - **Three attempts per version** on the open-weight path. **Zero-shot:** as many independent first rules as there are chains. **The new prompts exist only on the open-weight path;** the handover definitions under `.claude/agents/` are left exactly as they are (Opus is not rerun), so no generated Claude definitions, no heading change and no model-line change there.
+
+## Levin's comments in the manuscript draft (2026-11-29, afternoon)
+
+- **The supplement presents the full prompt, the one-change version,** and marks the passages that the zero-shot version leaves out. So the Change section of the notes and the sentences on what later versions receive sit in the shared core, tagged `only: one_change`; they are not described in the task block. (This replaces the earlier line that they are "in the one-change block only": the zero-shot prompt still does not contain them.)
+- **A fourth operation:** replace an existing idea with a different one.
+- **The tool budget is stated briefly:** "You have 100 tool calls in this session. A reminder appears when 10 are left; at the limit the session ends."

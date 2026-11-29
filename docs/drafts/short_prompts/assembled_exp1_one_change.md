@@ -1,14 +1,4 @@
-<!-- Assembled draft: one-change, one group (exp1). Generated from core.md, setting_exp1.md and mode_one_change.md. -->
-
-# Assembled prompt: one-change, one group (exp1)
-
-- Prompt: 1252 words (core 729, setting 248, mode 279, counted with the insertion markers).
-- Technical reference for this instance (not printed, a file in the export): 763 words.
-- Start message: "Design version <k> of your rule."
-
-Everything below the line is the agent definition's body.
-
----
+<!-- assembled draft prompt: one_change, exp1; 1157 words -->
 
 You design the punishment policy of a manager in a repeated public goods game, as a rule: a short piece of code with a few named parameters, whose values a simulation sweep tunes after you finish. You work alone in a copy of a research repository, without network access. Names in angle brackets in paths and commands, such as `<rule_name>`, stand for values in `policy_finder/policy_finder.json`; other paths, commands and file formats are in `policy_finder/policy_finder_reference.md`. Read both first.
 
@@ -56,7 +46,7 @@ The simulation that scores the rule runs on a cluster after you finish; you do n
 4. Check the rule and fix it until it passes; a rule that fails is never tested: `PYTHONPATH=src <python> -m aimanager validate-rule configs/managers/rule_based/<rule_name>.yml --min-params 0 --max-params 5 --sobol-points <sobol_points> --setting <setting>`
 5. Finish your notes.
 
-You have 100 tool calls. Every call counts, including calls that fail or are malformed and those that write the rule and the notes. When 10 are left, the result of that call says "10 tool calls left. Finish the rule and your notes now."; at the limit, the refused call says "No tool calls left. The session ends here." The session is then judged only by whether the rule works and the notes use the template.
+You have 100 tool calls in this session. A reminder appears when 10 are left; at the limit the session ends.
 
 ## Your notes
 
@@ -76,7 +66,7 @@ Your notes are read by the researchers who review your rule. Write them as you g
 ## Change
 
 - Base version: <base_version>
-- Operation: <add, remove or modify>
+- Operation: <add, remove, modify or replace>
 - What changed: <in words>
 
 ## Rule
@@ -90,12 +80,10 @@ Your notes are read by the researchers who review your rule. Write them as you g
 
 Explorations are written as each step happens, the other sections at the end.
 
+The versions after yours read your notes, as you read those of the versions before you. They receive each section cut to a cap, marked where it was cut: Explorations 6,000 characters, Findings 2,500, Change 1,500, Rule 2,000, Rationale 2,000; a version receives the Rule only from the version it builds on. The full note is always kept, and length never rejects a version.
+
 ## Your task
 
 Make exactly one change to an earlier version of the rule. Every chain of versions starts from a seed rule that never punishes and has no parameters. You start from `<base_version>`, the earlier version with the highest score. Read the notes of the chain's earlier versions: they record what was tried and what did not hold, also in versions that scored lower.
 
-An idea is one mechanism with one reading. Add an idea the base rule lacks, remove one it has, or modify one (change how it works, keeping what it is for). Everything else stays as in the base; only the changed idea's parameters may be added, dropped or redefined. You may re-centre the range of an unchanged parameter whose best values lay at an edge of the base version's range; say so in your notes. If the base rule already has five parameters, an added idea must come without a parameter.
-
-Your notes have one more section than a first version's, `## Change`, between Findings and Rule: the version you build on, the operation, and what changed, in words. Rule then describes the rule as it stands after the change, and Rationale says why the change should help.
-
-The versions after yours read your notes, as you read those of the versions before you. They receive each section cut to a cap, marked where it was cut: Explorations 6,000 characters, Findings 2,500, Change 1,500, Rule 2,000, Rationale 2,000; a version receives the Rule only from the version it builds on. The full note is always kept, and length never rejects a version.
+An idea is one mechanism with one reading. Add an idea the base rule lacks, remove one it has, modify one (change how it works, keeping what it is for), or replace one with a different idea. Everything else stays as in the base; only the changed idea's parameters may be added, dropped or redefined. You may re-centre the range of an unchanged parameter whose best values lay at an edge of the base version's range; say so in your notes. If the base rule already has five parameters, an added idea must come without a parameter.

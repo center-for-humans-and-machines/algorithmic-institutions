@@ -1,14 +1,4 @@
-<!-- Assembled draft: zero-shot, one group (exp1). Generated from core.md, setting_exp1.md and mode_zero_shot.md. -->
-
-# Assembled prompt: zero-shot, one group (exp1)
-
-- Prompt: 981 words (core 729, setting 248, mode 7, counted with the insertion markers).
-- Technical reference for this instance (not printed, a file in the export): 481 words.
-- Start message: "Design your rule."
-
-Everything below the line is the agent definition's body.
-
----
+<!-- assembled draft prompt: zero_shot, exp1; 925 words -->
 
 You design the punishment policy of a manager in a repeated public goods game, as a rule: a short piece of code with a few named parameters, whose values a simulation sweep tunes after you finish. You work alone in a copy of a research repository, without network access. Names in angle brackets in paths and commands, such as `<rule_name>`, stand for values in `policy_finder/policy_finder.json`; other paths, commands and file formats are in `policy_finder/policy_finder_reference.md`. Read both first.
 
@@ -56,7 +46,7 @@ The simulation that scores the rule runs on a cluster after you finish; you do n
 4. Check the rule and fix it until it passes; a rule that fails is never tested: `PYTHONPATH=src <python> -m aimanager validate-rule configs/managers/rule_based/<rule_name>.yml --min-params 0 --max-params 5 --sobol-points <sobol_points> --setting <setting>`
 5. Finish your notes.
 
-You have 100 tool calls. Every call counts, including calls that fail or are malformed and those that write the rule and the notes. When 10 are left, the result of that call says "10 tool calls left. Finish the rule and your notes now."; at the limit, the refused call says "No tool calls left. The session ends here." The session is then judged only by whether the rule works and the notes use the template.
+You have 100 tool calls in this session. A reminder appears when 10 are left; at the limit the session ends.
 
 ## Your notes
 
