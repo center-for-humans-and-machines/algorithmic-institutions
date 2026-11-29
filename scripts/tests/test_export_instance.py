@@ -364,6 +364,23 @@ def test_a_short_note_is_passed_on_unchanged():
     assert ex.cut_note(note, True) == note
 
 
+@pytest.mark.parametrize("trick", [
+    "## Appendix\n\n",                      # a heading of its own
+    "```markdown\n## Findings\n```\n\n",  # a template heading in a fence
+    "## Explorations\n\n",                  # the heading again
+])
+def test_a_cap_cannot_be_bypassed(trick):
+    """Whatever follows a template heading up to the next one is capped with
+    it; text before the first one is not passed on."""
+    long = "".join("y" * 99 + "\n" for _ in range(100))
+    note = _note("pf-x-v2", "E.\n" + trick + long)
+    short = ex.cut_note(note, True)
+    assert len(short) < 6000 + 2500 + 1500 + 2000 + 2000 + 1000
+    assert ex.CUT_MARK.split("{")[0] in short
+    assert ex.cut_note("# t\nsecret " + "z" * 9000 + "\n" + note.split("\n", 1)[1],
+                       True).count("z") == 0
+
+
 @pytest.mark.parametrize("open_weight", [True, False])
 def test_sweep_files_are_slim_on_the_open_weight_path_only(layout, open_weight):
     """The open-weight export holds compact sweep results (fewer tool calls to
