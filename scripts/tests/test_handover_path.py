@@ -13,9 +13,9 @@ arguments, the files written under PF_RUNS, the version's state and its log
 What it cannot show: what the stubbed parts do themselves (export_instance.py,
 generate_sim_config.py, check_instance.sh, new_instance.sh: their changes are
 package B's and are compared there), the spawner's and the command server's
-answers to other inputs than these, the paths not taken here (a failed
-attempt, a resume, a rerun sim) and campaign.py (test_campaign.py checks a
-Claude campaign's state and summary).
+answers to other inputs than these, the paths not taken here (a resume, a
+rerun sim; a failed attempt is the second test) and campaign.py
+(test_campaign.py checks a Claude campaign's state and summary).
 """
 
 import json
