@@ -84,6 +84,9 @@ DEFAULTS = {
 }
 #: A version's terminal statuses
 TERMINAL = ("scored", "failed")
+#: Seconds new_instance.sh may take to set a version up (git, the instance
+#: file) before it is killed and the campaign stops
+SETUP_TIMEOUT = int(os.environ.get("PF_SETUP_TIMEOUT", "1800"))
 #: The open-weight path (harness opencode): its settings, and its parameter
 #: bounds, the same for every version (new_instance.sh's defaults there)
 OPEN_WEIGHT_SETTINGS = ("exp1", "exp2")
@@ -347,20 +350,36 @@ class Campaign:
                     self.discard_half_made(name, f)
                 target = (self.conf(name) or {}).get("version", 0) + 1
                 proc = subprocess.Popen(command, stdout=f, stderr=subprocess.STDOUT, env=env)
+                started, said = time.time(), 0
                 while proc.poll() is None and (
                         (self.conf(name) or {}).get("version", 0) < target):
+                    waited = time.time() - started
+                    if waited > SETUP_TIMEOUT:
+                        proc.kill()
+                        proc.wait()
+                        raise CampaignError(f"{name}: new_instance.sh did not write version"
+                                            f" {target}'s instance file in {SETUP_TIMEOUT} s"
+                                            f" (killed; see {out})")
+                    if waited > said + 300:
+                        said += 300
+                        self.log(f"{name}: new_instance.sh still setting up version "
+                                 f"{target} after {said} s (the others wait)")
                     threading.Event().wait(0.2)
             return proc.wait()
 
     def instance_lock(self):
-        """One instance set-up at a time across the job's campaign drivers
-        (flock on a file beside the states: they run on one node)."""
+        """One instance set-up at a time across the job's campaign drivers:
+        flock on a node-local file (PF_LOCKS, as the pipeline's locks; flock
+        does not exclude reliably on GPFS), else beside the states."""
         import contextlib
         import fcntl
 
+        folder = Path(os.environ.get("PF_LOCKS") or self.dir)
+        folder.mkdir(parents=True, exist_ok=True)
+
         @contextlib.contextmanager
         def held():
-            with open(self.dir / ".new_instance.lock", "w") as lock:
+            with open(folder / ".new_instance.lock", "w") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 try:
                     yield
@@ -370,22 +389,40 @@ class Campaign:
 
     def discard_half_made(self, name, log):
         """A first version with no instance file never ran: its worktree and
-        branch, if a killed new_instance.sh left them, are removed."""
+        branch, if a killed new_instance.sh left them, are removed. A branch
+        with commits of its own (another run's, under another PF_RUNS: the
+        same campaign file, model and size; give a rerun its RUN_TAG) is
+        never removed: the campaign stops and names it."""
         if self.conf(name):
             return
         main = HERE.parents[1]
         wt, branch = self.wt_root / name, f"policy-finder/{name}"
 
         def git(*args):
-            return subprocess.run(["git", "-C", str(main), *args], stdout=log,
-                                  stderr=subprocess.STDOUT)
+            return subprocess.run(["git", "-C", str(main), *args], capture_output=True,
+                                  text=True)
+        if git("rev-parse", "--verify", "--quiet", branch).returncode == 0:
+            base = os.environ.get("PF_BASE") or "main"
+            own = git("rev-list", "--count", f"{base}..{branch}")
+            if own.returncode != 0 or own.stdout.strip() != "0":
+                raise CampaignError(
+                    f"{name}: branch {branch} exists with commits of its own"
+                    f" ({own.stdout.strip() or own.stderr.strip()} beyond {base}) but no"
+                    f" instance in {self.wt_root}: another run's? Give this run another"
+                    " prefix (RUN_TAG), or remove the branch by hand")
         if wt.exists():
             git("worktree", "unlock", str(wt))
-            git("worktree", "remove", "--force", str(wt))
+            removed = git("worktree", "remove", "--force", str(wt))
+            log.write(removed.stdout + removed.stderr)
+            if removed.returncode != 0:
+                raise CampaignError(f"{name}: cannot remove the half-made worktree {wt}: "
+                                    f"{removed.stderr.strip()}")
         git("worktree", "prune")
-        if subprocess.run(["git", "-C", str(main), "rev-parse", "--verify", "--quiet",
-                           branch], capture_output=True).returncode == 0:
-            git("branch", "-D", branch)
+        if git("rev-parse", "--verify", "--quiet", branch).returncode == 0:
+            deleted = git("branch", "-D", branch)
+            if deleted.returncode != 0:
+                raise CampaignError(f"{name}: cannot delete the half-made branch {branch}: "
+                                    f"{deleted.stderr.strip()}")
             self.log(f"{name}: removed a half-made first version (branch, worktree)")
 
     def start_command(self, name, version):

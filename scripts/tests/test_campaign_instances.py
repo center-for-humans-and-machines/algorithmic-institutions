@@ -98,3 +98,28 @@ def test_a_half_made_first_version_is_removed_and_made_again(clone):
     out = campaign.wt_root / f"{name}.campaign.out"
     assert campaign.execute(campaign.start_command(name, 1), out) == 0, out.read_text()
     assert campaign.conf(name)["version"] == 1
+
+
+def test_a_branch_with_commits_of_its_own_is_never_removed(clone):
+    # another run's instance (another PF_RUNS): its branch holds a result
+    repo, campaign = clone
+    name = campaign.lineages()[0]
+    other = repo.parent / "other-run"
+    subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", "-b",
+                    f"policy-finder/{name}", str(other)], check=True)
+    (other / "result.txt").write_text("a committed result\n")
+    subprocess.run(["git", "-C", str(other), "add", "result.txt"], check=True)
+    subprocess.run(["git", "-C", str(other), "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-qm", "result"], check=True)
+    out = campaign.wt_root / f"{name}.campaign.out"
+    campaign.wt_root.mkdir(parents=True, exist_ok=True)
+    with pytest.raises(Exception, match=f"policy-finder/{name} exists with commits"):
+        campaign.execute(campaign.start_command(name, 1), out)
+    assert f"policy-finder/{name}" in branches(repo)
+
+
+def test_the_set_up_lock_is_node_local_when_pf_locks_is_set(clone, monkeypatch, tmp_path):
+    repo, campaign = clone
+    monkeypatch.setenv("PF_LOCKS", str(tmp_path / "shm"))
+    with campaign.instance_lock():
+        assert (tmp_path / "shm/.new_instance.lock").exists()
