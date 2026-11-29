@@ -131,9 +131,9 @@ expect() {  # expect <name> <exit code> <got> <grep pattern> [<absent pattern>]
 make_tree
 run_job A "run scored 20 20 a.yml
 # a comment
-run finished/10+nolimits default default b.yml:2 c.yml"
+run finished/10 default default b.yml:2 c.yml"
 expect A 0 $? "re-evaluation exit 0" "stage .* failed"
-grep -q -- "'--min-first-scored', '10', '--no-expired', '--no-limit-stops'" "$T/A.log" \
+grep -q -- "'--min-first-scored', '10', '--no-endpoint-runs'" "$T/A.log" \
   && echo "PASS A passes finished/10 to the check" \
   || { echo "FAIL A: no --min-first-scored"; fails=$((fails + 1)); }
 

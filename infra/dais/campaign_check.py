@@ -45,14 +45,8 @@ def failure(state):
         own = True  # every sim failed in the version's own rule (pipeline.py)
     if step == "check" and re.search(r"FAIL: cannot (read|diff|list)", error):
         own = False  # check_instance.sh could not read the worktree
-    if step == "agent":
-        # an agent run that failed on the endpoint is not the agent's
-        import agent_apptainer
-
-        for r in data.get("agent_runs") or []:
-            errors = agent_apptainer.provider_errors(r.get("result") or {})
-            if agent_apptainer.ENDPOINT_ERRORS.search(errors):
-                own = False
+    # (a run on a failing model server is no attempt: the pipeline keeps it
+    # in endpoint_runs, apart from agent_runs)
     return step, reason, own
 
 
@@ -84,12 +78,8 @@ def main():
     ap.add_argument("--min-first-scored", type=int,
                     help="at least this many versions of the first agent generation"
                     " scored (single-idea mode: the second, after the seed)")
-    ap.add_argument("--no-expired", action="store_true",
-                    help="no agent run may have expired (its time limit), and none "
-                    "may have failed on the endpoint (the load test)")
-    ap.add_argument("--no-limit-stops", action="store_true",
-                    help="no agent run may have been stopped at the time limit or "
-                    "had a step cut at the output limit (stage option +nolimits)")
+    ap.add_argument("--no-endpoint-runs", action="store_true",
+                    help="no agent run may have failed on the model server")
     ap.add_argument("--json-out", help="write the limit report here as JSON")
     args = ap.parse_args()
     # the tail rule's cut (campaign.py stop_when_finished) ends a lineage
@@ -129,7 +119,7 @@ def main():
         members = [(args.target, conf.get("version", 1))]
         first = set(members)
     seconds, first_scored, expired, endpoint, lost, rejected = [], 0, [], [], 0, []
-    time_stops, output_stops, lost_to_limits, limits_seen = [], [], [], set()
+    time_stops, output_stops, limits_seen = [], [], set()
     loop_stops, efforts, rule_code, tail_cut_runs = [], set(), [], []
     overflows, overflows_recovered, limit_hit, length_cut = 0, 0, 0, 0
     for name, version in members:
@@ -140,11 +130,12 @@ def main():
         data = state.get("data") or {}
         endpoint += [f"{stem} {r.get('run_id')}" for r in data.get("endpoint_runs") or []]
         lost += len(data.get("lost_runs") or [])
-        # single-idea mode: agent runs whose notes the check rejected (each a
-        # failed attempt, retried; pipeline.step_agent)
-        rejected += [f"{stem} {r.get('run_id')}: {'; '.join(r['note_rejected'])[:200]}"
-                     for r in data.get("agent_runs") or [] if r.get("note_rejected")]
-        stopped_here = []
+        # attempts the acceptance check rejected (failed attempts, retried;
+        # pipeline.step_agent; note_rejected in states before 2026-11-30)
+        rejected += [f"{stem} {r.get('run_id')}: "
+                     + "; ".join(r.get("rejected") or r["note_rejected"])[:200]
+                     for r in data.get("agent_runs") or []
+                     if r.get("rejected") or r.get("note_rejected")]
         for r in data.get("agent_runs") or []:
             if r.get("tail_cut"):
                 # stopped by the campaign's tail rule: in no per-run count
@@ -157,34 +148,27 @@ def main():
             if r.get("time_limit_s"):
                 limits_seen.add((r["time_limit_s"], r.get("opencode_time_limit_s")))
             ran = f"{stem} {r.get('run_id')}"
+            # the limits a session ended at: reported, never a verdict (an
+            # attempt is judged by what it left)
             if r.get("status") == "expired" or (r.get("result") or {}).get("timed_out"):
                 time_stops.append(ran)
-                stopped_here.append("time limit")
             if (r.get("result") or {}).get("length_stops"):
                 output_stops.append(ran)
-                stopped_here.append("output limit")
-            # stopped in a loop of failing tool calls (opencode_run LoopWatch):
-            # a failed attempt of the model's, not a limit
+            # stopped in a loop of failing tool calls (opencode_run LoopWatch)
             if (r.get("result") or {}).get("tool_loop"):
                 loop = r["result"]["tool_loop"]
                 loop_stops.append(f"{ran} ({loop.get('repeats')}x {loop.get('tool')})")
             if r.get("status") == "expired":
                 expired.append(f"{stem} {r.get('run_id')}")
             res = r.get("result") or {}
-            # attempts the server refused past its context (failed attempts,
-            # also when OpenCode recovered by compacting)
+            # attempts the server refused past its context
             if res.get("overflow"):
                 overflows += 1
                 overflows_recovered += bool(res["overflow"].get("recovered"))
             # OpenCode stopped at the runner's time limit (--timeout)
             limit_hit += bool(res.get("timed_out"))
-            # a step that ran out of output tokens (failed attempts)
+            # a step that ran out of output tokens
             length_cut += bool(res.get("length_stops"))
-        if (state.get("status") == "failed" and failure(state)[0] == "agent"
-                and stopped_here):
-            # all its attempts failed, one of them at a limit: rerun it with a
-            # higher cap rather than count it as the model's failure
-            lost_to_limits.append(f"{stem} ({', '.join(sorted(set(stopped_here)))})")
         if (name, version) in first and state.get("status") == "scored":
             first_scored += 1
         if state.get("status") == "failed":
@@ -223,12 +207,9 @@ def main():
     print(f"agent runs stopped by the tail rule (left out of the counts above and "
           f"below): {len(tail_cut_runs)} {tail_cut_runs}")
     print(f"runs stopped in a loop of failing tool calls: {len(loop_stops)} {loop_stops}")
-    print(f"versions lost with a limit stop among their attempts (rerun them with a "
-          f"higher cap): {len(lost_to_limits)} {lost_to_limits}")
     if args.json_out:
         Path(args.json_out).write_text(json.dumps(
             {"time_limit_stops": time_stops, "output_limit_stops": output_stops,
-             "versions_lost_with_limit_stops": lost_to_limits,
              "tool_loop_stops": loop_stops,
              "rule_code_failures": rule_code,
              "scheduling": scheduling, "tail": tail, "tail_cut_runs": tail_cut_runs,
@@ -236,22 +217,17 @@ def main():
              "agent_run_seconds": durations}, indent=1) + "\n")
     print(f"first generation: {first_scored} of {len(first)} scored; expired runs: "
           f"{len(expired)}; endpoint runs: {len(endpoint)}; lost runs: {lost}; "
-          f"overflow attempts (failed): {overflows}, of which OpenCode recovered: "
+          f"overflow attempts: {overflows}, of which OpenCode recovered: "
           f"{overflows_recovered}; runs stopped at the runner's time limit: {limit_hit}; "
-          f"runs with a step cut at the output limit (failed): {length_cut}")
-    print(f"notes rejected by the check (failed attempts, retried): {len(rejected)}")
+          f"runs with a step cut at the output limit: {length_cut}")
+    print(f"attempts the acceptance check rejected (failed, retried): {len(rejected)}")
     for line in rejected[:20]:
         print(f"  {line}")
     if args.min_first_scored is not None and first_scored < args.min_first_scored:
         bad.append(f"{first_scored} first-generation versions scored, fewer than "
                    f"{args.min_first_scored}")
-    if args.no_expired and expired:
-        bad.append(f"expired agent runs: {', '.join(expired)}")
-    if args.no_expired and endpoint:
+    if args.no_endpoint_runs and endpoint:
         bad.append(f"agent runs failed on the endpoint: {', '.join(endpoint)}")
-    if args.no_limit_stops and (time_stops or output_stops):
-        bad.append(f"agent runs stopped at a limit: time {time_stops}, "
-                   f"output {output_stops}")
     if bad:
         print("NOT AS EXPECTED: " + "; ".join(bad))
         return 1

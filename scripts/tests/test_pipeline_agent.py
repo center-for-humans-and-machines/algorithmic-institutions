@@ -1,9 +1,12 @@
-"""pipeline.py's agent step for harness opencode: failed runs are counted
-attempts with a bounded back-off, never the Claude plan's limit handling."""
+"""pipeline.py's agent step for harness opencode: an attempt is judged by what
+it left (the acceptance check), however the session ended; failed attempts
+are counted with a bounded back-off, never the Claude plan's limit
+handling."""
 
 import contextlib
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -33,8 +36,21 @@ def version(tmp_path, monkeypatch):
     v = pl.Version("pf-x")
     v.data["prompt"] = "Design your rule."
     monkeypatch.setattr(v, "keep_transcripts", lambda run_id: 0)
+    v.accepts = []
+    monkeypatch.setattr(v, "accept", lambda: v.accepts.pop(0) if v.accepts else [])
     v.sleeps = sleeps
     return v
+
+
+def summary(status, **extra):
+    """The runner's summary (opencode_run.py): failures unless it succeeded."""
+    return {"failures": [] if status == "succeeded" else [f"run {status}"], **extra}
+
+
+def write_rule(version):
+    rule = version.exports / version.stem / version.rule
+    rule.parent.mkdir(parents=True, exist_ok=True)
+    rule.write_text("params: {}\n")
 
 
 def runs(monkeypatch, version, records):
@@ -43,20 +59,21 @@ def runs(monkeypatch, version, records):
 
     def finish(run_id, log=print, harness="claude"):
         assert harness == "opencode"
-        return {"status": queue[0][0], "report": queue.pop(0)[1], "result": {},
+        status, report = queue.pop(0)
+        return {"status": status, "report": report, "result": summary(status),
                 "models": ["openrouter/q/c"]}
     monkeypatch.setattr(pl.agent_runner, "finish", finish)
 
 
 def test_rate_limited_runs_are_counted_then_fail(version, monkeypatch):
-    runs(monkeypatch, version, [("failed", "429 rate limit")] * pl.OPENCODE_ATTEMPTS)
-    with pytest.raises(pl.Failed, match=f"failed {pl.OPENCODE_ATTEMPTS} times"):
+    runs(monkeypatch, version, [("failed", "429 rate limit")] * pl.AGENT_ATTEMPTS)
+    with pytest.raises(pl.Failed, match=f"failed {pl.AGENT_ATTEMPTS} times"):
         version.step_agent()
-    assert len(version.data["agent_runs"]) == pl.OPENCODE_ATTEMPTS
+    assert len(version.data["agent_runs"]) == pl.AGENT_ATTEMPTS
     assert "limited_runs" not in version.data
     # a bounded back-off before each retry
     assert version.sleeps == [pl.OPENCODE_RETRY_WAIT * k
-                              for k in range(1, pl.OPENCODE_ATTEMPTS)]
+                              for k in range(1, pl.AGENT_ATTEMPTS)]
 
 
 def test_a_failed_session_is_not_accepted_with_a_rule(version, monkeypatch):
@@ -72,10 +89,10 @@ def test_a_failed_session_is_not_accepted_with_a_rule(version, monkeypatch):
 
 
 def test_an_expired_run_is_a_counted_attempt(version, monkeypatch):
-    runs(monkeypatch, version, [("expired", "")] * pl.OPENCODE_ATTEMPTS)
+    runs(monkeypatch, version, [("expired", "")] * pl.AGENT_ATTEMPTS)
     with pytest.raises(pl.Failed):
         version.step_agent()
-    assert len(version.data["agent_runs"]) == pl.OPENCODE_ATTEMPTS
+    assert len(version.data["agent_runs"]) == pl.AGENT_ATTEMPTS
 
 
 def test_the_budget_cap_stops_the_version(version, monkeypatch):
@@ -101,7 +118,7 @@ def test_every_rerun_starts_from_a_fresh_export(version, monkeypatch):
     def finish(run_id, log=print, harness="claude"):
         what = next(outcomes)
         record = {"status": what, "report": "done" if what == "succeeded" else "",
-                  "result": {}, "models": []}
+                  "result": summary(what), "models": []}
         if what == "endpoint":
             raise pl.agent_runner.EndpointError("server down", dict(record, status="failed"))
         return record
@@ -110,7 +127,7 @@ def test_every_rerun_starts_from_a_fresh_export(version, monkeypatch):
     rule = version.exports / version.stem / version.rule
     rule.parent.mkdir(parents=True)
     rule.write_text("params: {}\n")
-    monkeypatch.setattr(pl, "OPENCODE_ATTEMPTS", 5)
+    monkeypatch.setattr(pl, "AGENT_ATTEMPTS", 5)
     # the first run fails on the endpoint: the version stops (resumable)
     with pytest.raises(pl.agent_runner.EndpointError):
         version.step_agent()
@@ -133,7 +150,8 @@ def test_a_start_that_failed_is_followed_by_a_fresh_export(version, monkeypatch)
         return what
     monkeypatch.setattr(pl.agent_runner, "start", start)
     monkeypatch.setattr(pl.agent_runner, "finish", lambda *a, **k: {
-        "status": "succeeded", "report": "done", "result": {}, "models": []})
+        "status": "succeeded", "report": "done", "result": summary("succeeded"),
+        "models": []})
     rule = version.exports / version.stem / version.rule
     rule.parent.mkdir(parents=True)
     rule.write_text("params: {}\n")
@@ -160,57 +178,59 @@ def test_the_seed_notes_name_the_settings_game(tmp_path, monkeypatch, setting,
     assert (v.wt / v.rule).read_text() == (pl.SEEDS / "single_idea.yml").read_text()
 
 
-def test_single_idea_notes_the_check_rejects_cost_an_attempt(version, monkeypatch):
-    version.conf.update(mode="single_idea", base_version="pf-x")
-    notes = version.exports / version.stem / f"notes/policy_finder/{version.stem}.md"
-    notes.parent.mkdir(parents=True)
-    rule = version.exports / version.stem / version.rule
-    rule.parent.mkdir(parents=True)
-    rule.write_text("params: {}\n")
-    good = (Path(__file__).resolve().parent / "fixtures/single_idea_notes/si-ds-2.md"
-            ).read_text().replace("pfsmoke-20261127-1", "pf-x")
-    writes = [good.replace("- Operation: add", "- Operation: none"), good]
-
-    def build(*a):  # the fresh export for the retry: the agent writes its notes
-        pass
-    monkeypatch.setattr(pl.export_instance, "build", build)
-    queue = [("succeeded", "first report"), ("succeeded", "second report")]
-    monkeypatch.setattr(pl.agent_runner, "start", lambda *a, **k: f"r{len(queue)}")
-
-    def finish(run_id, log=print, harness="claude"):
-        notes.write_text(writes.pop(0))
-        status, report = queue.pop(0)
-        return {"status": status, "report": report, "result": {}, "models": []}
-    monkeypatch.setattr(pl.agent_runner, "finish", finish)
+def test_a_session_ended_at_a_limit_is_judged_by_what_it_left(version, monkeypatch):
+    write_rule(version)
+    limits = summary("succeeded", length_stops=2, tool_loop={"repeats": 20},
+                     overflow={"overflows": 1, "recovered": True}, timed_out=True)
+    monkeypatch.setattr(pl.agent_runner, "start", lambda *a, **k: "r1")
+    monkeypatch.setattr(pl.agent_runner, "finish", lambda *a, **k: {
+        "status": "failed", "report": "", "result": limits, "models": []})
     version.step_agent()
-    runs = version.data["agent_runs"]
-    assert len(runs) == 2 and "no change stated" in runs[0]["note_rejected"][0]
-    assert "note_rejected" not in runs[1]
-    assert version.sleeps == []  # no rate-limit back-off after a rejected note
-    assert (version.wt_root / "pf-x.report.md").read_text() == "second report\n"
+    assert len(version.data["agent_runs"]) == 1 and version.sleeps == []
 
 
-def test_free_mode_takes_the_notes_as_they_are(version, monkeypatch):
-    rule = version.exports / version.stem / version.rule
-    rule.parent.mkdir(parents=True)
-    rule.write_text("params: {}\n")
-    runs(monkeypatch, version, [("succeeded", "the report")])
+def test_an_attempt_the_acceptance_check_rejects_is_retried(version, monkeypatch):
+    write_rule(version)
+    version.accepts = [["the notes need the section '## Rule', in order"]]
+    runs(monkeypatch, version, [("succeeded", "first"), ("succeeded", "second")])
     version.step_agent()
-    assert len(version.data["agent_runs"]) == 1
+    first, second = version.data["agent_runs"]
+    assert first["rejected"] == ["the notes need the section '## Rule', in order"]
+    assert "rejected" not in second
+    assert version.sleeps == []  # no rate-limit back-off after a rejection
+    assert (version.wt_root / "pf-x.report.md").read_text() == "second\n"
 
 
-def test_notes_that_are_not_utf8_are_a_rejected_note(version, monkeypatch):
-    version.conf.update(mode="single_idea", base_version="pf-x")
-    notes = version.exports / version.stem / f"notes/policy_finder/{version.stem}.md"
-    notes.parent.mkdir(parents=True)
-    rule = version.exports / version.stem / version.rule
-    rule.parent.mkdir(parents=True)
-    rule.write_text("params: {}\n")
-    notes.write_bytes(b"# pf-x\n\n## Explorations\n\xff\xfe broken\n")
-    runs(monkeypatch, version, [("succeeded", "a report")] * pl.OPENCODE_ATTEMPTS)
-    with pytest.raises(pl.Failed):
-        version.step_agent()
-    assert all(r.get("note_rejected") for r in version.data["agent_runs"])
+def test_a_rejected_attempts_files_leave_the_worktree(tmp_path, monkeypatch):
+    monkeypatch.setenv("PF_RUNS", str(tmp_path))
+    monkeypatch.delenv("PF_WORKTREE_ROOT", raising=False)
+    wt = tmp_path / "worktrees/pf-x"
+    (wt / ".claude").mkdir(parents=True)
+    (wt / ".claude/policy_finder.json").write_text(json.dumps(
+        {"name": "pf-x", "rule_name": "pf-x-v2", "version": 2, "harness": "opencode"}))
+    helper = wt / "scripts/policy_finder/pf-x/helper.py"
+    helper.parent.mkdir(parents=True)
+    helper.write_text("committed\n")
+    for args in (["init", "-q"], ["add", "-A"],
+                 ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "v1"]):
+        subprocess.run(["git", "-C", str(wt), *args], check=True)
+    v = pl.Version("pf-x")
+    monkeypatch.setattr(pl.export_instance, "collect", lambda *a: [])
+
+    def check(*args, **kwargs):  # the attempt's files, collected; the check fails
+        if args[0] != "bash":
+            return subprocess.run([str(a) for a in args], cwd=wt, capture_output=True,
+                                  text=True)
+        for rel in (v.rule, f"notes/policy_finder/{v.stem}.md"):
+            (wt / rel).parent.mkdir(parents=True, exist_ok=True)
+            (wt / rel).write_text("the attempt's\n")
+        helper.write_text("changed\n")
+        (helper.parent / "new.py").write_text("new\n")
+        return subprocess.CompletedProcess(args, 1, "", "FAIL: no rule\n")
+    monkeypatch.setattr(v, "sh", check)
+    assert v.accept() == ["no rule"]
+    assert not (wt / v.rule).exists() and not list((wt / "notes/policy_finder").glob("*.md"))
+    assert helper.read_text() == "committed\n" and not (helper.parent / "new.py").exists()
 
 
 def test_sims_failing_in_the_rules_own_code():

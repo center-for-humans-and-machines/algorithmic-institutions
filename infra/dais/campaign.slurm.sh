@@ -36,7 +36,7 @@
 # one before succeeded (# starts a comment):
 #   run <expect> <sweep episodes> <final episodes> <campaign.yml>[:<slices>] ...
 #       the campaigns at once; each checked with campaign_check.py --expect
-#       <expect> (scored or finished; /<n> and +nolimits: campaign_stage) and,
+#       <expect> (scored or finished; /<n>: campaign_stage) and,
 #       with :<slices>, re-evaluated by reevaluate.py into
 #       $PF_RUNS/reevaluate/<campaign> (seed 100000), with the limit report
 #       (limits.json) beside it
@@ -369,13 +369,11 @@ campaign_stage() {
     >> "$PF_RUN/$name.campaign.log" 2>&1 || rc=$?
   echo "[$(date +%T)] campaign $name: driver exit $rc after $(( SECONDS - t0 )) s"
   [ -e "$SERVER_DOWN" ] && { echo "campaign $name: stopped, the model server is down"; return 3; }
-  # <expect>[/<n>][+nolimits]: with /n, at least n first-generation versions
-  # scored, no expired and no endpoint run (the load test); with +nolimits,
-  # no agent run stopped at the time limit or cut at the output limit
-  local check=(--expect "${expect%%[/+]*}") mods="${expect#"${expect%%[/+]*}"}"
-  local n="${mods#/}"; n="${n%%+*}"
-  [[ "$mods" == /* ]] && check+=(--min-first-scored "$n" --no-expired)
-  [[ "$mods" == *+nolimits* ]] && check+=(--no-limit-stops)
+  # <expect>[/<n>]: with /n, at least n first-generation versions scored and
+  # no agent run on a failing model server (the limits a session ended at are
+  # reported in limits.json, never a verdict)
+  local check=(--expect "${expect%%/*}")
+  [[ "$expect" == */* ]] && check+=(--min-first-scored "${expect#*/}" --no-endpoint-runs)
   check+=(--json-out "$PF_RUN/$name.limits.json")
   "$PF_PYTHON" "$PF_HERE/campaign_check.py" campaign "$file" "${check[@]}" || rc=1
   local out="$PF_RUNS/reevaluate/$name"

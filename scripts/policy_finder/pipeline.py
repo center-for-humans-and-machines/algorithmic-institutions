@@ -62,7 +62,6 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import agent_runner  # noqa: E402
-import change_note  # noqa: E402
 import cluster_proxy  # noqa: E402
 import export_instance  # noqa: E402
 import usage  # noqa: E402
@@ -88,18 +87,21 @@ OPPONENTS = "configs/simulation/opponents/{}.yml"
 MAX_JOB_EPISODES = 125000
 OUT_DIR = "plots/simulation/policy_finder"
 CONFIG_DIR = "configs/simulation/policy_finder"
-#: Agent runs and sim parts tried this many times
-AGENT_ATTEMPTS = 2
-#: Harness opencode: attempts, and the wait before the next one (seconds,
-#: times the attempts so far). A failed run counts, rate limits included:
-#: the Claude plan's limit handling (usage.py) is for harness claude only
-OPENCODE_ATTEMPTS = 3
+#: Agent attempts per version, for every harness. An attempt is one agent
+#: session; it fails unless it left a rule and notes that pass the acceptance
+#: check (Version.accept). Not attempts: a run lost with the job that ran it,
+#: a run on a failing model server (agent_runner.EndpointError), and with
+#: harness claude a run that hit the plan's limit (usage.py)
+AGENT_ATTEMPTS = 3
+#: Harness opencode: the wait before the next attempt after a session that
+#: itself failed (seconds, times the attempts so far; a rate limit, say)
 OPENCODE_RETRY_WAIT = int(os.environ.get("PF_AGENT_RETRY_WAIT", "120"))
 #: validate-rule on the Raven login node: at most this many at once, tries
 #: when it does not run (not a verdict), seconds between them (times the try)
 IMAGE_CHECK_SLOTS = 2
 IMAGE_CHECK_TRIES = 4
 IMAGE_CHECK_RETRY = int(os.environ.get("PF_IMAGE_CHECK_RETRY", "120"))
+#: Sim jobs per part (a part without sweep.json is rerun once)
 JOB_ATTEMPTS = 2
 #: Jobs lost with their runner (the local backend's sims die with their Slurm
 #: job): rounds of reruns within one pipeline run, the pause before each, and
@@ -353,13 +355,12 @@ class Version:
             return
         write_dirs = export_instance.write_dirs(self.name, self.stem)
         attempts = self.data.setdefault("agent_runs", [])
-        limit = AGENT_ATTEMPTS if self.harness == "claude" else OPENCODE_ATTEMPTS
-        while len(attempts) < limit:
+        while len(attempts) < AGENT_ATTEMPTS:
             if not self.data.get("agent_current"):
                 self.tail_cut()
             if (self.harness != "claude" and attempts and not self.data.get("agent_current")
-                    and not attempts[-1].get("note_rejected")):
-                # bounded back-off after a failed attempt (a rate limit, say)
+                    and not attempts[-1].get("rejected")):
+                # bounded back-off after a failed session (a rate limit, say)
                 time.sleep(OPENCODE_RETRY_WAIT * len(attempts))
             with agent_runner.slot(self.locks):
                 run_id = self.data.get("agent_current")
@@ -420,11 +421,19 @@ class Version:
                 self.data.pop("agent_current", None)
                 self.save()
                 self.log(f"agent run {run_id} lost (its job ended); starting a new one")
-                if len(lost) > limit:
+                if len(lost) > AGENT_ATTEMPTS:
                     raise Failed(f"{len(lost)} agent runs lost: {record.get('error')}")
                 continue
             rule_written = (self.exports / self.stem / self.rule).exists()
-            ok = record["status"] == "succeeded" and report.strip() and rule_written
+            if self.harness == "claude":
+                ok = record["status"] == "succeeded" and report.strip() and rule_written
+            else:
+                # judged by what the session left, however it ended (a limit
+                # included): the runner's summary without failures
+                # (opencode_run.failures: the session itself was not valid)
+                # and the rule; then the acceptance check
+                summary = record.get("result") or {}
+                ok = bool(summary) and not summary.get("failures") and rule_written
             home = agent_runner.run_home(run_id, self.harness)
             hits = ([] if ok or self.harness != "claude"
                     else usage.limited({**record, "report": report}, home))
@@ -435,21 +444,14 @@ class Version:
                 self.save()
                 usage.wait_after_limit(hits, log=self.log)
                 continue
-            if ok and self.conf.get("mode") == "single_idea":
-                # single-idea mode: notes the acceptance check would reject
-                # (change_note.check_notes, as check_instance.sh) make a failed
+            if ok and (self.harness != "claude" or self.conf.get("mode") == "single_idea"):
+                # what the acceptance check would reject makes a failed
                 # attempt, retried on a fresh export, not a failed version
-                notes = self.exports / self.stem / f"notes/policy_finder/{self.stem}.md"
-                try:
-                    # not valid UTF-8: an ordinary rejected note, not a crash
-                    text = notes.read_text(errors="replace")
-                except OSError:
-                    text = ""
-                reasons = change_note.check_notes(text, self.conf.get("base_version", ""))
+                reasons = self.accept()
                 if reasons:
                     ok = False
-                    record["note_rejected"] = reasons
-                    self.log(f"agent run {run_id}: its notes would fail the check: "
+                    record["rejected"] = reasons
+                    self.log(f"agent run {run_id}: rejected by the acceptance check: "
                              + "; ".join(reasons))
             attempts.append(record)
             self.data.pop("agent_current", None)
@@ -479,7 +481,44 @@ class Version:
                 (self.wt_root / f"{self.stem}.report.md").write_text(report + "\n")
                 return
         self.tail_cut()  # a last attempt the tail rule stopped is no failure
-        raise Failed(f"the agent failed {limit} times: {attempts[-1]}")
+        raise Failed(f"the agent failed {AGENT_ATTEMPTS} times: {attempts[-1]}")
+
+    def accept(self):
+        """The acceptance check on an attempt's files, before they count: the
+        rule, notes and scripts collected into the worktree, then
+        check_instance.sh (the notes' template, the rule passing
+        validate-rule, nothing written elsewhere). Returns why it fails, []
+        when it passes; a rejected attempt's files are taken out of the
+        worktree again (the collect and check steps then run as ever)."""
+        reasons = [f"wrote outside its paths: {path}"
+                   for path in export_instance.collect(self.wt, self.exports)]
+        if not reasons:
+            result = self.sh(
+                "bash", MAIN / "scripts/policy_finder/check_instance.sh", self.name,
+                cwd=MAIN, check=False,
+                env={"PF_RUNS": str(self.pf_runs), "PF_WORKTREE_ROOT": str(self.wt_root)},
+            )
+            if result.returncode != 0:
+                out = (result.stdout + result.stderr).splitlines()
+                reasons = ([line[len("FAIL: "):] for line in out if line.startswith("FAIL: ")]
+                           or [f"check_instance.sh exited {result.returncode}: "
+                               + " / ".join(out[-3:])])
+        if reasons:
+            self.uncollect()
+        return reasons
+
+    def uncollect(self):
+        """The worktree's write paths back as committed (collect undone)."""
+        for rel in export_instance.write_paths(self.name, self.stem):
+            path = self.wt / rel
+            if path.is_dir():
+                shutil.rmtree(path)
+            elif path.exists():
+                path.unlink()
+            tracked = self.sh("git", "ls-tree", "--name-only", "HEAD", "--", rel,
+                              check=False).stdout.strip()
+            if tracked:
+                self.sh("git", "checkout", "HEAD", "--", rel)
 
     def keep_transcripts(self, run_id):
         """Copy an agent run's session transcripts next to the state file.

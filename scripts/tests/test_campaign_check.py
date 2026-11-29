@@ -17,13 +17,10 @@ def test_failures_of_the_agent_and_of_the_infrastructure():
     assert cc.failure(check) == ("check", "check_instance.sh failed:", True)
     sims = {"status": "failed", "done": DONE, "error": "x wrote no sweep.json in 2 jobs"}
     assert cc.failure(sims)[0] == "sweep_jobs" and not cc.failure(sims)[2]
+    # every attempt is the agent's (runs on a failing server are no attempts)
     agent = {"status": "failed", "done": DONE[:1], "error": "the agent failed 3 times",
-             "data": {"agent_runs": [{"result": {"errors": [
-                 json.dumps({"name": "APIError", "statusCode": 502})]}}]}}
-    assert cc.failure(agent)[:2] == ("agent", "the agent failed 3 times")
-    assert not cc.failure(agent)[2]
-    agent["data"]["agent_runs"][0]["result"]["errors"] = ["no rule written"]
-    assert cc.failure(agent)[2]
+             "data": {"agent_runs": [{"result": {"errors": ["no rule written"]}}]}}
+    assert cc.failure(agent) == ("agent", "the agent failed 3 times", True)
     # no attempt of the agent's: all its runs were lost
     lost = {"status": "failed", "done": DONE[:1], "error": "4 agent runs lost: x",
             "data": {"lost_runs": [{}] * 4}}
@@ -38,7 +35,7 @@ def test_failures_of_the_agent_and_of_the_infrastructure():
     assert cc.failure(rule) == ("sweep_fetch", rule["error"], True)
 
 
-def test_limit_stops_are_reported_and_can_gate(tmp_path, monkeypatch, capsys):
+def test_limit_stops_are_reported_never_a_verdict(tmp_path, monkeypatch, capsys):
     import sys
     wt = tmp_path / "worktrees"
     (wt / "pfx-1/.claude").mkdir(parents=True)
@@ -48,17 +45,15 @@ def test_limit_stops_are_reported_and_can_gate(tmp_path, monkeypatch, capsys):
             {"run_id": "apt-2", "status": "failed", "time_limit_s": 5400,
              "opencode_time_limit_s": 4800, "result": {"seconds": 900, "length_stops": 1}}]
     (wt / "pfx-1.state.json").write_text(json.dumps({
-        "status": "failed", "done": DONE[:1], "error": "the agent failed 2 times",
-        "data": {"agent_runs": runs}}))
+        "status": "scored", "done": DONE, "data": {"agent_runs": runs}}))
     monkeypatch.setenv("PF_RUNS", str(tmp_path))
     out = tmp_path / "limits.json"
     monkeypatch.setattr(sys, "argv", ["campaign_check.py", "resume", "pfx-1", "--expect",
-                                      "finished", "--no-limit-stops", "--json-out", str(out)])
-    assert cc.main() == 1  # the gate: runs stopped at a limit
+                                      "scored", "--json-out", str(out)])
+    assert cc.main() == 0
     report = json.loads(out.read_text())
     assert report["time_limit_stops"] == ["pfx-1 apt-1"]
     assert report["output_limit_stops"] == ["pfx-1 apt-2"]
-    assert report["versions_lost_with_limit_stops"] == ["pfx-1 (output limit, time limit)"]
     assert report["agent_run_seconds"]["limits"][0]["longest_share_of_opencode_limit"] == 1.0
     assert "OpenCode stopped at 4800 s" in capsys.readouterr().out
 
@@ -94,7 +89,7 @@ def test_the_single_idea_load_gate_counts_the_agents_generation(tmp_path, monkey
         assert "first generation: 1 of 2 scored" in capsys.readouterr().out
 
 
-def test_loop_stops_and_expired_runs_are_counted_in_a_scored_version(
+def test_loop_stops_are_counted_and_endpoint_runs_can_gate(
         tmp_path, monkeypatch, capsys):
     import sys
     wt = tmp_path / "worktrees"
@@ -105,12 +100,13 @@ def test_loop_stops_and_expired_runs_are_counted_in_a_scored_version(
             {"run_id": "apt-2", "status": "expired", "result": {}},
             {"run_id": "apt-3", "status": "done", "result": {"seconds": 60}}]
     (wt / "pfx-1.state.json").write_text(json.dumps({
-        "status": "scored", "done": DONE, "data": {"agent_runs": runs}}))
+        "status": "scored", "done": DONE, "data": {
+            "agent_runs": runs, "endpoint_runs": [{"run_id": "apt-0"}]}}))
     monkeypatch.setenv("PF_RUNS", str(tmp_path))
     out = tmp_path / "limits.json"
     monkeypatch.setattr(sys, "argv", ["campaign_check.py", "resume", "pfx-1", "--expect",
-                                      "scored", "--no-expired", "--json-out", str(out)])
-    assert cc.main() == 1  # the expired run of a version that scored still counts
+                                      "scored", "--no-endpoint-runs", "--json-out", str(out)])
+    assert cc.main() == 1  # a run on a failing server, in a version that scored
     assert json.loads(out.read_text())["tool_loop_stops"] == ["pfx-1 apt-1 (20x write)"]
     assert "runs stopped in a loop of failing tool calls: 1" in capsys.readouterr().out
 
@@ -127,7 +123,7 @@ def test_a_version_cut_by_the_tail_rule_is_finished(tmp_path, monkeypatch, capsy
     monkeypatch.setenv("PF_RUNS", str(tmp_path))
     out = tmp_path / "limits.json"
     monkeypatch.setattr(sys, "argv", ["campaign_check.py", "resume", "pfx-1", "--expect",
-                                      "finished", "--no-limit-stops", "--json-out", str(out)])
+                                      "finished", "--json-out", str(out)])
     assert cc.main() == 0  # neither a failure nor a limit stop
     report = json.loads(out.read_text())
     assert report["time_limit_stops"] == [] and report["tail_cut_runs"] == ["pfx-1 apt-1"]
