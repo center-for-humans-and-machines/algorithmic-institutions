@@ -381,9 +381,13 @@ def test_a_resume_may_switch_to_lineages_and_add_the_rule(tmp_path, monkeypatch)
 
 def test_lineages_back_to_generations_only_at_one_version(tmp_path, monkeypatch):
     outcomes = {"pf-20990101-3-v2": [("crash",), ("scored", 61.0)]}
-    campaign, _, _ = unpruned(tmp_path, monkeypatch, "lineages", outcomes=outcomes)
+    # lineage 3 slow: the others are ahead when its second version crashes
+    campaign, _, _ = unpruned(tmp_path, monkeypatch, "lineages", outcomes=outcomes,
+                              slow="pf-20990101-3")
     with pytest.raises(cm.CampaignError):
         campaign.run()
+    versions = {(campaign.conf(n) or {}).get("version") for n in campaign.lineages()}
+    assert len(versions) > 1
     campaign, _, _ = unpruned(tmp_path, monkeypatch, "generations", outcomes=outcomes)
     with pytest.raises(cm.CampaignError, match="cannot resume under generations"):
         campaign.run()
