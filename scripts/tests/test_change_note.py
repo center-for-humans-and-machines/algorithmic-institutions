@@ -39,7 +39,8 @@ def test_extra_headings_and_any_content_pass():
     (lambda t: t.replace("## Findings", "## Key findings"), "no section '## Findings'"),
     (lambda t: t.replace("## Rule\n\nSome text.", "## Rule\n\n### Sub\n"),
      "the section '## Rule' is empty"),
-    (lambda t: t.rsplit("Some text.", 1)[0], "the section '## Rationale' is empty"),
+    (lambda t: t.rsplit("Some text.", 1)[0], "the section '## References' is empty"),
+    (lambda t: t.replace("## References\n", ""), "no section '## References'"),
 ])
 def test_notes_that_fail(edit, reason):
     reasons = cn.check_notes(edit(notes(cn.HEADINGS["one_change"])), ONE_CHANGE)

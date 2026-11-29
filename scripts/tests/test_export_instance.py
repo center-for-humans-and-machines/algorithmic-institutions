@@ -454,3 +454,13 @@ def test_no_single_idea_agent_on_the_handover_path(layout):
          "mode": "single_idea"}))
     with pytest.raises(ex.ExportError, match="no agent for mode single_idea on the handover"):
         ex.build(wt, main, exports)
+
+
+def test_references_are_passed_on_from_every_version_at_their_cap():
+    note = ("# x\n\n## Explorations\n\nE.\n\n## Findings\n\nF.\n\n## Rule\n\nR.\n\n"
+            "## Rationale\n\nWhy.\n\n## References\n\n" + "A, 2020, T.\n" * 200)
+    for base in (True, False):
+        out = ex.cut_note(note, base)
+        refs = out.split("## References\n\n", 1)[1]
+        assert refs.startswith("A, 2020, T.") and "[cut:" in refs
+        assert len(refs) < 1000 + 200

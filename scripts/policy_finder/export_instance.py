@@ -588,7 +588,7 @@ def write_agent_dir(export, conf):
 #: the title line is not passed on (PREAMBLE_MARK). The Rule only from the
 #: version built on (RULE_MARK for the others).
 NOTE_CAPS = {"## Explorations": 6000, "## Findings": 2500, "## Change": 1500,
-             "## Rule": 2000, "## Rationale": 2000}
+             "## Rule": 2000, "## Rationale": 2000, "## References": 1000}
 CUT_MARK = ("[cut: the next {cut:,} of {total:,} characters of this section are not "
             "shown; the full note is kept]")
 RULE_MARK = "[not passed on: the Rule of a version other than the one you build on]"

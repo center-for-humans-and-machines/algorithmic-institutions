@@ -73,7 +73,11 @@ Your notes are read by the researchers who review your rule. Write them as you g
 
 ## Rationale
 
-<Why the rule should work, pointing to the findings by number. Name a paper only if you drew on one and are confident it exists.>
+<Why the rule should work, pointing to the findings by number.>
+
+## References
+
+<The published work closest to each idea you introduced: at most one per idea, one per line as authors, year, title. Write "none" if you know of none.>
 ```
 
 Explorations are written as each step happens, the other sections at the end.

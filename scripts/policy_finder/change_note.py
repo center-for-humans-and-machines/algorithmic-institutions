@@ -10,7 +10,7 @@ the fact, not here. Other headings may come between. Known and accepted: a
 heading with trailing whitespace passes.
 
 The mode: a single-idea instance's version 2 on is one change (Explorations,
-Findings, Change, Rule, Rationale); any other version, a zero-shot rule or
+Findings, Change, Rule, Rationale, References); any other version, a zero-shot rule or
 the seed, is a first version (the same without Change).
 
 Usage (the notes on stdin; exit 1 with the reasons):
@@ -22,9 +22,10 @@ import json
 import sys
 
 HEADINGS = {
-    "zero_shot": ("## Explorations", "## Findings", "## Rule", "## Rationale"),
+    "zero_shot": ("## Explorations", "## Findings", "## Rule", "## Rationale",
+                  "## References"),
     "one_change": ("## Explorations", "## Findings", "## Change", "## Rule",
-                   "## Rationale"),
+                   "## Rationale", "## References"),
 }
 
 

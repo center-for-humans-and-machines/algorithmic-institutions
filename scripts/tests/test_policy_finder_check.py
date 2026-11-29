@@ -395,6 +395,10 @@ Punish early.
 ## Rationale
 
 Finding 1.
+
+## References
+
+none
 """
 CHANGE = """
 ## Change
@@ -436,6 +440,8 @@ def test_open_weight_notes_pass(repo, mode, change):
      "the section '## Change' is empty"),
     ("free", OPEN_NOTES.replace("{change}", "").replace("Finding 1.\n", ""),
      "the section '## Rationale' is empty"),
+    ("free", OPEN_NOTES.replace("{change}", "").replace("\n## References\n\nnone\n", ""),
+     "no section '## References'"),
 ])
 def test_open_weight_notes_rejected(repo, mode, notes, reason):
     main, wt = repo
