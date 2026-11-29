@@ -95,6 +95,47 @@ LOOP_LIMIT = 20
 LOOP_MIN_STEPS = 3
 
 
+#: The tool budget's state file in the out folder (the plugin writes it)
+TOOL_BUDGET_STATE = "tool_budget.json"
+#: The tool budget's defaults (Levin, 2026-11-29): the calls a session may
+#: make, the same for every model and mode, and the calls left at the reminder
+TOOL_BUDGET = 100
+TOOL_WARN = 10
+
+
+def budget_prompt(budget, warn):
+    """The sentences the prompt gets when the session has a tool budget."""
+    return (f"You have {budget} tool calls in this session, and every tool call "
+            "counts, also one that fails. When "
+            f"{warn} are left, a tool result tells you so. After the last one the "
+            "session ends; what you have written by then is what is judged.")
+
+
+def tool_budget_record(path, events_path):
+    """The plugin's state (calls counted, reminded at, refused, ended) and the
+    tool calls in the event stream, a check of the plugin's count."""
+    try:
+        with open(path) as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        state = {"error": "no state from the tool-budget plugin (not loaded?)"}
+    seen = 0
+    try:
+        with open(events_path, errors="replace") as f:
+            for line in f:
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(event, dict) and event.get("type") == "tool_use":
+                    seen += 1
+    except OSError:
+        pass
+    state["tool_events"] = seen
+    state["reached"] = bool(state.get("budget")) and state.get("calls", 0) >= state["budget"]
+    return state
+
+
 class LoopWatch:
     """Counts consecutive tool calls that failed alike, from OpenCode's
     `--format json` events: `tool_use` events with status `error`, the same
@@ -375,8 +416,16 @@ def failures(summary, code, stderr, expected_model, event_error, agent="policy-f
              overflow=None, loop=None):
     """Why a run is not a success: [] when it is one. `overflow`: the run's
     overflow_attempt, which always fails it, with its own reason; `loop`:
-    LoopWatch's record of a run stopped in a loop of failing tool calls."""
+    LoopWatch's record of a run stopped in a loop of failing tool calls.
+
+    A session the tool budget ended (summary["tool_budget"]["ended"]: the
+    plugin aborted it after a call past the budget) ends normally: its
+    abort (the exit code, the final message's error) and a missing report
+    are not failures; the pipeline judges what the agent wrote."""
     out = []
+    if (summary.get("tool_budget") or {}).get("ended"):
+        summary = {**summary, "final_error": None, "result": summary.get("result") or "-"}
+        code, event_error = 0, None
     if loop:
         out.append(f"stopped in a loop: {loop['repeats']} consecutive `{loop['tool']}` "
                    f"calls failed with the same error: {loop['error'][:200]}")
@@ -638,6 +687,11 @@ def main(argv=None):
     ap.add_argument("--timeout", type=float, default=6600,
                     help="seconds for `opencode run`, below the container's")
     ap.add_argument("--export-timeout", type=float, default=300)
+    ap.add_argument("--tool-budget", type=int, default=TOOL_BUDGET,
+                    help="tool calls the session may make (0: no budget); the "
+                    "plugin opencode_plugins/tool-budget.js counts and enforces it")
+    ap.add_argument("--tool-warn", type=int, default=TOOL_WARN,
+                    help="the calls left at which the agent is told to wrap up")
     ap.add_argument("--loop-limit", type=int, default=LOOP_LIMIT,
                     help="stop the run after this many consecutive tool calls "
                     "failing alike (0: never)")
@@ -685,6 +739,7 @@ def main(argv=None):
         print(redact_text(json.dumps(summary), secret), flush=True)
         return 3
     events = os.path.join(args.out, "events.jsonl")
+    budget_path = os.path.join(args.out, TOOL_BUDGET_STATE)
     code = 1
     try:
         started = time.time()
@@ -696,14 +751,23 @@ def main(argv=None):
             if output_limit:
                 opencode_env[OUTPUT_CAP_ENV] = str(output_limit)
             summary["output_limit"] = output_limit
+            prompt = args.prompt
+            if args.tool_budget > 0:
+                # the plugin (export_instance: .opencode/plugins/tool-budget.js)
+                opencode_env.update(PF_TOOL_BUDGET=str(args.tool_budget),
+                                    PF_TOOL_WARN=str(args.tool_warn),
+                                    PF_TOOL_BUDGET_STATE=budget_path)
+                prompt = f"{prompt}\n\n{budget_prompt(args.tool_budget, args.tool_warn)}"
             watch = LoopWatch(args.loop_limit)
             code = run_watched(
                 ["opencode", "run", "--agent", "policy-finder", "--format", "json",
-                 "--title", args.title, args.prompt],
+                 "--title", args.title, prompt],
                 args.timeout, events, watch, cwd=args.repo, stdout=out, stderr=err,
                 env=opencode_env)
         summary["seconds"] = round(time.time() - started)
         summary["tool_loop"] = watch.tripped
+        if args.tool_budget > 0:
+            summary["tool_budget"] = tool_budget_record(budget_path, events)
         if code is None:
             summary["timed_out"] = True
             code = 124
@@ -751,6 +815,10 @@ def main(argv=None):
         why = [*why, "the key could not be redacted in: "
                + "; ".join(summary["redaction_errors"])[:500]]
     summary["opencode_exit_code"] = code
+    if (summary.get("tool_budget") or {}).get("ended") and not why:
+        # the plugin ended the session at the tool budget: a normal end (OpenCode
+        # exits 1 after the abort)
+        code = 0
     summary["failures"] = why
     summary["is_error"] = bool(why)
     # a failed session fails the run, whatever OpenCode's own exit code

@@ -538,6 +538,11 @@ def slim_sweep_files(export):
     return sizes
 
 
+#: The tool budget's OpenCode plugin (opencode_run.py --tool-budget)
+TOOL_BUDGET_PLUGIN = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                  "opencode_plugins", "tool-budget.js")
+
+
 def write_opencode(export, conf, agent_text):
     folder = os.path.join(export, OPENCODE_DIR)
     os.makedirs(os.path.join(folder, "agents"), exist_ok=True)
@@ -546,6 +551,10 @@ def write_opencode(export, conf, agent_text):
         f.write("\n")
     Path(folder, "agents", "policy-finder.md").write_text(opencode_agent(agent_text))
     Path(folder, ".gitignore").write_text(OPENCODE_GITIGNORE)
+    # the tool budget's plugin, inactive unless the runner sets PF_TOOL_BUDGET
+    # (opencode_run.py --tool-budget); OpenCode loads .opencode/plugins/
+    os.makedirs(os.path.join(folder, "plugins"), exist_ok=True)
+    shutil.copy2(TOOL_BUDGET_PLUGIN, os.path.join(folder, "plugins", "tool-budget.js"))
     for root, _, files in os.walk(export):
         for f in files:
             if f in CONTEXT_FILES:

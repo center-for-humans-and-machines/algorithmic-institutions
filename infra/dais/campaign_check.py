@@ -131,6 +131,10 @@ def main():
     seconds, first_scored, expired, endpoint, lost, rejected = [], 0, [], [], 0, []
     time_stops, output_stops, lost_to_limits, limits_seen = [], [], [], set()
     loop_stops, efforts, rule_code, tail_cut_runs = [], set(), [], []
+    # the tool budget (opencode_run --tool-budget): runs that used all of it,
+    # and of those the ones the plugin ended (a call past it); a normal end,
+    # neither a failure nor a limit stop
+    budget_reached, budget_ended = [], []
     overflows, overflows_recovered, limit_hit, length_cut = 0, 0, 0, 0
     for name, version in members:
         stem = name if version == 1 else f"{name}-v{version}"
@@ -171,6 +175,11 @@ def main():
             if r.get("status") == "expired":
                 expired.append(f"{stem} {r.get('run_id')}")
             res = r.get("result") or {}
+            budget = res.get("tool_budget") or {}
+            if budget.get("reached"):
+                budget_reached.append(ran)
+            if budget.get("ended"):
+                budget_ended.append(ran)
             # attempts the server refused past its context (failed attempts,
             # also when OpenCode recovered by compacting)
             if res.get("overflow"):
@@ -223,6 +232,8 @@ def main():
     print(f"agent runs stopped by the tail rule (left out of the counts above and "
           f"below): {len(tail_cut_runs)} {tail_cut_runs}")
     print(f"runs stopped in a loop of failing tool calls: {len(loop_stops)} {loop_stops}")
+    print(f"runs that used their whole tool budget: {len(budget_reached)}, of which the"
+          f" budget ended {len(budget_ended)} (a call past it) {budget_ended}")
     print(f"versions lost with a limit stop among their attempts (rerun them with a "
           f"higher cap): {len(lost_to_limits)} {lost_to_limits}")
     if args.json_out:
@@ -230,6 +241,7 @@ def main():
             {"time_limit_stops": time_stops, "output_limit_stops": output_stops,
              "versions_lost_with_limit_stops": lost_to_limits,
              "tool_loop_stops": loop_stops,
+             "tool_budget_reached": budget_reached, "tool_budget_ended": budget_ended,
              "rule_code_failures": rule_code,
              "scheduling": scheduling, "tail": tail, "tail_cut_runs": tail_cut_runs,
              "reasoning_efforts": sorted(efforts, key=str),

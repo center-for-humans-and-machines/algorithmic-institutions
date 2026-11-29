@@ -4,7 +4,9 @@ import gzip
 import importlib.util
 import json
 import os
+import shutil
 import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -127,6 +129,20 @@ if sys.argv[1] == "run" and mode == "replay":  # a real run's events, exit 1
     sys.exit(1)
 if sys.argv[1] == "export" and mode == "replay":
     print(open(os.environ["FAKE_SESSION"]).read())
+    sys.exit(0)
+if sys.argv[1] == "run" and mode == "budget":  # the plugin ended it at the budget
+    open(os.environ["FAKE_PROMPT"], "w").write(sys.argv[-1])
+    for i in range(3):
+        print(json.dumps({"type": "tool_use", "sessionID": "ses_1",
+                          "part": {"tool": "bash", "state": {"status": "completed"}}}))
+    json.dump({"budget": 3, "warn_left": 1, "calls": 3, "refused": 1, "ended": True,
+               "end_reason": "tool budget"}, open(os.environ["PF_TOOL_BUDGET_STATE"], "w"))
+    sys.exit(1)  # OpenCode exits 1 after the abort
+if sys.argv[1] == "export" and mode == "budget":
+    print(json.dumps({"info": {"agent": "policy-finder"}, "messages": [
+        {"info": {"role": "assistant", "providerID": "openrouter", "modelID": "q/c",
+                  "error": {"name": "MessageAbortedError", "data": {"message": "Aborted"}},
+                  "tokens": {"input": 5, "output": 1}}, "parts": []}]}))
     sys.exit(0)
 if sys.argv[1] == "run":
     print(json.dumps({"type": "step_start", "sessionID": "ses_1", "text": key}), flush=True)
@@ -572,3 +588,81 @@ def test_a_malformed_event_is_skipped_and_the_watch_goes_on(tmp_path):
         code = oc.run_watched([sys.executable, "-c", script], 30, str(events), watch,
                               poll=0.2, stdout=out)
     assert code == 128 + signal.SIGTERM and watch.tripped["repeats"] == 20
+
+
+
+def test_a_session_ended_at_the_tool_budget_is_a_normal_end(fake, capsys, monkeypatch,
+                                                            tmp_path):
+    run, out, repo, data = fake
+    monkeypatch.setenv("FAKE_PROMPT", str(tmp_path / "prompt.txt"))
+    assert run("budget", "--tool-budget", "3", "--tool-warn", "1") == 0
+    s = _summary(capsys)
+    assert s["failures"] == [] and not s["is_error"]
+    assert s["tool_budget"]["ended"] and s["tool_budget"]["reached"]
+    assert s["tool_budget"]["tool_events"] == 3 and s["opencode_exit_code"] == 1
+    prompt = (tmp_path / "prompt.txt").read_text()
+    assert prompt.startswith("Design.") and "You have 3 tool calls" in prompt
+    assert "every tool call counts" in prompt and "When 1 are left" in prompt
+
+
+def test_the_budget_is_on_by_default_and_0_switches_it_off(fake, capsys):
+    run, out, repo, data = fake
+    assert run("ok") == 0
+    assert "no state" in _summary(capsys)["tool_budget"]["error"]  # the fake runs no plugin
+    assert run("ok", "--tool-budget", "0") == 0
+    assert "tool_budget" not in _summary(capsys)
+
+
+PLUGIN = Path(__file__).resolve().parents[1] / "policy_finder/opencode_plugins/tool-budget.js"
+PLUGIN_CHECK = """
+import fs from "node:fs"
+const mod = await import(process.argv[2])
+const aborted = []
+const hooks = await mod.default.server({ client: { session: { abort: async (o) => aborted.push(o) } } })
+const call = async (tool, fail) => {
+  await hooks["tool.execute.before"]({ tool, sessionID: "s", callID: "c" }, { args: {} })
+  if (fail) return null
+  const out = { title: "", output: "ok", metadata: {} }
+  await hooks["tool.execute.after"]({ tool, sessionID: "s", callID: "c", args: {} }, out)
+  return out.output
+}
+const seen = []
+for (const [tool, fail] of [["read"], ["bash"], ["invalid", true], ["bash"], ["read"], ["write"]])
+  seen.push(await call(tool, fail))
+let error = null
+try { await call("bash") } catch (e) { error = e.message }
+await new Promise((r) => setTimeout(r, 500))
+console.log(JSON.stringify({ seen, error, aborted,
+  state: JSON.parse(fs.readFileSync(process.env.PF_TOOL_BUDGET_STATE, "utf8")) }))
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="no node")
+def test_the_tool_budget_plugin(tmp_path):
+    """The plugin's hooks as OpenCode calls them (Levin's decisions of
+    2026-11-29): every call counts, a failing one and `invalid` too; the
+    reminder on the result of the call that leaves PF_TOOL_WARN (here that
+    call fails, so the next successful result carries it); the call past the
+    budget refused with the end text, then the session ended."""
+    (tmp_path / "tool-budget.mjs").write_text(PLUGIN.read_text())
+    (tmp_path / "check.mjs").write_text(PLUGIN_CHECK)
+    env = {**os.environ, "PF_TOOL_BUDGET": "6", "PF_TOOL_WARN": "3",
+           "PF_TOOL_BUDGET_STATE": str(tmp_path / "state.json")}
+    result = subprocess.run(["node", str(tmp_path / "check.mjs"),
+                             str(tmp_path / "tool-budget.mjs")], env=env,
+                            capture_output=True, text=True, check=True)
+    r = json.loads(result.stdout)
+    assert r["seen"][:2] == ["ok", "ok"] and r["seen"][2] is None
+    # the failed third call left 3; the fourth, successful, carries the reminder
+    assert r["seen"][3] == "ok\n\n2 tool calls left. Finish the rule and your notes now."
+    assert r["seen"][4:] == ["ok", "ok"]
+    assert r["error"] == "No tool calls left. The session ends here."
+    assert r["aborted"] == [{"path": {"id": "s"}}]
+    assert r["state"]["calls"] == 6 and r["state"]["refused"] == 1 and r["state"]["ended"]
+    assert r["state"]["tools"] == {"read": 2, "bash": 2, "invalid": 1, "write": 1}
+
+
+def test_the_reminder_text_at_the_default():
+    text = PLUGIN.read_text()
+    assert ' left. Finish the rule and your notes now.`' in text
+    assert '"No tool calls left. The session ends here."' in text
