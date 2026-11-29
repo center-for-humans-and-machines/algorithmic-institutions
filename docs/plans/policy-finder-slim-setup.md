@@ -7,7 +7,7 @@ Make the difference between the handover version (commit `324293f1`, 2026-11-26)
 ## Decisions (Levin, 2026-11-29)
 
 - **What the paper compares:** the one-change mode against zero-shot rules. No free mode with generations and pruning on the open-weight path.
-- **Models reported:** DeepSeek-V4.1-Flash, Hy4, GLM-5.3, Kimi K3.1 Pro. Qwen3-Coder-Next is kept for debugging and not reported.
+- **Models reported:** DeepSeek-V4.1-Flash, Hy4, GLM-5.3. Qwen3-Coder-Next is kept for debugging and not reported. Kimi K3.1 Pro is parked (see below).
 - **Acceptance by hard facts only:** the note uses the template, and the rule works. Whether a change is one change, whether a cited paper exists and whether stated evidence holds are looked at after the fact, not at acceptance.
 - **An attempt that ended at a limit is accepted** if it left a valid note and rule.
 - **No tail rule.** Every chain gets its fixed number of changes.
@@ -66,12 +66,26 @@ Decisions (Levin, 2026-11-29):
 - **The notes are how the next version learns.** Explorations and key findings stay required sections, and agents are asked to record also what they checked that did not hold.
 - **What is passed to the next version is capped per section:** explorations 6,000 characters, key findings 2,500, hypothesis 3,000; the change block is not cut. A cut section ends with a marker. The full note is kept for analysis, and length is never a reason to reject a version. (Measured on 29 November: median note 15,700 characters.)
 - **A budget of 100 tool calls per session,** the same for both modes and every model, stated in the prompt. The agent is reminded when 10 calls are left. At the limit the session ends and is judged by the two hard facts; a session that has not written a working rule and its notes by then is a failed attempt and is retried like any other. (Measured: one-change sessions used a median of 50 calls, zero-shot sessions 71, 90th percentile 95.) The wall-clock limit stays only as protection against stalls. How the reminder reaches the model inside a running session is being checked.
-- **No `.claude/` folder in the open-weight version:** the agent's instance folder gets a neutral name there (candidate `.policy_finder/`); the handover path keeps `.claude/`.
+- **No `.claude/` folder in the open-weight version:** the agent's instance folder is a visible `policy_finder/` there; the handover path keeps `.claude/`.
+
+### The notes and the prompt, as decided question by question (Levin, 2026-11-29)
+
+- **Parameters:** 0 to 5 for both modes.
+- **Zero-shot** is a first version only.
+- **The technical reference** is a separate file in the agent's folder; the validation command and where the agent may write stay in the prompt, one line each. If the small run shows models skipping the file, this is revisited.
+- **The start message** is printed in the supplement with the prompt.
+- **The `model:` line** is removed from the generated definition files.
+- **Sections of the notes:** Explorations, Findings, Change (one-change mode only), Rule, Rationale. "Hypothesis" becomes Rule and "Justification" becomes Rationale, a section of its own. Change says which version the agent builds on, the operation, and what changed; Rule describes the rule as it stands; Rationale says why the rule, or the change, should help, and carries the evidence and any paper. The two modes differ by one section.
+- **Caps on what is passed on:** Explorations 6,000 characters, Findings 2,500, Change 1,500, Rule 2,000, Rationale 2,000. The Rule section is passed on only from the version built on; the other sections from every earlier version of the chain.
+- **Tool budget:** every call counts, including failed and malformed ones. Reminder at ten left: "10 tool calls left. Finish the rule and your notes now." At the limit: "No tool calls left. The session ends here."
+
+### Kimi K3.1 Pro is parked
+
+It serves on two nodes with the build the recipe's two-node preset pins and passed its smoke and load stages, but the engine dies under real load with an index error in the model's state code (jobs 1000214 and 1000906; the second with prefix caching off, so that is not the cause; two one-node tests did not reproduce it). 41 one-change versions are scored. Retry when a released vLLM supports it.
 
 ## Open points
 
 - **Zero-shot size.** How many independent first rules per model and setting: the number of chains (10 or 20), or as many as the one-change mode scores in total. The second makes the comparison budget-matched; the first is the "first attempt" a reader expects. To be decided before the rerun.
-- **Kimi.** Its server crashed under long-context load on the development build. A resume with prefix caching off is running (job 1000906). If it does not hold, Kimi waits for a released vLLM that supports it.
 - **Hy4's limits.** The raised output limit (65,536) has not run on a real server.
 - **Run sizes for the rerun.** One size for all four models (chains × changes), given Hy4's and GLM's speed.
 
