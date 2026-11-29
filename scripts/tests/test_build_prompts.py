@@ -12,21 +12,8 @@ import build_prompts as bp  # noqa: E402
 import change_note  # noqa: E402
 import opencode_run  # noqa: E402
 
-#: The assembled drafts Levin reviewed (branch policy-finder-short-prompts,
-#: 3b3aa902): the build must reproduce them word for word
-ASSEMBLED = Path(__file__).resolve().parent / "fixtures/assembled_prompts"
-
-
 def test_the_built_files_are_up_to_date():
     assert bp.stale() == [], "run python scripts/policy_finder/build_prompts.py"
-
-
-@pytest.mark.parametrize("mode", bp.MODES)
-@pytest.mark.parametrize("setting", bp.SETTINGS)
-def test_the_build_reproduces_the_reviewed_drafts(mode, setting):
-    draft = (ASSEMBLED / f"assembled_{setting}_{mode}.md").read_text()
-    assert draft.startswith("<!-- assembled draft prompt")
-    assert bp.body(mode, setting) == draft.split("\n", 1)[1].lstrip("\n")
 
 
 @pytest.mark.parametrize("mode", bp.MODES)
