@@ -1,38 +1,31 @@
 # Open questions for Levin
 
-Decisions the drafts cannot make. Each says what the draft does now. Renumbered on 2026-11-29; the old numbers are in brackets.
+## Still open
 
-1. **The parameter limit.** Zero-shot campaigns allow 1 to 5 parameters, one-change chains 0 to 4 (`iterate_max_params: 4`). The draft writes `min_params` and `max_params` and leaves the numbers to the instance file. For the paper, one limit for both modes (say 4, and at least 1 in zero-shot, since its rule has no seed to remove parameters from) would remove a difference between the arms that is not the mode; the number could then be printed in the text. [was 4]
+1. **The zero-shot prompt speaks of later versions.** Zero-shot rules are first versions only, so nobody reads their notes after them. Yet the shared core says "Record also what you checked that did not hold, since the next version reads these notes" and "Later versions receive your notes with each section cut to a cap". Both sentences are true only in the one-change mode. The draft keeps them in the core, so that the two modes differ by the task alone, and the agent is told something untrue that changes nothing it can do. The alternative is to move both sentences into the one-change block: about 60 words more in that block, and the modes then differ in what they are told about their notes. Which do you prefer?
 
-2. **Zero-shot is version 1 only.** The draft drops the "Earlier versions" section from the zero-shot prompt, since the plan runs zero-shot as independent first rules. If a zero-shot instance can still reach version 2, the reference's "Earlier versions" part has to go to zero-shot instances too (one tag in `reference.md`). [was 6]
+## Needed before a run (follow from the decisions, no choice left)
 
-3. **Where the technical reference lives.** Proposed: a file the export writes to `{{instance_dir}}/policy_finder_reference.md`, filtered for the instance's mode and setting; the prompt points to it in one sentence ("Read both first"). Risk: an agent that never opens it misses the `validate-rule` command, the write paths and the append-only advice, and fails acceptance more often. Alternative: append the reference to the definition below a marker, so it is always in context and the supplement prints only the part above. Which do you prefer? Either way, a small run per model before the rerun (work package 5) should compare acceptance rates with the current prompts. [was 7]
-
-4. **The exp1 sentence "Punishment costs twice ... so it pays only through the contributions it brings later."** It follows from the rules but may nudge agents toward punishing less. Keep or drop? [was 8]
-
-5. **The start message.** Unchanged: "Design your rule." (version 1) and "Design version k of your rule." (`pipeline.py`). Print it in the supplement with the prompts? [was 10]
-
-6. **The model line of the Claude definitions.** `policy-finder.md` says `model: opus`, `policy-finder-single-idea.md` says `model: claude-opus-5-5`. The open-weight runs do not read it, but a Claude run of the two modes would use different model lines. Make them equal in the build step? [was 11]
-
-7. **The name of the instance folder.** The blocks write `{{instance_dir}}`. Levin wants `.claude/` renamed on the open-weight path; candidate `.policy_finder/`. The handover path keeps `.claude/`. The export, `instance_settings.py`, `check_instance.sh` and `pipeline.py` read the folder by name today. [new]
-
-8. **Does the Hypothesis cap include the Justification?** The draft says yes ("Hypothesis with its Justification at 3,000"), since `### Justification` is a subsection of `## Hypothesis`. Measured Hypothesis sections (about 3,900 characters) may already include it; if the 3,000 were meant for the Hypothesis text alone, the Justification needs its own cap or none. [new]
-
-9. **How the tool budget is enforced.** Neither harness counts tool calls today. Who counts (OpenCode run wrapper, the Claude harness), what the reminder says, and whether a call that fails (a malformed tool call) counts too. [new]
+- `instance_settings.py` writes `setting` only when it is not `exp2`, but the prompt's validation command reads `<setting>` from the instance file. Write it for every instance.
+- The campaigns must give 0 to 5 parameters in both modes. Today the free campaigns write `min_params: 1`, `max_params: 5`, and the single-idea ones `iterate_max_params: 4`.
+- The seed note (`scripts/policy_finder/seeds/single_idea*.md`) has to take the new headings (`seed_note.md`), or the seed fails the new heading check.
+- The tool budget, the note cuts, the renamed headings in `check_instance.sh` and `change_note.py`, and the `policy_finder/` folder are not implemented (`mapping.md` says where).
+- `export_instance.OPENCODE_WORDING` needs "the Edit tool" in the definition. That text is now in the reference only.
 
 ## Decided on 2026-11-29
 
-- **No examples of ideas in the one-change block.** The sentence defining an idea no longer lists what an idea could be (it read: "such as what a contribution is compared with, how a shortfall becomes punishment, a cap, or a dependence on the round, a player's history or the group"), and the seed note's last sentence no longer lists dimensions (`seed_note.md`). Reason: the lists hand the agents the menu of ideas, which the analysis of what agents come up with must not contain; the runs of 28 and 29 November had the longer list of the current definitions.
-- **No suggested questions in the setting blocks** (old question 5, decided the same day): the sentence "Questions worth asking include …" is removed from both settings, for both modes. It was in the handover prompts; it pointed agents at timing, switching and the human managers.
-- **Free exploration in both modes** (old question 1). A one-change agent may explore the data as freely as a zero-shot agent before its one change; the paper-or-one-analysis rule, `test_data/` and the one-run limit are gone. The modes differ only in the task.
-- **The justification fields** (old question 2). `## Change` keeps Base version, Operation, Idea, Evidence (with pointers to exploration or finding numbers) and an optional Paper; Analysis, Claim, Justification and Expected are dropped.
-- **The required headings** (old question 3). Both modes keep `## Explorations`, `## Key findings`, `## Hypothesis` and `### Justification`; no merge.
-- **Notes record what did not hold.** One sentence in the core: the next version reads these notes.
-- **Length caps on what is passed on.** Explorations 6,000, Key findings 2,500, Hypothesis 3,000 characters, cut with a marker in the export; Change never cut; the full note kept; length never a reason for rejection.
-- **A budget of 100 tool calls per session**, the same for both modes and every model, with a reminder at 10 left; a session ended at the limit is judged by the template and the rule only.
-- **The instance folder is renamed on the open-weight path** (its name is open, question 7 above); the blocks write `{{instance_dir}}`.
-- **What an idea is** (old question 9): settled by the first decision above, no examples at all.
-- **The one-group sentence on the double cost of punishment stays undecided** (question 4 above); it remains in `setting_exp1.md`.
-
-- **The one-group block states the cost of punishment as a fact only** (decided 2026-11-29): "Punishment costs twice: it is deducted from the punished player's payoff and from the pool." The clause "so it pays only through the contributions it brings later" is removed.
-- **The instance folder is not hidden** in the open-weight version (Levin, 2026-11-29: "should the folder really be hidden?"); the name is still to be confirmed (candidate `policy_finder/`).
+- **No examples of ideas.** The one-change block defines an idea without listing what an idea could be, and the seed note lists no dimensions. Reason: the lists would hand the agents the menu that the analysis of their ideas must not contain.
+- **No suggested questions in the setting blocks.** "Questions worth asking include …" is removed from both settings.
+- **Free exploration in both modes.** A one-change agent may explore the data as freely as a zero-shot agent. The one-analysis rule, the paper-or-analysis justification and `test_data/` are gone, and the modes differ only in the task.
+- **Notes are how the next version learns.** One sentence in the core asks the agent to record also what it checked that did not hold.
+- **Note sections, for both modes and both paths.** The sections are `## Explorations`, `## Findings`, `## Change` (one-change only: base version, operation, what changed in words), `## Rule` (zero-shot: what the rule does; one-change: the rule after the change) and `## Rationale` (why the rule should work or the change should help, pointing to findings by number, with a paper named only if drawn on and certain to exist). The two modes' notes differ by Change alone.
+- **Caps on what is passed on.** Explorations 6,000 characters, Findings 2,500, Change 1,500, Rule 2,000, Rationale 2,000, each cut marked. Rule is passed on only from the version the agent builds on, the other sections from every earlier version. Full notes are kept, and length never rejects a version.
+- **Tool budget.** 100 calls per session for both modes and every model, failed and malformed calls included. The reminder "10 tool calls left. Finish the rule and your notes now." comes on the result of the call that leaves ten, and the refused call at the limit gets "No tool calls left. The session ends here." The session is then judged by the rule and the template only.
+- **Parameter limit.** 0 to 5 parameters in both modes, printed in the core.
+- **Zero-shot is a first version only.** Its prompt has no earlier-versions section.
+- **The technical reference is a separate file** in the agent's folder. As a safeguard, the validation command and the write paths stay in the core, one line each.
+- **The instance folder is visible and named `policy_finder/`** on the open-weight path. The handover path keeps `.claude/`.
+- **The start message is printed in the supplement** (`start_message.md`). The texts stay "Design your rule." and "Design version k of your rule."
+- **No `model:` line in the generated definitions.** A Claude run uses the model its session is started with. This is a change to the handover files.
+- **The one-group block states the cost of punishment as a fact only:** "Punishment costs twice: it is deducted from the punished player's payoff and from the pool."
+- **Kimi K3.1 Pro is parked.** This needs no change to the prompts.

@@ -1,29 +1,23 @@
-<!-- Block D: the technical reference. Not printed in the supplement (or printed as an appendix to it). The export writes the part that applies to the instance to `{{instance_dir}}/policy_finder_reference.md`. A section between `<!-- only: X -->` and `<!-- end -->` is kept only for mode or setting X (one_change, zero_shot, exp1, exp2); everything else goes to every instance. -->
+<!-- Block D: the technical reference. Not printed in the supplement (or printed as an appendix to it). The export writes the part that applies to the instance to `policy_finder/policy_finder_reference.md` (`.claude/policy_finder_reference.md` on the handover path). A section between `<!-- only: X -->` and `<!-- end -->` is kept only for mode or setting X (one_change, zero_shot, exp1, exp2); everything else goes to every instance. -->
 
 # Technical reference
 
 ## Your instance
 
-`{{instance_dir}}/policy_finder.json` holds:
+`policy_finder/policy_finder.json` holds:
 
 - `name`: your instance; `version`: this version's number; `rule_name`: the name of this version's rule, `<name>` for version 1 and `<name>-v<k>` for version k.
-- `min_params`, `max_params`: the fewest and most parameters your rule may declare (equal values mean exactly that many; a `max_params` of null means no upper bound).
+- `min_params`, `max_params`: 0 and 5, the fewest and most parameters your rule may declare.
 - `sobol_points`: the number of points in the sweep's design.
 - `python`: the interpreter. Run Python as `PYTHONPATH=src <python> ...`.
-<!-- only: exp1 -->
-- `setting`: `exp1`.
-<!-- end -->
+- `setting`: <!-- only: exp2 -->`exp2`<!-- end --><!-- only: exp1 -->`exp1`<!-- end -->, the game.
 <!-- only: one_change -->
-- `mode`: `single_idea`; `base_version`: the earlier version your rule starts from.
+- `mode`: `single_idea`; `base_version`: the earlier version your rule builds on.
 <!-- end -->
 
 ## What you may write
 
-- `configs/managers/rule_based/<rule_name>.yml`: your rule.
-- `notes/policy_finder/<rule_name>.md`: your notes (required).
-- `scripts/policy_finder/<name>/`: your analysis, calculations and tests, shared with your instance's other versions.
-
-Everything else is mounted read-only. You have no network and no git history.
+The three paths in the prompt; `scripts/policy_finder/<name>/` is shared with your instance's other versions. Everything else is mounted read-only. You have no network and no git history.
 
 ## What to read
 
@@ -61,25 +55,21 @@ code: |
 
 ## Checking the rule
 
-```
-PYTHONPATH=src <python> -m aimanager validate-rule configs/managers/rule_based/<rule_name>.yml --min-params <min_params> --max-params <max_params> --sobol-points <sobol_points> --setting <setting>
-```
-
-`<setting>` is <!-- only: exp2 -->`exp2`<!-- end --><!-- only: exp1 -->`exp1`<!-- end -->; a null `max_params` is passed as `none`. It checks the schema, draws the sweep's design and runs your code on every point of it. Run it as often as you need.
+The command is in the prompt. It checks the schema, draws the sweep's design and runs your code on every point of it. Run it as often as you need.
 
 ## Writing the notes
 
 - Start the file with the title and `## Explorations`, nothing more.
 - Add each entry at the end of the file (`cat >> <file> <<'EOF'`, or the Edit tool). Never insert text above a heading, and never rewrite the file with a script: a replacement that misses a heading deletes it silently.
 - When you have finished exploring, append the remaining sections once, in order.
-- Check the headings with `grep -n '^##' notes/policy_finder/<rule_name>.md`. It must print exactly `## Explorations`, `## Key findings`, `## Hypothesis`, `### Justification`<!-- only: one_change --> and `## Change`<!-- end -->, in that order. The acceptance check after you rejects anything else, and the rule is then never tested.
+- Check the headings with `grep -n '^##' notes/policy_finder/<rule_name>.md`. It must print exactly `## Explorations`, `## Findings`, <!-- only: one_change -->`## Change`, <!-- end -->`## Rule` and `## Rationale`, in that order. The acceptance check after you rejects anything else, and the rule is then never tested.
 
 <!-- only: one_change -->
 ## Earlier versions
 
 Your copy holds every earlier version of your instance: version 1 under `<name>`, version j under `<name>-v<j>`. Their files are read-only, except the shared scripts folder, which you may extend or rework.
 
-- `configs/managers/rule_based/<version>.yml` and `notes/policy_finder/<version>.md`: its rule and notes (Explorations, Key findings and Hypothesis cut at their caps, each cut marked; the Change section whole).
+- `configs/managers/rule_based/<version>.yml` and `notes/policy_finder/<version>.md`: its rule and notes. The notes are cut as the prompt says: Explorations, Findings, Change and Rationale at their caps in every earlier version, each cut marked; Rule only in the base version's notes, and not at all in the others.
 - `plots/simulation/policy_finder/<version>_sweep/`: the simulations of its rule.
   - `sweep.json`: every design point, with its `params` and its score (`pool`, `pool_se` its standard error, `members` the mean group size, or in exp1 the mean number of valid players per round, `n_episodes`).
   - `per_round_p<k>of<N>.parquet` (`per_round.parquet` for a sweep of one part): every point's games per round and player, in the format of the reference sims; `run` names the point (`... managed by <version>_s<index>`, followed by `_vs_ah` in exp2), and `episode` counts from 0 in each file.
@@ -90,4 +80,4 @@ Your copy holds every earlier version of your instance: version 1 under `<name>`
 
 ## When you finish
 
-End with a short report: <!-- only: zero_shot -->the hypothesis<!-- end --><!-- only: one_change -->the change (operation, idea, evidence)<!-- end -->, each parameter's meaning and range, and the path to your notes.
+End with a short report: <!-- only: zero_shot -->what the rule does<!-- end --><!-- only: one_change -->the change (operation, what changed)<!-- end -->, each parameter's meaning and range, and the path to your notes.
