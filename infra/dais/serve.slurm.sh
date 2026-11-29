@@ -52,7 +52,7 @@ nvidia-smi --query-gpu=index,name,memory.total --format=csv
 # SERVER_GPUS (default 2; a model profile may set more): tensor parallel
 serve_model "$GPU_UTIL" "${SERVER_GPUS:-2}" "$PF_RUN/vllm.log" ${VLLM_EXTRA:-}
 wait_ready "${READY_TIMEOUT:-1800}" || {
-  tail -50 "$PF_RUN/vllm.log"
+  log_tail 50 "$PF_RUN/vllm.log"
   for log in "$PF_RUN"/vllm.node*.log; do [ -f "$log" ] && tail -30 "$log"; done
   exit 1
 }

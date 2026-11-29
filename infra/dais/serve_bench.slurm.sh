@@ -84,7 +84,7 @@ bench() {
 
 echo "== server, $(date +%T)"
 SERVER_CPUS="$SERVER_CPUS" serve_model 0.90 2 "$PF_RUN/vllm.log"
-wait_ready 1800 || { tail -50 "$PF_RUN/vllm.log"; exit 1; }
+wait_ready 1800 || { log_tail 50 "$PF_RUN/vllm.log"; exit 1; }
 
 for r in $(seq 1 "$REPEATS"); do
   echo "== B3 repeat $r (a): pool alone, $(date +%T)"

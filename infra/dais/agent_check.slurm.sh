@@ -311,7 +311,7 @@ EOF
     sed 's/^/     ovf  | /' "$PF_RUN/backend_overflow_attempt.log" | tail -3
     ls -la "$exp/notes/policy_finder" | sed 's/^/     out  | /'
   else
-    tail -30 "$PF_RUN/vllm.log"; fails=$((fails + 1))
+    log_tail 30 "$PF_RUN/vllm.log"; fails=$((fails + 1))
   fi
 fi
 
