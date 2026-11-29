@@ -9,7 +9,7 @@
 #   sbatch $E infra/dais/pipeline.slurm.sh resume <name>
 #   sbatch $E infra/dais/pipeline.slurm.sh campaign <campaign.yml>
 #   sbatch infra/dais/pipeline.slurm.sh python <script> [args]
-#       (e.g. infra/dais/reevaluate.py, rescore.py)
+#       (e.g. infra/dais/reevaluate.py)
 #
 # instance, resume and campaign need PF_SWEEP_EPISODES and PF_FINAL_EPISODES,
 # each a number or `default` (the pipeline's per-setting defaults: 500 and 2000

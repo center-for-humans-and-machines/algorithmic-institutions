@@ -9,7 +9,7 @@ recorded score), at its re-evaluated score and standard error.
 <campaign state.json> is campaign.py's state ($PF_RUNS/campaign/<name>.json:
 the members of each generation, {"generations": [{"index", "members":
 [{"name", "version"}]}]}), or the same written by hand for a campaign that
-ran elsewhere (docs/reports/policy_finder_reference_curves/). Each version's
+ran elsewhere (with --refs naming its branches). Each version's
 files come from branch <refs><name>: its final run's config and result
 (configs/simulation/policy_finder/<stem>_sweep_final.yml,
 plots/simulation/policy_finder/<stem>_sweep/final/sweep.json, whose `best_name`

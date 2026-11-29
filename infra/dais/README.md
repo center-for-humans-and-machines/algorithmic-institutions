@@ -43,15 +43,10 @@ SMOKE="--export=PF_SWEEP_EPISODES=20,PF_FINAL_EPISODES=20"
 sbatch $REAL infra/dais/pipeline.slurm.sh instance <name> --mode single_idea --min-params 0 --max-params 0
 sbatch $REAL infra/dais/pipeline.slurm.sh resume <name>
 sbatch $SMOKE infra/dais/pipeline.slurm.sh campaign <campaign.yml>
-# rerun committed final runs unchanged and compare with their recorded results
-sbatch infra/dais/pipeline.slurm.sh python infra/dais/rescore.py <out dir> <branch>:<stem> ...
-# re-evaluate every version of a campaign on fresh seeds (se about 0.3):
-# its table, best-so-far curve and improvement
+# re-evaluate every version of a campaign on common fresh seeds: the rule
+# its search selected at its re-evaluated score, and the curve
 sbatch infra/dais/pipeline.slurm.sh python infra/dais/reevaluate.py \
-    $S/pf_runs/campaign/<campaign>.json <out dir>          # a campaign run here
-sbatch infra/dais/pipeline.slurm.sh python infra/dais/reevaluate.py \
-    docs/reports/policy_finder_reference_curves/pf-20261104.campaign.json <out dir> \
-    --refs origin/policy-finder/                             # a campaign run elsewhere
+    $S/pf_runs/campaign/<campaign>.json <out dir>
 ```
 
 Everything the pipeline keeps is in `PF_RUNS` (default `$S/pf_runs`): worktrees, state files and logs (`worktrees/<stem>.{state.json,pipeline.log}`), campaign state (`campaign/`), snapshots (`local_cluster/snapshots/<sha>/tree`, where the sims also write) and the pool's jobs (`local_cluster/jobs/local-<n>/`: `job.json` with the image, threads and CPUs, `sim.log`, `status.json` with exit code, CPU, wall time and peak memory). A job that ends mid-version leaves the state to resume from with `resume` or `campaign`; sims that were killed with it are rerun on resume without counting as attempts (see the limits below). The job log is `$S/logs/pfpipe.<job id>.out`.
