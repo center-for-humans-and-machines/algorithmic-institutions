@@ -52,5 +52,13 @@ SERVER_NET_IF="${SERVER_NET_IF:-ib0}"
 # loading about 780 GB per node from GPFS (DeepSeek's 476 GB took 526 s on
 # one node), then compilation and CUDA graphs: the engine's own start-up
 # limit (600 s by default) and the job's both an hour and a half
+# The repository's own code (--trust-remote-code: its tokenizer) is copied by
+# transformers into HF_MODULES_CACHE, by default $HF_HOME/modules, which the
+# server mounts read-only (job 999501: "Read-only file system:
+# '/dais/fs/scratch/levinb/models/modules'"); tiktoken caches the tokenizer's
+# vocabulary under TIKTOKEN_CACHE_DIR (else /tmp). Both in the jobs' writable
+# cache ($PF_SCRATCH/cache, bound on every node), the weights stay read-only.
 MODEL_VLLM_ENV="VLLM_ENGINE_READY_TIMEOUT_S=5400"
+MODEL_VLLM_ENV+=" HF_MODULES_CACHE=$PF_SCRATCH/cache/hf_modules"
+MODEL_VLLM_ENV+=" TIKTOKEN_CACHE_DIR=$PF_SCRATCH/cache/tiktoken"
 READY_TIMEOUT="${READY_TIMEOUT:-5400}"
