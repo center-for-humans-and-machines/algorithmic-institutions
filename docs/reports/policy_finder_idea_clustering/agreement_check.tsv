@@ -1,0 +1,41 @@
+item	key	primary_first	secondary_first	primary_blind	secondary_blind	justification_blind
+1	D1.11.12	HIST		HIST		cooldown: withhold punishment if the player's previous-round punishment exceeded a threshold
+2	G2.10.11	SWITCH		SWITCH		newcomer multiplier in a switcher's first round in the group
+3	D2.7.7	SWITCH	REF	SWITCH	REF	target uses current members' prior mean; changes only arrival rounds (membership)
+4	D1.5.12	HIST		HIST	SIZE	charge multiplied by the player's own fall from the previous round (own trend)
+5	D2.4.21	SWITCH	SIZE	SWITCH	TIME	quiet window plus surcharge in the phase before each switch decision
+6	D1.11.19	TIME	SIZE	TIME	SIZE	severity-dependent end window made quadratic in violation; reshapes late-round schedule
+7	D2.17.5	HIST		HIST		graduated premium for players punished in the previous round (repeat offenders)
+8	D1.2.19	SELECT		SELECT		relief multiplier when peers' mean is above the norm (group-state condition)
+9	G1.6.10	SIZE		SELECT	SIZE	price scaled by player's shortfall relative to group mean shortfall (position relative to group)
+10	G2.10.10	HIST		HIST		punishment reduced for a member punished in the previous round
+11	D2.1.21	SIZE		SIZE		group-level pool-relative budget on total punishment per round
+12	D2.17.16	SELECT		SELECT	REF	only players below an absolute ceiling are eligible to be fined
+13	D2.10.8	SIZE		SIZE		per-player cap on punishment
+14	G2.2.10	SIMPLIFY	SIZE	SIMPLIFY	SIZE	removes the rule's per-player cap
+15	D1.4.21	HIST		HIST		graduated record measures share of prior serious offences instead of mean shortfall
+16	D1.18.16	HIST		HIST		credit for the player's own rise from the previous round
+17	D1.11.6	SIMPLIFY	SELECT	SIMPLIFY	SELECT	removes targeting of only the n largest shortfalls
+18	D1.4.4	REF		REF		reference becomes max of fixed target and group's previous-round mean
+19	D1.6.10	REF		REF	SELECT	eligibility reference changed to mean of below-target players, sparing relative cooperators
+20	D1.20.10	SIZE		SIZE		forgiveness discount made proportional to fraction of target contributed (mapping shape)
+21	D2.3.3	SIZE		SIZE		per-player per-round cap on shortfall punishment
+22	D2.5.20	TIME		TIME		end cutoff moved from round 16 to 12
+23	G2.1.10	SWITCH	REF	SWITCH	REF	target set to the other group's mean plus a margin
+24	G1.2.6	TIME		TIME		ramp-up over first w rounds forming a tent profile
+25	G2.6.7	TIME	SWITCH	TIME	SWITCH	rescale rounds after last switch decision and zero the final round (end-game)
+26	D2.16.19	HIST		HIST		forgive the second sanction for players whose contribution rose since the first
+27	G1.3.5	SIZE		SIZE		per-player per-round cap on the dose
+28	D2.7.4	TIME		TIME		warm-up phase-in over the first rounds
+29	D1.7.20	SIMPLIFY	SIZE	SIMPLIFY	SIZE	re-ranges the sweep of an existing surcharge parameter; no new mechanism
+30	D1.8.16	SELECT	SIZE	SELECT	SIZE	multiplier by player's distance below the group mean
+31	D2.18.20	REF		REF		norm follows the cooperative core's mean instead of the whole-group mean
+32	D2.14.7	SWITCH		SWITCH	TIME	defer decision-round charges to the following non-decision round
+33	D1.17.21	SELECT		SELECT		fine scaled by how far peers' mean is below target (group state)
+34	D2.15.17	SWITCH		SWITCH		charge scaled by own-group size below four
+35	D1.4.19	HIST		HIST		graduated record uses exponentially discounted prior shortfalls
+36	D2.17.19	SIMPLIFY	REF	SIMPLIFY	REF	removes the absolute reference floor and drops target parameter
+37	D1.14.4	SIZE		SIZE		deadband in the shortfall-to-points mapping (only shortfall beyond tol charged)
+38	D2.18.11	SWITCH		SWITCH	TIME	within-block factor relative to switch decisions moved to block start
+39	D1.12.13	SIZE		SIZE		new shortfall-to-points mapping: certainty floor plus deep squared term
+40	D2.8.15	HIST		HIST		one-round warning for a first shortfall after a compliant round
