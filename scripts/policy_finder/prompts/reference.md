@@ -62,19 +62,19 @@ The command is in the prompt. It checks the schema, draws the sweep's design and
 - Start the file with the title and `## Explorations`, nothing more.
 - Add each entry at the end of the file (`cat >> <file> <<'EOF'`, or the Edit tool). Never insert text above a heading, and never rewrite the file with a script: a replacement that misses a heading deletes it silently.
 - When you have finished exploring, append the remaining sections once, in order.
-- Check the headings with `grep -n '^##' notes/policy_finder/<rule_name>.md`. It must print exactly `## Explorations`, `## Findings`, <!-- only: one_change -->`## Change`, <!-- end -->`## Rule` and `## Rationale`, in that order. The acceptance check after you rejects anything else, and the rule is then never tested.
+- Check the headings with `grep -n '^##' notes/policy_finder/<rule_name>.md`. It must show `## Explorations`, `## Findings`, <!-- only: one_change -->`## Change`, <!-- end -->`## Rule` and `## Rationale`, in that order. The acceptance check after you rejects notes without them, and the rule is then never tested.
 
 <!-- only: one_change -->
 ## Earlier versions
 
-Your copy holds every earlier version of your instance: version 1 under `<name>`, version j under `<name>-v<j>`. Their files are read-only, except the shared scripts folder, which you may extend or rework.
+Your copy holds every earlier version of your instance: version 1 under `<name>`, version j under `<name>-v<j>`; below, `<version>` stands for that name. Their files are read-only, except the shared scripts folder, which you may extend or rework.
 
 - `configs/managers/rule_based/<version>.yml` and `notes/policy_finder/<version>.md`: its rule and notes. The notes are cut as the prompt says: Explorations, Findings, Change and Rationale at their caps in every earlier version, each cut marked; Rule only in the base version's notes, and not at all in the others.
 - `plots/simulation/policy_finder/<version>_sweep/`: the simulations of its rule.
   - `sweep.json`: every design point, with its `params` and its score (`pool`, `pool_se` its standard error, `members` the mean group size, or in exp1 the mean number of valid players per round, `n_episodes`).
   - `per_round_p<k>of<N>.parquet` (`per_round.parquet` for a sweep of one part): every point's games per round and player, in the format of the reference sims; `run` names the point (`... managed by <version>_s<index>`, followed by `_vs_ah` in exp2), and `episode` counts from 0 in each file.
   - `landscapes.json`: a smooth surface fitted to the points' scores. Per parameter (`params`): its `range`, `effect` (how far the fitted score moves along it) and `length_scale`; `peak`: where the surface is highest, and `at_edge`, the parameters whose best value sits at an end of their range; `profiles`: the fitted score along each parameter, the others held at the peak; `points`: the fitted score at each design point.
-  - `final/`: the surface's peak simulated on fresh seeds with more episodes (`sweep.json`, `per_round.parquet`, plots). It is that version's score.
+  - `final/`: the surface's peak simulated on fresh seeds with more episodes (`sweep.json`, `per_round.parquet`, `best_rounds.jpg`). It is that version's score.
 - `sweep.json`, `landscapes.json` and `final/sweep.json` are compact copies with numbers rounded to four significant digits. A row's `point` (`s<index>`) is the name its games carry in the parquet files (`<version>_s<index>`).
 - Version 1 is the seed rule (`punishment = th.zeros_like(c[..., -1])`, no parameters): its sweep is a single point and its `landscapes.json` holds that point's score, no fitted surface.
 <!-- end -->
