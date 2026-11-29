@@ -258,20 +258,6 @@ def test_other_exports_hold_no_diff_game_doc(layout):
     assert "docs/reports/basics_exp2_diff.md" not in _files(Path(ex.build(wt, main, exports)))
 
 
-def test_a_single_idea_export_has_its_agent(layout):
-    """Mode single_idea on the handover path: its own agent definition."""
-    wt, main, exports = layout
-    _write(wt, ".claude/policy_finder.json", json.dumps(
-        {"name": NAME, "version": 2, "rule_name": f"{NAME}-v2", "mode": "single_idea",
-         "base_version": NAME}))
-    _write(wt, ".claude/agents/policy-finder-single-idea.md",
-           "---\nname: policy-finder-single-idea\nmodel: claude-opus-5-5\n---\none idea\n")
-    export = Path(ex.build(wt, main, exports))
-    agent = (export / ".claude/agents/policy-finder.md").read_text()
-    assert "name: policy-finder\n" in agent and "one idea" in agent
-    assert not (export / ".claude/agents/policy-finder-single-idea.md").exists()
-
-
 AGENT = Path(__file__).resolve().parents[2] / ".claude/agents/policy-finder-single-idea.md"
 
 
@@ -446,40 +432,12 @@ def test_slim_files_have_no_line_the_read_tool_cuts():
     assert max(len(line) for line in text.splitlines()) <= ex.LINE_CHARS
 
 
-def test_an_exp1_single_idea_export(layout):
-    """setting exp1, mode single_idea: the exp1 single-idea definition under
-    the name policy-finder-host starts, exp1's view of the repo."""
-    wt, main, exports = layout
-    _write(wt, ".claude/policy_finder.json", json.dumps(
-        {"name": NAME, "version": 2, "rule_name": f"{NAME}-v2", "setting": "exp1",
-         "mode": "single_idea", "base_version": NAME}))
-    _write(wt, ".claude/agents/policy-finder-exp1-single-idea.md",
-           "---\nname: policy-finder-exp1-single-idea\nmodel: opus\n---\none idea, 4 players\n")
-    _write(wt, ".claude/agents/policy-finder-single-idea.md",
-           "---\nname: policy-finder-single-idea\nmodel: opus\n---\nexp2 game\n")
-    _write(wt, "docs/reports/basics.md", "exp2 game\n")
-    _write(wt, "docs/reports/basics_exp1.md", "exp1 game\n")
-    _write(wt, "artifacts/manager/17_rl/model.pt", "rl")
-    _write(main, "experiments/pilot_random1_player_round_slim.csv",
-           "episode_id,round_number,contribution\n1,0,5\n1,1,6\n")
-    _write(main, "plots/simulation/29_EXP1_reference/aggregates.csv", "a\n1\n")
-    export = Path(ex.build(wt, main, exports))
-    files = _files(export)
-    agent = (export / ".claude/agents/policy-finder.md").read_text()
-    assert "name: policy-finder\n" in agent and "one idea, 4 players" in agent
-    for gone in ("docs/reports/basics.md", "artifacts/manager/17_rl/model.pt",
-                 ".claude/agents/policy-finder-single-idea.md",
-                 ".claude/agents/policy-finder-exp1-single-idea.md"):
-        assert gone not in files
-    assert "experiments/pilot_random1_player_round_slim.csv" in files
-
-
-def test_no_agent_for_an_unknown_mode_and_setting(layout):
+def test_no_single_idea_agent_on_the_handover_path(layout):
     wt, main, exports = layout
     _write(wt, ".claude/policy_finder.json", json.dumps(
         {"name": NAME, "version": 2, "rule_name": f"{NAME}-v2", "setting": "exp2_multi",
          "mode": "single_idea"}))
-    with pytest.raises(ex.ExportError, match="no agent for mode single_idea"):
+    with pytest.raises(ex.ExportError, match="no agent for mode single_idea on the handover"):
         ex.build(wt, main, exports)
 
 

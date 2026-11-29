@@ -178,12 +178,6 @@ PER_INSTANCE = (
     "scripts/policy_finder",
 )
 #: What stays of .claude/
-#: The agent definition of an instance whose `mode` is not free, by mode and
-#: setting (instance_settings.py accepts the pairs listed here)
-MODE_AGENTS = {
-    ("single_idea", "exp2"): ".claude/agents/policy-finder-single-idea.md",
-    ("single_idea", "exp1"): ".claude/agents/policy-finder-exp1-single-idea.md",
-}
 CLAUDE_KEEP = ("agents/policy-finder.md", "agents/policy-finder-host.md", "policy_finder.json")
 #: An instance's name, as new_instance.sh and the campaign make them
 INSTANCE_NAME = re.compile(r"pf-\d{8}-\d+")
@@ -694,16 +688,13 @@ def manifest_path(exports, stem):
 
 
 def write_claude_agent(export, wt, conf):
-    """The handover path's agent: the definition of the instance's mode and
-    setting as `.claude/agents/policy-finder.md`, the one policy-finder-host
-    starts."""
+    """The handover path's agent: the definition of the instance's setting as
+    `.claude/agents/policy-finder.md`, the one policy-finder-host starts. Its
+    mode is free (the one-change mode is the open-weight path's)."""
     mode, setting = conf.get("mode", "free"), conf.get("setting", "exp2")
-    if mode == "free":
-        agent_path = SETTINGS[setting]["agent"]
-    elif (mode, setting) in MODE_AGENTS:
-        agent_path = MODE_AGENTS[(mode, setting)]
-    else:
-        raise ExportError(f"no agent for mode {mode} in setting {setting}")
+    if mode != "free":
+        raise ExportError(f"no agent for mode {mode} on the handover path")
+    agent_path = SETTINGS[setting]["agent"]
     agent = os.path.join(export, agent_path)
     target = os.path.join(export, ".claude/agents/policy-finder.md")
     if not os.path.isfile(agent):
