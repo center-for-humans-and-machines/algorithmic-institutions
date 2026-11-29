@@ -3,6 +3,7 @@ with the real new_instance.sh, in a clone of this repository: their git
 set-up is serialised (concurrent sparse-checkouts collide on .git/config),
 and a first version a killed run left half made is cleaned up."""
 
+import contextlib
 import importlib.util
 import json
 import os
@@ -66,7 +67,22 @@ def start_all(campaign):
 
 def test_instances_started_at_once_all_come_up(clone):
     repo, campaign = clone
+    # the set-ups do not overlap (on local disks they rarely collide anyway;
+    # on DAIS's GPFS two in 2 collided, job 1001461's smoke)
+    lock, active, most = campaign.instance_lock, [0], [0]
+
+    @contextlib.contextmanager
+    def counted():
+        with lock():
+            active[0] += 1
+            most[0] = max(most[0], active[0])
+            try:
+                yield
+            finally:
+                active[0] -= 1
+    campaign.instance_lock = counted
     names, codes = start_all(campaign)
+    assert most[0] == 1
     logs = {n: (campaign.wt_root / f"{n}.campaign.out").read_text() for n in names}
     assert codes == [0] * len(names), logs
     assert all(campaign.conf(n)["version"] == 1 for n in names)
