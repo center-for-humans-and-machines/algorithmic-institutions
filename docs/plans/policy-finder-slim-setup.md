@@ -35,6 +35,10 @@ Removed from the decision: counting operation words, base names and idea lines; 
 
 One attempt count for every harness. Two failure classes: the model server or the cluster was down (retried, not counted), and everything else.
 
+### Prompts short enough for the supplement
+
+The four agent definitions (1,900 to 2,850 words each) are rebuilt from blocks: a shared core, a setting block (two-group or one-group), a mode block (zero-shot or one-change), and a technical reference that is not part of the printed prompt. Zero-shot and one-change then differ by one block, which is the paper's comparison. Target: about 900 to 1,200 words per assembled prompt. A draft is being written for Levin to edit; agent instructions change only with his approval. Because prompt length can carry behaviour, the short prompts get a small run per model before the rerun.
+
 ### Removed or parked
 
 | Piece | Why it existed | What happens |
@@ -63,7 +67,8 @@ About ten changes currently reach a Claude campaign that sets none of the new op
 2. Remove the tail rule, lineage scheduling, the comparable subset, the bar and the cross-fit; remove the slimmed result copies.
 3. Make the handover path byte-identical by default; add the comparing test.
 4. Prune stage and campaign files; one zero-shot and one one-change campaign file per setting, sized by submission.
-5. Update PR #262's description and the review page (it shrinks to the remaining delta).
-6. Fable review of the whole change; then a smoke run per model; then the rerun.
+5. Short prompts: Levin edits and approves the drafted blocks; the four definition files are generated from them; a small run per model checks them.
+6. Update PR #262's description and the review page (it shrinks to the remaining delta).
+7. Fable review of the whole change; then a smoke run per model; then the rerun.
 
 Engineering by Opus agents, reviews by Fable agents, as before.
