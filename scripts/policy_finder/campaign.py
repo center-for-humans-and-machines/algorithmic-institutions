@@ -172,16 +172,18 @@ class Campaign:
             raise CampaignError(f"{path}: no prefix")
         for key in ENV_KEYS:
             self.settings[key] = expand_env(self.settings[key], key, path)
-        if not PREFIX.fullmatch(str(self.settings["prefix"])):
-            raise CampaignError(f"{path}: prefix {self.settings['prefix']!r} is not"
-                                " [a-z0-9][a-z0-9_-]*")
         check_harness(self.settings, path)
         s = self.settings
-        for key in ("scheduling", "stop_when_finished"):
-            if key in s:
-                raise CampaignError(f"{path}: {key} is no longer a setting (single-idea "
-                                    "lineages run on their own; no tail rule)")
         if s["harness"] != "claude":
+            # the open-weight path's checks; a Claude campaign is read as at
+            # the handover
+            if not PREFIX.fullmatch(str(s["prefix"])):
+                raise CampaignError(f"{path}: prefix {s['prefix']!r} is not"
+                                    " [a-z0-9][a-z0-9_-]*")
+            for key in ("scheduling", "stop_when_finished"):
+                if key in s:
+                    raise CampaignError(f"{path}: {key} is no longer a setting (one-change"
+                                        " chains run on their own; no tail rule)")
             if s["mode"] == "free" and s["generations"] != 0:
                 raise CampaignError(f"{path}: free mode with harness {s['harness']} is "
                                     "zero-shot only (generations: 0)")

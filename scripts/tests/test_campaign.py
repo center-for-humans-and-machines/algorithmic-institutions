@@ -379,10 +379,12 @@ def test_a_resume_continues_each_lineage_where_it_was(tmp_path, monkeypatch):
 
 
 def test_removed_settings_and_open_weight_free_mode_are_refused(tmp_path, monkeypatch):
+    opencode = {"harness": "opencode", "model": "m/m"}
     for key, value in (("scheduling", "lineages"), ("stop_when_finished", 0.75)):
         with pytest.raises(cm.CampaignError, match="no longer a setting"):
-            make(tmp_path / key, monkeypatch, **{key: value})
-    opencode = {"harness": "opencode", "model": "m/m"}
+            make(tmp_path / key, monkeypatch, generations=0, **opencode, **{key: value})
+        # a Claude campaign ignores them, as at the handover
+        make(tmp_path / f"claude-{key}", monkeypatch, **{key: value})
     with pytest.raises(cm.CampaignError, match="zero-shot only"):
         make(tmp_path / "free", monkeypatch, **opencode)  # generations 2
     campaign, fake = make(tmp_path / "zero", monkeypatch, generations=0, **opencode)

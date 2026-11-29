@@ -259,7 +259,7 @@ class Version:
         lock = fcntl.lockf if self.local else fcntl.flock
         try:
             lock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:  # BlockingIOError from flock
+        except BlockingIOError if not self.local else OSError:  # lockf: OSError
             self.log("another pipeline runs this version: waiting for it")
             lock(self._lock, fcntl.LOCK_EX)
             self.state = json.loads(self.state_path.read_text())
