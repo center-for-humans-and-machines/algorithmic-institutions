@@ -30,7 +30,7 @@ The code sees every player of both groups:
 
 Only the punishments of your group's members are applied.
 
-The evidence is the human experiments, 50 games with people as contributors and managers (each game is stored twice with the group labels swapped; keep one copy), and reference simulations of the artificial humans under `ah` against `zero`, a manager that never punishes. Questions worth asking include how contributions respond to punishment and change around the switches, what makes players leave a group, and what the human managers did.
+The evidence is the human experiments, 50 games with people as contributors and managers (each game is stored twice with the group labels swapped; keep one copy), and reference simulations of the artificial humans under `ah` against `zero`, a manager that never punishes.
 
 ## The rule
 

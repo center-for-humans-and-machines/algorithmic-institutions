@@ -17,4 +17,4 @@ The code sees every player:
 
 A timed-out player's punishment is dropped.
 
-The evidence is the human pilots, groups of four over 8 or 16 rounds managed by a human or by a rule with random parameters, and reference simulations of the artificial humans over 24 rounds under `zero`, a manager that never punishes, and `humanlike`, a model of the pilots' human managers. Questions worth asking include how contributions respond to punishment and change toward the end, how players respond to each other and to timeouts, and what the human managers' punishments cost or gained them.
+The evidence is the human pilots, groups of four over 8 or 16 rounds managed by a human or by a rule with random parameters, and reference simulations of the artificial humans over 24 rounds under `zero`, a manager that never punishes, and `humanlike`, a model of the pilots' human managers.

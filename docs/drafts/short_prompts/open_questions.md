@@ -27,4 +27,4 @@ Decisions the drafts cannot make. Each says what the draft does now.
 ## Decided on 2026-11-29
 
 - **No examples of ideas in the one-change block.** The sentence defining an idea no longer lists what an idea could be (it read: "such as what a contribution is compared with, how a shortfall becomes punishment, a cap, or a dependence on the round, a player's history or the group"), and the seed note's last sentence no longer lists dimensions (`seed_note.md`). Reason: the lists hand the agents the menu of ideas, which the analysis of what agents come up with must not contain; the runs of 28 and 29 November had the longer list of the current definitions.
-- Still open in the same spirit: the "Questions worth asking include …" sentence in both setting blocks also points agents at particular analyses (question 5 above). It is given to both modes.
+- **No suggested questions in the setting blocks** (question 5 above, decided the same day): the sentence "Questions worth asking include …" is removed from both settings, for both modes. It was in the handover prompts; it pointed agents at timing, switching and the human managers.
