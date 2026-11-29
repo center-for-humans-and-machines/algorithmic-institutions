@@ -57,9 +57,10 @@ SIM_SOURCES = (
     "configs/simulation/opponents/exp2_multi.yml",
     "configs/simulation/opponents/exp2_diff.yml",
 )
-#: Files the agent definitions promise beside the settings' agent_data globs
-#: (.claude/agents/policy-finder.md, policy-finder-exp1.md: the reference
-#: sims' per-round data, not in git)
+#: Files the agents are promised beside the settings' agent_data globs
+#: (the Claude definitions, .claude/agents/policy-finder*.md, and the
+#: open-weight reference, prompts/reference.md: the reference sims'
+#: per-round data, not in git)
 PROMISED_DATA = (
     "plots/simulation/25_LEVIN_run1_ah_zero_pairings_batched/per_round.parquet",
     "plots/simulation/29_EXP1_reference/per_round.parquet",

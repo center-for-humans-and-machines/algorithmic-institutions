@@ -146,6 +146,11 @@ class Failed(Exception):
     pass
 
 
+class AgentRunsLost(Exception):
+    """Agent runs keep ending with the job that ran them: the cluster's
+    trouble, a resumable error (status `error`), not a failed version."""
+
+
 def roots():
     pf_runs = os.environ.get("PF_RUNS")
     wt_root = os.environ.get("PF_WORKTREE_ROOT") or (pf_runs and f"{pf_runs}/worktrees")
@@ -254,7 +259,7 @@ class Version:
         lock = fcntl.lockf if self.local else fcntl.flock
         try:
             lock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:  # BlockingIOError from flock
+        except BlockingIOError if not self.local else OSError:  # lockf: OSError
             self.log("another pipeline runs this version: waiting for it")
             lock(self._lock, fcntl.LOCK_EX)
             self.state = json.loads(self.state_path.read_text())
@@ -359,6 +364,11 @@ class Version:
                                  or self.data.get("endpoint_runs")
                                  or self.data.get("agent_starts"))
                     if again:
+                        if self.harness != "claude":
+                            # an acceptance check cut short (a kill between
+                            # collect and uncollect) may have left an attempt's
+                            # files in the worktree, which the export copies
+                            self.uncollect()
                         # a fresh copy for the retry: the failed run may have written
                         export_instance.build(self.wt, MAIN, self.exports)
                     if self.harness == "claude":
@@ -402,8 +412,13 @@ class Version:
                 self.data.pop("agent_current", None)
                 self.save()
                 self.log(f"agent run {run_id} lost (its job ended); starting a new one")
-                if len(lost) > limit:
-                    raise Failed(f"{len(lost)} agent runs lost: {record.get('error')}")
+                # the cluster's trouble, not a verdict: after more lost runs
+                # than attempts in this pipeline run, the version stops as a
+                # resumable error (the campaign retries it, then stops)
+                self._lost_here = getattr(self, "_lost_here", 0) + 1
+                if self._lost_here > limit:
+                    raise AgentRunsLost(f"{self._lost_here} agent runs lost in a row:"
+                                        f" {record.get('error')}")
                 continue
             rule_written = (self.exports / self.stem / self.rule).exists()
             if self.harness == "claude":
@@ -425,7 +440,7 @@ class Version:
                 self.save()
                 usage.wait_after_limit(hits, log=self.log)
                 continue
-            if ok and (self.harness != "claude" or self.conf.get("mode") == "single_idea"):
+            if ok and self.harness != "claude":
                 # what the acceptance check would reject makes a failed
                 # attempt, retried on a fresh export, not a failed version
                 reasons = self.accept()

@@ -172,16 +172,18 @@ class Campaign:
             raise CampaignError(f"{path}: no prefix")
         for key in ENV_KEYS:
             self.settings[key] = expand_env(self.settings[key], key, path)
-        if not PREFIX.fullmatch(str(self.settings["prefix"])):
-            raise CampaignError(f"{path}: prefix {self.settings['prefix']!r} is not"
-                                " [a-z0-9][a-z0-9_-]*")
         check_harness(self.settings, path)
         s = self.settings
-        for key in ("scheduling", "stop_when_finished"):
-            if key in s:
-                raise CampaignError(f"{path}: {key} is no longer a setting (single-idea "
-                                    "lineages run on their own; no tail rule)")
         if s["harness"] != "claude":
+            # the open-weight path's checks; a Claude campaign is read as at
+            # the handover
+            if not PREFIX.fullmatch(str(s["prefix"])):
+                raise CampaignError(f"{path}: prefix {s['prefix']!r} is not"
+                                    " [a-z0-9][a-z0-9_-]*")
+            for key in ("scheduling", "stop_when_finished"):
+                if key in s:
+                    raise CampaignError(f"{path}: {key} is no longer a setting (one-change"
+                                        " chains run on their own; no tail rule)")
             if s["mode"] == "free" and s["generations"] != 0:
                 raise CampaignError(f"{path}: free mode with harness {s['harness']} is "
                                     "zero-shot only (generations: 0)")
@@ -206,6 +208,10 @@ class Campaign:
         self.log_path = self.dir / f"{self.path.stem}.log"
         self.state = (json.loads(self.state_path.read_text()) if self.state_path.exists()
                       else {"generations": []})
+        old = [k for k in ("tail", "scheduling", "setting_changes") if k in self.state]
+        if old:
+            raise CampaignError(f"{self.state_path}: a state of the removed tail rule or "
+                                f"scheduling ({', '.join(old)}); rerun under a new prefix")
         self._lock = threading.Lock()
 
     def check_effort(self):
@@ -339,12 +345,69 @@ class Campaign:
         return env
 
     def execute(self, args, out):
-        """Run a command; its output appended to `out`. Returns the exit code."""
+        """Run a command; its output appended to `out`. Returns the exit code.
+
+        On the open-weight path new_instance.sh runs one at a time until its
+        version's instance file is written (its git set-up: concurrent
+        `worktree add` and `sparse-checkout` collide on .git/config), then
+        goes on to its pipeline unlocked; a first version that a killed run
+        left half made (a branch or worktree, no instance file) is removed
+        first."""
+        command = [str(a) for a in args]
+        env = {**os.environ, **self.env()}
         with open(out, "a") as f:
-            f.write(f"\n$ {' '.join(map(str, args))}\n")
+            f.write(f"\n$ {' '.join(command)}\n")
             f.flush()
-            return subprocess.run([str(a) for a in args], stdout=f, stderr=subprocess.STDOUT,
-                                  env={**os.environ, **self.env()}).returncode
+            if not (self.open_weight() and Path(command[0]).name == "new_instance.sh"):
+                return subprocess.run(command, stdout=f, stderr=subprocess.STDOUT,
+                                      env=env).returncode
+            iterate = "--iterate-on" in command
+            name = command[command.index("--iterate-on") + 1] if iterate else command[1]
+            with self.instance_lock():
+                if not iterate:
+                    self.discard_half_made(name, f)
+                target = (self.conf(name) or {}).get("version", 0) + 1
+                proc = subprocess.Popen(command, stdout=f, stderr=subprocess.STDOUT, env=env)
+                while proc.poll() is None and (
+                        (self.conf(name) or {}).get("version", 0) < target):
+                    threading.Event().wait(0.2)
+            return proc.wait()
+
+    def instance_lock(self):
+        """One instance set-up at a time across the job's campaign drivers
+        (flock on a file beside the states: they run on one node)."""
+        import contextlib
+        import fcntl
+
+        @contextlib.contextmanager
+        def held():
+            with open(self.dir / ".new_instance.lock", "w") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    fcntl.flock(lock, fcntl.LOCK_UN)
+        return held()
+
+    def discard_half_made(self, name, log):
+        """A first version with no instance file never ran: its worktree and
+        branch, if a killed new_instance.sh left them, are removed."""
+        if self.conf(name):
+            return
+        main = HERE.parents[1]
+        wt, branch = self.wt_root / name, f"policy-finder/{name}"
+
+        def git(*args):
+            return subprocess.run(["git", "-C", str(main), *args], stdout=log,
+                                  stderr=subprocess.STDOUT)
+        if wt.exists():
+            git("worktree", "unlock", str(wt))
+            git("worktree", "remove", "--force", str(wt))
+        git("worktree", "prune")
+        if subprocess.run(["git", "-C", str(main), "rev-parse", "--verify", "--quiet",
+                           branch], capture_output=True).returncode == 0:
+            git("branch", "-D", branch)
+            self.log(f"{name}: removed a half-made first version (branch, worktree)")
 
     def start_command(self, name, version):
         """The command that starts (or resumes) `version` of lineage `name`."""
@@ -354,7 +417,7 @@ class Campaign:
         if current == version:
             return [sys.executable, HERE / "pipeline.py", "run", name]
         if current == 0 and version == 1:
-            if (self.wt_root / name).exists():
+            if (self.wt_root / name).exists() and not self.open_weight():
                 raise CampaignError(f"{self.wt_root / name} exists without an instance file")
             command = [HERE / "new_instance.sh", name]
             if s["harness"] == "claude":
@@ -391,6 +454,9 @@ class Campaign:
         while True:
             state = self.version_state(name, version) or {}
             status = state.get("status")
+            if status == "stopped_tail":
+                raise CampaignError(f"{stem}: stopped by the removed tail rule; rerun the "
+                                    "campaign under a new prefix")
             if status == "stopped" and ran:
                 # the agent's budget (agent_runner.BudgetError) in this run: not
                 # the version's; a later `campaign run` resumes it
@@ -629,7 +695,8 @@ class Campaign:
                     "times": state.get("times", {}),
                 }
                 if self.open_weight():
-                    row.update(agent_catalogue_usd=round(catalogue, 3), agent_tokens=tokens)
+                    row.update(agent_catalogue_usd=round(catalogue, 3), agent_tokens=tokens,
+                               attempts=len(runs))
                 rows.append(row)
         return rows
 
@@ -683,6 +750,11 @@ class Campaign:
                          f"| {num(r['pool'], r['pool_se'])} "
                          f"| {num(r['best_of_n'], r['best_of_n_se'])} |{cells}"
                          f" {agent} |")
+        if opencode:
+            agents = [r for r in rows if r.get("attempts")]
+            more = sum(r["attempts"] > 1 for r in agents)
+            lines += ["", f"Versions that needed more than one attempt: {more} of "
+                      f"{len(agents)} with an agent."]
         lines += ["", "| lineage | best GP peak |", "|---|---|"]
         for n in sorted(self.lineages(), key=lambda n: -self.lineage_best(n)):
             best = self.lineage_best(n)

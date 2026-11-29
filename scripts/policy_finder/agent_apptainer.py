@@ -524,12 +524,15 @@ def finish(run_id, log=print, harness="opencode"):
         "network_audit": audit(paths),
         "stderr_tail": stderr[-3000:],
     }
-    # a session that ran into its time limit may have waited on a server that
-    # hung (the campaign job's stall watch catches one with requests running
-    # and no tokens; this catches the rest): judged as a failed run
-    if (verdict in ("failed", "expired", "error") or result.get("ended_by") == "time_limit"
-            ) and endpoint_of_run(run) == "local":
-        why = endpoint_trouble(result)
+    # a session that ran into its time limit (status succeeded) may have
+    # waited on a server that hung (the campaign job's stall watch catches one
+    # with requests running and no tokens): excused only when the server is
+    # down now, never for error text alone, since it may have left a valid
+    # result
+    timed_out = verdict == "succeeded" and result.get("ended_by") == "time_limit"
+    if (verdict in ("failed", "expired", "error") or timed_out) and (
+            endpoint_of_run(run) == "local"):
+        why = endpoint_trouble(result, health_only=timed_out)
         if why:
             # the job's model server, not the model: not one of the attempts
             record["endpoint_error"] = why
@@ -585,14 +588,15 @@ def provider_errors(result):
     return json.dumps([result.get("errors"), result.get("final_error"), quoted])
 
 
-def endpoint_trouble(result):
-    """Why a failed run is the endpoint's fault, or "" (the model's)."""
+def endpoint_trouble(result, health_only=False):
+    """Why a failed run is the endpoint's fault, or "" (the model's);
+    `health_only`: only a server that is down now counts."""
     errors = provider_errors(result)
     found = ENDPOINT_ERRORS.search(errors)
     healthy, detail = server_health()
     if not healthy:
         return f"the model server is down after the run ({detail})"
-    if found:
+    if found and not health_only:
         return f"the session hit an endpoint error ({found.group(0)}): {errors[:500]}"
     return ""
 

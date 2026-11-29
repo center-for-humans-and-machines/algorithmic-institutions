@@ -104,3 +104,22 @@ def test_endpoint_runs_can_gate(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["campaign_check.py", "resume", "pfx-1", "--expect",
                                       "scored", "--no-endpoint-runs"])
     assert cc.main() == 1  # a run on a failing server, in a version that scored
+
+
+def test_versions_that_needed_more_than_one_attempt_are_counted(tmp_path, monkeypatch,
+                                                               capsys):
+    import sys
+    wt = tmp_path / "worktrees"
+    (wt / "pfx-1/.claude").mkdir(parents=True)
+    (wt / "pfx-1/.claude/policy_finder.json").write_text(json.dumps({"version": 1}))
+    runs = [{"run_id": "apt-1", "status": "succeeded", "rejected": ["no section"],
+             "result": {}}, {"run_id": "apt-2", "status": "succeeded", "result": {}}]
+    (wt / "pfx-1.state.json").write_text(json.dumps({
+        "status": "scored", "done": DONE, "data": {"agent_runs": runs}}))
+    monkeypatch.setenv("PF_RUNS", str(tmp_path))
+    out = tmp_path / "limits.json"
+    monkeypatch.setattr(sys, "argv", ["campaign_check.py", "resume", "pfx-1", "--expect",
+                                      "scored", "--json-out", str(out)])
+    assert cc.main() == 0
+    assert json.loads(out.read_text())["attempts"] == {"pfx-1": 2}
+    assert "needed more than one attempt: 1 of 1" in capsys.readouterr().out

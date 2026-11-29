@@ -234,6 +234,7 @@ def test_an_opencode_summary_shows_tokens_and_catalogue_cost(tmp_path, monkeypat
     state_path.write_text(json.dumps(state))
     text = campaign.write_summary()
     assert "OpenCode catalogue $" in text and "0.15, 290 / 1500 / 13" in text
+    assert "needed more than one attempt: 0 of 1 with an agent" in text
 
 
 def test_prefix_and_model_from_the_environment(tmp_path, monkeypatch):
@@ -378,10 +379,12 @@ def test_a_resume_continues_each_lineage_where_it_was(tmp_path, monkeypatch):
 
 
 def test_removed_settings_and_open_weight_free_mode_are_refused(tmp_path, monkeypatch):
+    opencode = {"harness": "opencode", "model": "m/m"}
     for key, value in (("scheduling", "lineages"), ("stop_when_finished", 0.75)):
         with pytest.raises(cm.CampaignError, match="no longer a setting"):
-            make(tmp_path / key, monkeypatch, **{key: value})
-    opencode = {"harness": "opencode", "model": "m/m"}
+            make(tmp_path / key, monkeypatch, generations=0, **opencode, **{key: value})
+        # a Claude campaign ignores them, as at the handover
+        make(tmp_path / f"claude-{key}", monkeypatch, **{key: value})
     with pytest.raises(cm.CampaignError, match="zero-shot only"):
         make(tmp_path / "free", monkeypatch, **opencode)  # generations 2
     campaign, fake = make(tmp_path / "zero", monkeypatch, generations=0, **opencode)
@@ -442,3 +445,17 @@ def test_the_single_idea_files_require_high_on_a_model_with_efforts(tmp_path, mo
     c = cm.Campaign(real, pf_runs=tmp_path / "c")
     c.check_effort()
     assert c.state["reasoning_effort"] is None
+
+
+def test_states_of_the_removed_tail_rule_are_refused(tmp_path, monkeypatch):
+    campaign, _ = make(tmp_path, monkeypatch)
+    campaign.state_path.write_text(json.dumps({"generations": [], "scheduling": "lineages"}))
+    with pytest.raises(cm.CampaignError, match="removed tail rule or scheduling"):
+        make(tmp_path, monkeypatch)
+    campaign.state_path.unlink()
+    campaign, fake = make(tmp_path, monkeypatch)
+    campaign.wt_root.mkdir(parents=True, exist_ok=True)
+    (campaign.wt_root / "pf-20990101-1.state.json").write_text(json.dumps(
+        {"status": "stopped_tail", "done": ["export"], "data": {}}))
+    with pytest.raises(cm.CampaignError, match="removed tail rule"):
+        campaign.run_version("pf-20990101-1", 1)

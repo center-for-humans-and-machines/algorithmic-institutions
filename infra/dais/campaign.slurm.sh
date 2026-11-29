@@ -364,8 +364,8 @@ driver() {  # driver <command...>: on the driver's CPUs
 # unfinished campaign from its state files and returns at once for a finished
 # one, a finished re-evaluation is not rerun, and a kill test that was done
 # (its marker beside the campaign's state) is skipped. But a stage is judged
-# again on rerun: when a check became stricter, use a stages file without the
-# stages that passed (stages/node-resume-real.txt).
+# again on rerun: after a passed smoke stage, resubmit the run's own stages
+# file (stages/one-change.txt, stages/zero-shot.txt), not smoke.txt.
 campaign_stage() {
   local expect="$1" file="${2%%:*}" slices="" name rc=0 t0=$SECONDS
   [[ "$2" == *:* ]] && slices="${2##*:}"
@@ -405,8 +405,8 @@ campaign_stage() {
       >> "$PF_RUN/$name.reevaluate.log" 2>&1 || rc=$?
     echo "[$(date +%T)] campaign $name: re-evaluation exit $rc"
     cat "$out/summary.json" 2>/dev/null || true
-    # the limit report beside the re-evaluation: runs stopped at a limit,
-    # versions lost with such a run among their attempts
+    # the run report beside the re-evaluation: how each session ended, the
+    # attempts per version, the run times
     cp "$PF_RUN/$name.limits.json" "$out/limits.json" 2>/dev/null || true
   fi
   return "$rc"

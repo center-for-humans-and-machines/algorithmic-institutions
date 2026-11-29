@@ -27,7 +27,7 @@
 # engine with TP 8 x PP 2 (job 999604): the KDA state raises the KV block to
 # 1536 tokens, the only layout its backends share (BLHNC) cannot split that
 # into the DSA indexer's 64-token kernel blocks, LBNHC is refused and
-# --block-size 64 is overridden (load_check.slurm.sh with ENGINE_VARIANTS,
+# --block-size 64 is overridden (an engine check, since removed,
 # jobs 999803, 999847). The same parsers, multi-node options (--nnodes,
 # --node-rank, --master-addr, --headless) and efforts as 0.34.0.
 # Card: temperature 1.0, top_p 0.95 (export_instance.LOCAL_MODELS; its

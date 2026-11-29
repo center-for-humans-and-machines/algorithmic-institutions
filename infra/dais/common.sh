@@ -602,7 +602,7 @@ in_vllm_image() {
 # in_sim_image <command...>: run a command in the sim image, set up as
 # Raven's job template does (slurm_tools run_slurm_raven_apptainer_algoinst.sh:
 # repo at /opt/algorithmic-institutions, PATH and PYTHONPATH as there), with
-# no GPU (SIM_GPU=<index> exposes one, for sim_check's GPU test only). The
+# no GPU. The
 # checkout is read-only (REPO_MODE=rw to write configs into it); only the run
 # folder is writable; this folder's scripts are at /opt/dais. SIM_THREADS
 # (default 1, the cheapest shape per CPU in B1) sets the OMP/MKL threads, which
@@ -623,11 +623,7 @@ sim_argv() {
     --env PATH=/opt/venv/bin:/usr/local/bin:/usr/bin:/bin
     --env PYTHONPATH=/opt/algorithmic-institutions/src
     --env PYTHONDONTWRITEBYTECODE=1)
-  if [ -n "${SIM_GPU:-}" ]; then  # only for sim_check's GPU test
-    SIM_ARGV+=(--nv --env "CUDA_VISIBLE_DEVICES=$SIM_GPU")
-  else
-    SIM_ARGV+=(--env CUDA_VISIBLE_DEVICES=)
-  fi
+  SIM_ARGV+=(--env CUDA_VISIBLE_DEVICES=)
   SIM_ARGV+=(--env "OMP_NUM_THREADS=${SIM_THREADS:-1}" --env "MKL_NUM_THREADS=${SIM_THREADS:-1}")
   SIM_ARGV+=(--pwd /opt/algorithmic-institutions "$SIM_SIF")
 }
@@ -648,31 +644,4 @@ simulate() {
   echo "SIM $label rc=$rc threads=${SIM_THREADS:-1} cpus=${SIM_CPUS:-all} $(tail -1 "$timing")"
   rm -f "$timing"
   return "$rc"
-}
-
-# make_sweep_parts <n parts>: a real sweep, split by the repo's own
-# mechanism. Copies the checkout's code, configs and model files to
-# $PF_RUN/tree, adds the rule SWEEP_RULE (default: pf-20261104-1's, a real
-# 5-parameter rule from the Opus reference run) and runs
-# `generate_sim_config.py --n-parts N` there (256 Sobol points x 500 episodes,
-# the defaults). Sets PF_REPO to the copy, for the sims that follow.
-make_sweep_parts() {
-  local n="$1" rule="${SWEEP_RULE:-$PF_SCRATCH/ref-pf-20261104-1/configs/managers/rule_based/pf-20261104-1.yml}"
-  local tree="$PF_RUN/tree"
-  mkdir -p "$tree" "$PF_RUN/cfg" "$PF_RUN/out"
-  cp -r "$PF_REPO"/{src,scripts,configs,artifacts} "$tree/"
-  cp "$rule" "$tree/configs/managers/rule_based/bench_rule.yml"
-  PF_REPO="$tree"
-  REPO_MODE=rw in_sim_image python scripts/policy_finder/generate_sim_config.py \
-    --config configs/managers/rule_based/bench_rule.yml --max-params none --n-parts "$n"
-}
-
-# part_config <k> <n parts> <label>: part k's config with its output in
-# $PF_RUN/out/<label>; prints the config's path.
-part_config() {
-  local k="$1" n="$2" label="$3" src
-  src="configs/simulation/policy_finder/bench_rule_sweep_p${k}of${n}.yml"
-  in_sim_image python /opt/dais/sim_variant.py config "$src" \
-    "$PF_RUN/cfg/$label.yml" --output-dir "$PF_RUN/out/$label" >&2
-  echo "$PF_RUN/cfg/$label.yml"
 }

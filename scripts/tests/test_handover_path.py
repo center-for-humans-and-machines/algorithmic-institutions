@@ -128,13 +128,16 @@ print(json.dumps({"calls": calls, "state": json.loads(norm(json.dumps(state))),
 
 
 def handover_tree(tmp_path):
-    """The handover's scripts/policy_finder, from git (skip without it)."""
+    """The handover's scripts/policy_finder, from git. Without the commit
+    (a shallow clone) the test fails: a skip would pass the comparison
+    unseen."""
     try:
         data = subprocess.run(["git", "-C", str(ROOT), "archive", HANDOVER,
                                "scripts/policy_finder"], capture_output=True,
                               check=True).stdout
     except (subprocess.CalledProcessError, FileNotFoundError):
-        pytest.skip(f"commit {HANDOVER} is not in this clone")
+        pytest.fail(f"commit {HANDOVER} (the handover) is not in this clone: fetch it"
+                    f" (git fetch --unshallow, or git fetch origin {HANDOVER})")
     tree = tmp_path / "handover"
     with tarfile.open(fileobj=io.BytesIO(data)) as tar:
         tar.extractall(tree)

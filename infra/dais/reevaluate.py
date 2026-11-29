@@ -5,11 +5,12 @@ recorded score), at its re-evaluated score and standard error.
     python infra/dais/reevaluate.py <campaign state.json> <out dir>
         [--refs policy-finder/] [--target-se 0.3] [--seed 100000] [--slices K]
         [--keep-snapshots] [--references <file>] [--references-only] [--resume]
+        [--code <ref>] [--slices-from <slices.tsv>]
 
 <campaign state.json> is campaign.py's state ($PF_RUNS/campaign/<name>.json:
 the members of each generation, {"generations": [{"index", "members":
 [{"name", "version"}]}]}), or the same written by hand for a campaign that
-ran elsewhere (docs/reports/policy_finder_reference_curves/). Each version's
+ran elsewhere (with --refs naming its branches). Each version's
 files come from branch <refs><name>: its final run's config and result
 (configs/simulation/policy_finder/<stem>_sweep_final.yml,
 plots/simulation/policy_finder/<stem>_sweep/final/sweep.json, whose `best_name`
@@ -423,7 +424,12 @@ def selected(rows, points):
 
 
 def report(points, chosen):
-    """The run's summary lines."""
+    """The run's summary lines: the curve over the generations (none for a
+    campaign of one generation, zero-shot), then the selected rule."""
+    if len(points) <= 1:
+        return (f"selected: {chosen['stem']}, recorded {_num(chosen['recorded'])},"
+                f" re-evaluated {_num(chosen['reevaluated'], chosen['reevaluated_se'])}"
+                if chosen else "no version has a final run")
     lines = [f"gen {p['generation']}: {p['best_so_far']} recorded {_num(p['recorded'])}"
              f" re-evaluated {_num(p['reevaluated'], p['reevaluated_se'])}"
              + ("" if p["gain_vs_first"] is None
@@ -475,8 +481,13 @@ def run_slices(args, versions, k, out, snapshots, jobs, refs=None):
     cluster_proxy.wait([job for _, _, job in jobs.values()]
                        + [job for *_, job in ref_jobs.values()])
 
+    # by slice number: finished slices (--resume) and new ones interleave,
+    # and slice j of every version must stay slice j (common seeds)
     results, failed = {}, []
     ref_slices = {}
+
+    def slice_of(name):
+        return int(name.rsplit("_r", 1)[1])
     for name, (ref, sha, cfg, job) in ref_jobs.items():
         code = local_cluster.status(job).get("exit_code")
         try:
@@ -486,7 +497,7 @@ def run_slices(args, versions, k, out, snapshots, jobs, refs=None):
             per_round = out / "slices" / name / "per_round.parquet"
             metric = next(iter(versions.values()))[1].get("sweep_metric", "pool_vs_anchor")
             score = reference_score(per_round, metric, ref)
-            ref_slices.setdefault(ref, []).append(score)
+            ref_slices.setdefault(ref, {})[slice_of(name)] = score
             # kept for --resume; the per-round data is large
             (out / "slices" / name / "score.json").write_text(json.dumps(list(score)))
             per_round.unlink()
@@ -495,11 +506,11 @@ def run_slices(args, versions, k, out, snapshots, jobs, refs=None):
             failed.append(f"{name} (job {job}): {e!r}")
     for name, (ref, cfg) in ref_done.items():
         score = json.loads((out / "slices" / name / "score.json").read_text())
-        ref_slices.setdefault(ref, []).append(tuple(score))
+        ref_slices.setdefault(ref, {})[slice_of(name)] = tuple(score)
     for name, stem in done.items():
         sweep = json.loads((out / "slices" / name / "sweep.json").read_text())
         gp = {p["name"]: p for p in sweep["points"]}[versions[stem][2]]
-        results.setdefault(stem, []).append((gp["pool"], gp["pool_se"]))
+        results.setdefault(stem, {})[slice_of(name)] = (gp["pool"], gp["pool_se"])
     for name, (stem, sha, job) in jobs.items():
         code = local_cluster.status(job).get("exit_code")
         if code != 0:
@@ -509,11 +520,13 @@ def run_slices(args, versions, k, out, snapshots, jobs, refs=None):
             cluster_proxy.fetch(sha, f"{EVAL_OUT}/{name}", out / "slices" / name)
             sweep = json.loads((out / "slices" / name / "sweep.json").read_text())
             gp = {p["name"]: p for p in sweep["points"]}[versions[stem][2]]
-            results.setdefault(stem, []).append((gp["pool"], gp["pool_se"]))
+            results.setdefault(stem, {})[slice_of(name)] = (gp["pool"], gp["pool_se"])
         except (cluster_proxy.ClusterError, OSError, KeyError, ValueError) as e:
             failed.append(f"{name} (job {job}): {e!r}")
     if failed:
         sys.exit("FAILED slices:\n" + "\n".join(failed))
+    results = {stem: [v[j] for j in sorted(v)] for stem, v in results.items()}
+    ref_slices = {ref: [v[j] for j in sorted(v)] for ref, v in ref_slices.items()}
     ref_rows = {}
     for ref, values in ref_slices.items():
         score, se = combine(values)
