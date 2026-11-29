@@ -440,7 +440,7 @@ class Version:
                 self.save()
                 usage.wait_after_limit(hits, log=self.log)
                 continue
-            if ok and (self.harness != "claude" or self.conf.get("mode") == "single_idea"):
+            if ok and self.harness != "claude":
                 # what the acceptance check would reject makes a failed
                 # attempt, retried on a fresh export, not a failed version
                 reasons = self.accept()
