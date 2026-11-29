@@ -23,7 +23,7 @@ def _assistant(text, input_tokens, cached, tools=0):
     parts = [{"type": "tool"}] * tools + [{"type": "step-finish"}]
     if text:
         parts.append({"type": "text", "text": text})
-    return {"info": {"role": "assistant", "modelID": "q/c", "providerID": "openrouter",
+    return {"info": {"role": "assistant", "modelID": "q/c", "providerID": "local",
                      "cost": 0.5, "tokens": {"input": input_tokens, "output": 3,
                                              "reasoning": 1,
                                              "cache": {"read": cached, "write": 0}}},
@@ -41,7 +41,7 @@ def test_summarize_sums_the_assistant_messages():
     assert s["result"] == "the report"
     assert s["tokens"] == {"input": 350, "output": 9, "reasoning": 3, "cache_read": 200,
                            "cache_write": 0}
-    assert s["cost_catalog_usd"] == 1.5 and s["models"] == ["openrouter/q/c"]
+    assert s["cost_catalog_usd"] == 1.5 and s["models"] == ["local/q/c"]
     assert (s["steps"], s["tool_calls"]) == (3, 3)
 
 
@@ -55,7 +55,7 @@ def test_redact_tree(tmp_path):
     assert oc.redact_tree(tmp_path, "") == []
 
 
-GOOD = {"result": "the report", "models": ["openrouter/q/c"], "agent": "policy-finder",
+GOOD = {"result": "the report", "models": ["local/q/c"], "agent": "policy-finder",
         "final_error": None}
 
 
@@ -67,7 +67,7 @@ def test_the_report_is_the_final_turns_last_text():
                             _assistant("", 10, 0)]}
     s = oc.summarize(session)
     assert s["result"] == "the report"
-    assert oc.failures({**s, "agent": "policy-finder"}, 0, "", "openrouter/q/c", None) == []
+    assert oc.failures({**s, "agent": "policy-finder"}, 0, "", "local/q/c", None) == []
     # text of an earlier turn is not this turn's report
     session = {"messages": [_assistant("old report", 10, 0), user, _assistant("", 10, 0)]}
     assert oc.summarize(session)["result"] == ""
@@ -79,7 +79,7 @@ def test_interim_text_then_an_error_fails():
     session = {"messages": [_assistant("Let me look at the data.", 10, 0, tools=1), failed]}
     s = {**oc.summarize(session), "agent": "policy-finder"}
     assert s["result"] == "Let me look at the data."
-    why = oc.failures(s, 0, "", "openrouter/q/c", None)
+    why = oc.failures(s, 0, "", "local/q/c", None)
     assert len(why) == 1 and "ended in an error" in why[0]
 
 
@@ -90,11 +90,11 @@ def test_interim_text_then_an_error_fails():
     ({"agent": "build"}, 0, "", None, "ran agent build"),
     ({"final_error": {"name": "APIError"}}, 0, "", None, "ended in an error"),
     ({}, 0, "", '{"name": "APIError"}', "reported an error"),
-    ({"models": ["openrouter/other/m"]}, 0, "", None, "not openrouter/q/c"),
+    ({"models": ["local/other/m"]}, 0, "", None, "not local/q/c"),
 ])
 def test_failures(change, code, stderr, event, reason):
-    assert oc.failures(GOOD, 0, "", "openrouter/q/c", None) == []
-    why = oc.failures({**GOOD, **change}, code, stderr, "openrouter/q/c", event)
+    assert oc.failures(GOOD, 0, "", "local/q/c", None) == []
+    why = oc.failures({**GOOD, **change}, code, stderr, "local/q/c", event)
     assert len(why) == 1 and reason in why[0]
 
 
@@ -103,9 +103,9 @@ def test_a_limit_is_no_failure(ended):
     """At a limit, OpenCode's exit, the final error and a missing report are
     what the stop causes: the pipeline judges the notes and the rule."""
     stopped = {**GOOD, "result": "", "final_error": {"name": "MessageAbortedError"}}
-    assert oc.failures(stopped, 1, "", "openrouter/q/c", '{"name": "x"}', ended=ended) == []
+    assert oc.failures(stopped, 1, "", "local/q/c", '{"name": "x"}', ended=ended) == []
     # the harness's own failures stay
-    assert oc.failures({**stopped, "models": ["openrouter/o/m"]}, 1, "", "openrouter/q/c",
+    assert oc.failures({**stopped, "models": ["local/o/m"]}, 1, "", "local/q/c",
                        None, ended=ended)
 
 
@@ -180,7 +180,7 @@ if sys.argv[1] == "run" and mode == "budget":  # the plugin ended it at the budg
     sys.exit(1)  # OpenCode exits 1 after the abort
 if sys.argv[1] == "export" and mode == "budget":
     print(json.dumps({"info": {"agent": "policy-finder"}, "messages": [
-        {"info": {"role": "assistant", "providerID": "openrouter", "modelID": "q/c",
+        {"info": {"role": "assistant", "providerID": "local", "modelID": "q/c",
                   "error": {"name": "MessageAbortedError", "data": {"message": "Aborted"}},
                   "tokens": {"input": 5, "output": 1}}, "parts": []}]}))
     sys.exit(0)
@@ -194,7 +194,7 @@ if sys.argv[1] == "export":
         print("[]")
     elif mode != "noexport":
         print(json.dumps({"info": {"agent": "policy-finder"}, "messages": [
-            {"info": {"role": "assistant", "providerID": "openrouter", "modelID": "q/c",
+            {"info": {"role": "assistant", "providerID": "local", "modelID": "q/c",
                       "tokens": {"input": 5, "output": 1}},
              "parts": [{"type": "text", "text": "report, key " + key}]}]}))
 '''
@@ -210,7 +210,7 @@ def fake(tmp_path, monkeypatch):
     monkeypatch.setenv("PF_LLM_API_KEY", KEY)
     repo = tmp_path / "repo"
     (repo / ".opencode").mkdir(parents=True)
-    (repo / ".opencode/opencode.json").write_text('{"model": "openrouter/q/c"}')
+    (repo / ".opencode/opencode.json").write_text('{"model": "local/q/c"}')
     (repo / "notes").mkdir()
     (repo / "notes/n.md").write_text(f"my env said {KEY}\n")
     data = tmp_path / "home/.local/share/opencode"
@@ -254,8 +254,8 @@ def test_main_success_redacts_everything(fake, capsys):
 
 @pytest.mark.parametrize("mode, reason", [
     ("exit1", "exited with 1"),
-    ("noexport", "not openrouter/q/c"),
-    ("badexport", "not openrouter/q/c"),
+    ("noexport", "not local/q/c"),
+    ("badexport", "not local/q/c"),
 ])
 def test_main_failures_exit_non_zero(fake, capsys, mode, reason):
     run, out, repo, data = fake
@@ -408,8 +408,8 @@ def test_a_step_at_the_output_limit_ends_the_session_and_is_no_failure():
 def test_the_output_cap_is_the_models_output_limit(fake, capsys):
     run, out, repo, data = fake
     (repo / ".opencode/opencode.json").write_text(json.dumps({
-        "model": "openrouter/q/c",
-        "provider": {"openrouter": {"models": {"q/c": {"limit": {"output": 262144}}}}}}))
+        "model": "local/q/c",
+        "provider": {"local": {"models": {"q/c": {"limit": {"output": 262144}}}}}}))
     run("ok")
     assert _summary(capsys)["output_limit"] == 262144
     assert oc.configured_output_limit(repo) == 262144

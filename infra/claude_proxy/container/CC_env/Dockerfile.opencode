@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1.6
 # The policy-finder agent image for harness opencode: the claude service's
-# image (Dockerfile) plus a pinned OpenCode. Its spawner project is
-# algoinst_oc (spawner_config/algoinst_oc.yml), whose only egress is
-# openrouter.ai, so nothing OpenCode would fetch at run time may be left to
-# the network: no update check, no model catalogue, no language servers, no
-# sharing (the environment below), and its plugin package is installed here.
+# image (Dockerfile) plus a pinned OpenCode, converted to a SIF for DAIS
+# (infra/dais/agent_image.slurm.sh), where the agent reaches nothing but the
+# job's model server, so nothing OpenCode would fetch at run time may be left
+# to the network: no update check, no model catalogue, no language servers,
+# no sharing (the environment below), and its plugin package is installed here.
 #
 # Build from infra/claude_proxy, after the claude service's image:
 #   docker build -t algoinst_claude:opencode -f container/CC_env/Dockerfile.opencode .
@@ -32,7 +32,7 @@ RUN npm install -g "opencode-ai@${OPENCODE_VERSION}" \
 # npm into the global config folder in the background; a run that cannot
 # reach npm logs the failure and goes on. It is installed here while the
 # build has network (`debug wait` starts an instance and gives the install
-# time), so the agent tries nothing but OpenRouter. With the package and the
+# time), so the agent tries nothing but its model server. With the package and the
 # .gitignore OpenCode writes in place, it needs no write access there.
 COPY container/CC_env/opencode/opencode.json /opt/opencode/config/opencode/opencode.json
 RUN mkdir -p /tmp/oc-warm && cd /tmp/oc-warm \

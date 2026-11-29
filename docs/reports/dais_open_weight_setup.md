@@ -34,6 +34,8 @@ What the setup in `infra/dais/` rests on, measured on DAIS (account `mpib_inst`)
 
 The compile, Triton, FlashInfer and DeepGEMM caches depend on the image, the GPU type and the model, not on the project, so one folder per user, image and GPU type (`VLLM_CACHE_SHARED`) serves every project; off by default. vLLM v0.25.1 (Qwen) put the job's random API key into its compile cache's key, so no Qwen job reused another's graphs until the key moved into a mode-600 config file. Measured with Qwen on two H200 (jobs 1000261, 1000262): the start after the weights fell from 100 s to 36 s (torch.compile 42.9 s to 8.2 s, "Directly load the compiled graph(s) … from the cache"), the answer identical. A published seed (`VLLM_CACHE_SEED`) is fetched into an empty folder before the server starts. Not verified: FlashInfer's file locks across nodes on GPFS, and the warm start of the v0.34 models.
 
+Harness opencode runs only here, against the job's own model server: the path through OpenRouter and a second container spawner on the proxy host was removed with the slimming.
+
 ## DAIS facts
 
 - Partitions: `gpu` holds whole nodes (`--qos=g0008 --gres=gpu:8`), `gpu1` is shared (at most 12 cores and 250 GB per GPU), `gpudev` 15 minutes and one job per user, `small` CPU only (at most 64 cores, 750,000 MB; `--mem` required).
