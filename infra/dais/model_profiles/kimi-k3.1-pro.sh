@@ -1,3 +1,9 @@
+# PARKED (Levin, 2026-11-29): not run. On the development build below it
+# serves and passes its smoke and load stages, but the engine dies under real
+# load with an index error in the model's state code (jobs 1000214 and
+# 1000906; the second with prefix caching off, so that is not the cause).
+# Retry when a released vLLM supports the model.
+#
 # Model profile (common.sh MODEL_PROFILE): Kimi K3.1 Pro, the official
 # checkpoint, on TWO nodes of 8 B200. Kimi K3.1 Pro licence (modified MIT;
 # research use allowed), ungated, pinned revision. See

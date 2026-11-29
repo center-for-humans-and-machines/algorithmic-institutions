@@ -203,7 +203,8 @@ def time_limits(timeout=None):
     without one)."""
     timeout = TIMEOUT if timeout is None else timeout
     return {"time_limit_s": timeout, "opencode_time_limit_s": opencode_time_limit(timeout),
-            "reasoning_effort": os.environ.get("PF_REASONING_EFFORT") or None}
+            "reasoning_effort": os.environ.get("PF_REASONING_EFFORT") or None,
+            "tool_budget": int(os.environ.get("PF_TOOL_BUDGET", "").strip() or 100)}
 
 
 def runner_options():

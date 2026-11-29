@@ -35,7 +35,7 @@ DRIVER = r'''
 import contextlib, json, os, subprocess, sys, time
 from pathlib import Path
 
-tree, runs = Path(sys.argv[1]), Path(sys.argv[2])
+tree, runs, writes = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3] == "rule"
 sys.path.insert(0, str(tree / "scripts/policy_finder"))
 import agent_runner, cluster_proxy, export_instance, usage  # noqa: E402
 import pipeline  # noqa: E402
@@ -58,10 +58,11 @@ def note(*what):
 
 def request(method, path, body=None, timeout=120, **kw):
     note("spawner", method, path, body or {})
-    if method == "POST":  # the agent writes its rule into its export
-        rule = runs / "exports/pf-h/configs/managers/rule_based/pf-h.yml"
-        rule.parent.mkdir(parents=True, exist_ok=True)
-        rule.write_text("params: {}\n")
+    if method == "POST":  # the agent writes its rule into its export (or not)
+        if writes:
+            rule = runs / "exports/pf-h/configs/managers/rule_based/pf-h.yml"
+            rule.parent.mkdir(parents=True, exist_ok=True)
+            rule.write_text("params: {}\n")
         return {"id": "run-1"}
     if path.endswith("/logs?tail=5000"):
         return {"stdout": json.dumps({"result": "the report", "total_cost_usd": 1.5,
@@ -140,11 +141,11 @@ def handover_tree(tmp_path):
     return tree
 
 
-def run(tree, runs):
+def run(tree, runs, agent="rule"):
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("PF_", "OPENROUTER"))}
     env.update(PF_RUNS=str(runs), PF_SPAWNER_STATE=str(runs / "spawner"))
-    result = subprocess.run([sys.executable, "-c", DRIVER, str(tree), str(runs)],
+    result = subprocess.run([sys.executable, "-c", DRIVER, str(tree), str(runs), agent],
                             capture_output=True, text=True, env=env, cwd=tree)
     assert result.returncode == 0, result.stderr[-3000:]
     return json.loads(result.stdout.splitlines()[-1])
@@ -154,5 +155,16 @@ def test_a_claude_version_on_raven_runs_as_at_the_handover(tmp_path):
     old = run(handover_tree(tmp_path), tmp_path / "old")
     new = run(ROOT, tmp_path / "new")
     assert new["state"]["status"] == "scored"
+    for key in ("calls", "files", "log", "state"):
+        assert new[key] == old[key], key
+
+
+def test_a_claude_version_whose_agent_fails_fails_as_at_the_handover(tmp_path):
+    # no rule written: two attempts, then the version fails, as at 324293f1
+    old = run(handover_tree(tmp_path), tmp_path / "old", agent="none")
+    new = run(ROOT, tmp_path / "new", agent="none")
+    assert new["state"]["status"] == "failed"
+    assert new["state"]["error"].startswith("the agent failed 2 times")
+    assert len(new["state"]["data"]["agent_runs"]) == 2
     for key in ("calls", "files", "log", "state"):
         assert new[key] == old[key], key
