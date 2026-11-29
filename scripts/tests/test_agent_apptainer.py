@@ -242,7 +242,7 @@ def test_a_model_profile_serves_a_model_opencode_knows(profile, monkeypatch):
     vals = dict(line.split("=", 1) for line in out.stdout.splitlines())
     assert re.fullmatch(r"[0-9a-f]{40}", vals["MODEL_REV"])
     assert vals["VLLM_SIF"].startswith("/scratch/images/")
-    assert vals["EXPECT_VLLM_TAG"].startswith("vllm/vllm-openai:")  # a release or nightly
+    assert "vllm" in vals["EXPECT_VLLM_TAG"]  # a release, a nightly or a build (Kimi)
     assert vals["TOOL_PARSER"] and int(vals["SERVER_GPUS"]) >= 1
     assert int(vals["READY_TIMEOUT"]) >= 1800
     # the served name has the model card's settings, and the served context

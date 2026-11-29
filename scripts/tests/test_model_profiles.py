@@ -34,7 +34,7 @@ def test_a_profile_is_complete_and_matches_its_opencode_entry(path):
     assert all(p[k] for k in KEYS if k != "REASONING_PARSER"), p
     assert len(p["MODEL_REV"]) == 40  # a pinned commit, not a branch
     assert p["VLLM_SIF"].startswith("/scratch/x/images/")
-    assert p["EXPECT_VLLM_TAG"].startswith("vllm/vllm-openai:")
+    assert "vllm" in p["EXPECT_VLLM_TAG"]  # a release, a nightly or a build (Kimi)
     # the served name has OpenCode settings, for the context the server serves
     assert p["MODEL"] in ex.LOCAL_MODELS
     assert ex.LOCAL_MODELS[p["MODEL"]]["limit"]["context"] == int(p["MAX_MODEL_LEN"])
