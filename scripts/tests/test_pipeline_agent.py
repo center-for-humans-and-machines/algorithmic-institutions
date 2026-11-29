@@ -141,6 +141,8 @@ def test_every_rerun_starts_from_a_fresh_export(version, monkeypatch):
 def test_a_start_that_failed_is_followed_by_a_fresh_export(version, monkeypatch):
     builds = []
     monkeypatch.setattr(pl.export_instance, "build", lambda *a: builds.append(1))
+    # every rebuild first takes collected files out of the worktree
+    monkeypatch.setattr(version, "uncollect", lambda: builds.append("uncollect"))
     starts = iter([pl.agent_runner.AgentError("worker.json not written"), "r1"])
 
     def start(*a, **k):
@@ -158,7 +160,7 @@ def test_a_start_that_failed_is_followed_by_a_fresh_export(version, monkeypatch)
     with pytest.raises(pl.agent_runner.AgentError):
         version.step_agent()
     version.step_agent()
-    assert builds == [1]
+    assert builds == ["uncollect", 1]
 
 
 @pytest.mark.parametrize("setting", ["exp2", "exp1"])

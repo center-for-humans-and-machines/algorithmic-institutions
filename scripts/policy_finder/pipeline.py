@@ -364,6 +364,11 @@ class Version:
                                  or self.data.get("endpoint_runs")
                                  or self.data.get("agent_starts"))
                     if again:
+                        if self.harness != "claude":
+                            # an acceptance check cut short (a kill between
+                            # collect and uncollect) may have left an attempt's
+                            # files in the worktree, which the export copies
+                            self.uncollect()
                         # a fresh copy for the retry: the failed run may have written
                         export_instance.build(self.wt, MAIN, self.exports)
                     if self.harness == "claude":
