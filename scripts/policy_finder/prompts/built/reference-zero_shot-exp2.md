@@ -50,7 +50,7 @@ The command is in the prompt. It checks the schema, draws the sweep's design and
 - Start the file with the title and `## Explorations`, nothing more.
 - Add each entry at the end of the file (`cat >> <file> <<'EOF'`, or the edit tool). Never insert text above a heading, and never rewrite the file with a script: a replacement that misses a heading deletes it silently.
 - When you have finished exploring, append the remaining sections once, in order.
-- Check the headings with `grep -n '^##' notes/policy_finder/<rule_name>.md`. It must show `## Explorations`, `## Findings`, `## Rule` and `## Rationale`, in that order. The acceptance check after you rejects notes without them, and the rule is then never tested.
+- Check the headings with `grep -n '^##' notes/policy_finder/<rule_name>.md`. It must show `## Explorations`, `## Findings`, `## Rule`, `## Rationale` and `## References`, in that order. The acceptance check after you rejects notes without them, and the rule is then never tested.
 
 ## When you finish
 

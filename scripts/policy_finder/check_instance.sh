@@ -19,7 +19,7 @@
 # instance's python. Prints what is wrong otherwise.
 # The sections: on the open-weight path (harness opencode) the template of
 # the version's mode, each section with some text (change_note.py: zero-shot
-# and a first version Explorations, Findings, Rule, Rationale; a single-idea
+# and a first version Explorations, Findings, Rule, Rationale, References; a single-idea
 # version from 2 on also Change, before Rule); else (the handover path)
 # Explorations, Key findings, Hypothesis and its Justification. What the
 # sections say is not checked.

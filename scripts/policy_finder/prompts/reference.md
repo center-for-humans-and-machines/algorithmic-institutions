@@ -1,4 +1,4 @@
-<!-- Block D: the technical reference. Not printed in the supplement (or printed as an appendix to it). The export writes the part that applies to the instance to `policy_finder/policy_finder_reference.md` (`.claude/policy_finder_reference.md` on the handover path). A section between `<!-- only: X -->` and `<!-- end -->` is kept only for mode or setting X (one_change, zero_shot, exp1, exp2); everything else goes to every instance. -->
+<!-- Block D: the technical reference. Not printed in the supplement (or printed as an appendix to it). The export writes the part that applies to the instance to `policy_finder/policy_finder_reference.md`. A section between `<!-- only: X -->` and `<!-- end -->` is kept only for mode or setting X (one_change, zero_shot, exp1, exp2); everything else goes to every instance. -->
 
 # Technical reference
 
@@ -62,14 +62,14 @@ The command is in the prompt. It checks the schema, draws the sweep's design and
 - Start the file with the title and `## Explorations`, nothing more.
 - Add each entry at the end of the file (`cat >> <file> <<'EOF'`, or the Edit tool). Never insert text above a heading, and never rewrite the file with a script: a replacement that misses a heading deletes it silently.
 - When you have finished exploring, append the remaining sections once, in order.
-- Check the headings with `grep -n '^##' notes/policy_finder/<rule_name>.md`. It must show `## Explorations`, `## Findings`, <!-- only: one_change -->`## Change`, <!-- end -->`## Rule` and `## Rationale`, in that order. The acceptance check after you rejects notes without them, and the rule is then never tested.
+- Check the headings with `grep -n '^##' notes/policy_finder/<rule_name>.md`. It must show `## Explorations`, `## Findings`, <!-- only: one_change -->`## Change`, <!-- end -->`## Rule`, `## Rationale` and `## References`, in that order. The acceptance check after you rejects notes without them, and the rule is then never tested.
 
 <!-- only: one_change -->
 ## Earlier versions
 
 Your copy holds every earlier version of your instance: version 1 under `<name>`, version j under `<name>-v<j>`; below, `<version>` stands for that name. Their files are read-only, except the shared scripts folder, which you may extend or rework.
 
-- `configs/managers/rule_based/<version>.yml` and `notes/policy_finder/<version>.md`: its rule and notes. The notes are cut as the prompt says: Explorations, Findings, Change and Rationale at their caps in every earlier version, each cut marked; Rule only in the base version's notes, and not at all in the others.
+- `configs/managers/rule_based/<version>.yml` and `notes/policy_finder/<version>.md`: its rule and notes. The notes are cut as the prompt says: Explorations, Findings, Change, Rationale and References at their caps in every earlier version, each cut marked; Rule only in the base version's notes, and not at all in the others.
 - `plots/simulation/policy_finder/<version>_sweep/`: the simulations of its rule.
   - `sweep.json`: every design point, with its `params` and its score (`pool`, `pool_se` its standard error, `members` the mean group size, or in exp1 the mean number of valid players per round, `n_episodes`).
   - `per_round_p<k>of<N>.parquet` (`per_round.parquet` for a sweep of one part): every point's games per round and player, in the format of the reference sims; `run` names the point (`... managed by <version>_s<index>`, followed by `_vs_ah` in exp2), and `episode` counts from 0 in each file.

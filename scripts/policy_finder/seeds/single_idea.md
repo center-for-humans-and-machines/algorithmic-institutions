@@ -15,3 +15,7 @@ A manager that never punishes: every player gets 0 punishment points in every ro
 ## Rationale
 
 None. The rule is the starting point that later versions change by one idea each. It punishes nobody, whatever happens in the game.
+
+## References
+
+none

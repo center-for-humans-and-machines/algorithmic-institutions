@@ -79,12 +79,16 @@ Your notes are read by the researchers who review your rule. Write them as you g
 
 ## Rationale
 
-<Why the rule should work, pointing to the findings by number. Name a paper only if you drew on one and are confident it exists.>
+<Why the rule should work, pointing to the findings by number.>
+
+## References
+
+<The published work closest to each idea you introduced: at most one per idea, one per line as authors, year, title. Write "none" if you know of none.>
 ```
 
 Explorations are written as each step happens, the other sections at the end.
 
-The versions after yours read your notes, as you read those of the versions before you. They receive each section cut to a cap, marked where it was cut: Explorations 6,000 characters, Findings 2,500, Change 1,500, Rule 2,000, Rationale 2,000; a version receives the Rule only from the version it builds on. The full note is always kept, and length never rejects a version.
+The versions after yours read your notes, as you read those of the versions before you. They receive each section cut to a cap, marked where it was cut: Explorations 6,000 characters, Findings 2,500, Change 1,500, Rule 2,000, Rationale 2,000, References 1,000; a version receives the Rule only from the version it builds on. The full note is always kept, and length never rejects a version.
 
 ## Your task
 
