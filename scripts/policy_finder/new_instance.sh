@@ -4,8 +4,8 @@
 # Usage:
 #   scripts/policy_finder/new_instance.sh <name> [--max-params N] [--min-params N]
 #       [--sobol-points N] [--prompt TEXT] [--setting exp2|exp1|exp2_multi|exp2_diff]
-#       [--mode free|single_idea] [--harness claude|opencode --model ID
-#       [--providers A,B] [--base-url URL]]
+#       [--mode free|single_idea] [--harness claude|opencode --model NAME
+#       --base-url URL]
 #   scripts/policy_finder/new_instance.sh --iterate-on <name> [--after-failure]
 #       [the same options]
 #
@@ -33,12 +33,10 @@
 # written without an agent, and every later version one change to the
 # instance's best earlier version, with the one-change prompt of
 # scripts/policy_finder/prompts/; an instance keeps its mode across versions.
-# --harness opencode runs the agent with OpenCode on the OpenRouter model
-# --model (an OpenRouter id such as qwen/qwen3-coder-next), routed to
-# --providers in that order if given (agent_runner.py); a later version keeps
-# them unless they are given again. --base-url points the agent at an
-# OpenAI-compatible server of our own instead (the DAIS job's vLLM; --model
-# is then the served name; instance_settings.py). The open-weight path
+# --harness opencode runs the agent with OpenCode against the OpenAI-compatible
+# model server --base-url of our own (the DAIS job's vLLM), --model its served
+# name (agent_apptainer.py, instance_settings.py); a later version keeps them
+# unless they are given again. The open-weight path
 # (harness opencode) takes 0 to 5 params in both modes, which its prompts
 # print: those are its defaults, and instance_settings.py refuses others.
 #
@@ -57,7 +55,8 @@
 #
 # The agent's container is its only sandbox: it sees its copy of the instance
 # (read-only but for the version's rule, notes and scripts folder) and has no
-# network but the Anthropic API (OpenRouter with --harness opencode). PF_RUNS
+# network but the Anthropic API (with --harness opencode, on DAIS: the
+# network rule of infra/dais/README.md). PF_RUNS
 # must be the folder whose exports/ is
 # the container spawner's pf_exports root.
 
@@ -92,7 +91,7 @@ while [[ $# -gt 0 ]]; do
         --setting) SETTING="${2:-}"; SETTING_GIVEN=1; shift 2 ;;
         --mode) MODE="${2:-}"; shift 2 ;;
         --after-failure) AFTER_FAILURE=1; shift ;;
-        --harness|--model|--providers|--base-url)
+        --harness|--model|--base-url)
             [[ "$1" != --harness ]] || HARNESS="${2:-}"
             HARNESS_ARGS+=("$1" "${2:-}"); shift 2 ;;
         -h|--help) usage ;;

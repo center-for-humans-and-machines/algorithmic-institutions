@@ -1,22 +1,14 @@
 """Run a policy-finder agent with OpenCode, inside its container (harness opencode).
 
-agent_runner.py passes this file's source to the container as `python3 -c`, so
-it runs with the container's environment: the endpoint's key in `--key-env`
-(OPENROUTER_API_KEY: the spawner's token for project algoinst_oc) and the
-egress proxy in HTTPS_PROXY. It needs nothing of Docker or the spawner: any
-backend that starts it in the export with OpenCode installed can use it.
+agent_runner.py passes this file's source to the container as `python3 -c`
+(agent_apptainer.py on DAIS), so it runs with the container's environment:
+the model server's key in `--key-env` (PF_LLM_API_KEY). It calls nothing but
+the model server.
 
 1. writes a salted hash of the key to <out>/../.key_hash.json, so that the
    pipeline can find the key in what it copies without being given it
    (agent_runner.scrub);
-2. with `--usage-url` (OpenRouter's key endpoint), reads the key's usage
-   and credit limit (three tries), warns when the key has no limit or they
-   cannot be read, and refuses to start (exit 3) once the usage is at
-   `--max-usage` USD, when the key is at its credit limit (nothing remaining)
-   or, with `--require-key-limit`, when the key has no numeric limit;
-   without it (a local server), nothing is read and nothing but the model
-   server is called;
-3. runs `opencode run --agent policy-finder --format json` on the prompt in
+2. runs `opencode run --agent policy-finder --format json` on the prompt in
    the repo (the export, whose .opencode/ holds the model and the agent),
    its JSON events to <out>/events.jsonl, its stderr to <out>/stderr.log,
    killed with its process group after `--timeout` seconds (below the
@@ -25,12 +17,9 @@ backend that starts it in the export with OpenCode installed can use it.
    calls failed alike, the same tool with the same error text (LoopWatch: an
    agent that loops on a failing call would otherwise hold its generation to
    the time limit);
-4. exports the session (`opencode export`, the transcript with every
+3. exports the session (`opencode export`, the transcript with every
    message's tokens and cost, `--export-timeout`) to <out>/session.json;
-5. reads the key's usage again: the difference is what OpenRouter billed
-   while the agent ran, every other run on the same key at the time
-   included;
-6. records how the session ended (`ended_by`): it finished, ended in an
+4. records how the session ended (`ended_by`): it finished, ended in an
    error, or was ended by a limit (LIMITS: the tool budget, the loop guard,
    the time limit, a context overflow OpenCode did not recover from, a step
    cut at the output limit). A limit is no failure: the session is judged by
@@ -40,30 +29,24 @@ backend that starts it in the export with OpenCode installed can use it.
    agent did not load (OpenCode's fallback to its default agent), or the
    session used another model than the export's config names; a failed run
    exits non-zero (4 when OpenCode itself exited 0);
-7. in any case (`finally`): with `--kill-strays` (passed by the spawner's
-   start path only, where every other process in the container is the
-   agent's), kills what OpenCode's tools left running; copies OpenCode's
+5. in any case (`finally`): copies OpenCode's
    logs to the out folder, replaces the key wherever this run wrote it (the
    out folder, the version's write folders; a read-only file is made
    writable first, and a file that still cannot be rewritten fails the run,
    so that its notes are not collected) and deletes OpenCode's logs and
    database in the home, which hold the same transcript unredacted;
-8. prints one JSON line, the summary agent_runner.py reads, with the key
+6. prints one JSON line, the summary agent_runner.py reads, with the key
    redacted: the report (the final turn's last assistant text), tokens,
-   OpenCode's cost (its own price catalogue, not OpenRouter's bill), the
-   models, the usage difference and the failures.
+   OpenCode's cost (its own price catalogue), the models and the failures.
 
 What this protects against: accidental copies of the literal key. The
 redaction is an exact byte match (a base64 copy, or one split by a space, is
 not found), and nothing stops an agent from printing its environment into
-the model's context; with the key and a shell, an agent can also call any
-model through openrouter.ai, past the provider pin and the cap above. The
-control is a dedicated key with a credit limit set at OpenRouter, which
-unattended use requires.
+the model's context. The key is the job's own, for its model server only.
 
 Usage (in the container):
     python3 -c "<source>" <prompt> --title T --out DIR --repo DIR
-        [--write-dir REL ...] [--key-env NAME] [--usage-url URL [--max-usage USD]]
+        [--write-dir REL ...] [--key-env NAME]
 """
 
 import argparse
@@ -77,11 +60,8 @@ import stat
 import subprocess
 import sys
 import time
-import urllib.request
 
-KEY_ENV = "OPENROUTER_API_KEY"
-#: OpenRouter's endpoint for a key's usage (agent_runner.py passes it)
-KEY_URL = "https://openrouter.ai/api/v1/key"
+KEY_ENV = "PF_LLM_API_KEY"
 REDACTED = "[redacted]"
 #: The salted hash of the key, in the run's home beside the out folder
 KEY_HASH = ".key_hash.json"
@@ -533,75 +513,6 @@ def redact_tree(root, secret, errors=None):
     return hits
 
 
-def key_info(url, key_env=KEY_ENV, tries=3, wait=5):
-    """The key's `usage`, `limit` and `limit_remaining` (USD), or None after
-    `tries` failed reads (a network blip is not an unknown usage)."""
-    key = os.environ.get(key_env, "")
-    if not key or not url:
-        return None
-    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {key}"})
-    for attempt in range(tries):
-        try:
-            with urllib.request.urlopen(req, timeout=30) as r:
-                data = json.loads(r.read().decode())["data"]
-            return {"usage": float(data["usage"]), "limit": data.get("limit"),
-                    "limit_remaining": data.get("limit_remaining")}
-        except Exception:  # noqa: BLE001 - any failure: try again, then unknown
-            if attempt + 1 < tries:
-                time.sleep(wait)
-    return None
-
-
-def _number(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
-def own_pid_namespace(proc="/proc", ppid=None):
-    """The guard of kill_strays: this runner is the direct child of PID 1 and
-    PID 1 is docker's init (docker-init or tini, the spawner's `--init`).
-    The guard alone does not decide that every other process is the agent's:
-    kill_strays also needs --kill-strays, which only the spawner passes."""
-    try:
-        with open(os.path.join(proc, "1", "cmdline"), "rb") as f:
-            init = f.read().split(b"\0")[0].decode(errors="replace")
-    except OSError:
-        return False
-    ppid = os.getppid() if ppid is None else ppid
-    return ppid == 1 and os.path.basename(init) in ("docker-init", "tini")
-
-
-def kill_strays(enabled, proc="/proc", kill=os.kill, wait=2.0, ppid=None):
-    """Kill what OpenCode's tools left running (a child in its own session
-    survives the kill of the process group), when `enabled` (--kill-strays:
-    the spawner's container, where every other process is the agent's) and
-    the guard matches. Waits up to `wait` seconds for them to go.
-
-    Returns {"enabled", "guard_matched", "killed"}: `killed` 0 with
-    `enabled` False means it never looked."""
-    out = {"enabled": bool(enabled), "guard_matched": False, "killed": 0}
-    if not enabled:
-        return out
-    out["guard_matched"] = own_pid_namespace(proc, ppid)
-    if not out["guard_matched"]:
-        return out
-    me, victims = os.getpid(), []
-    for entry in os.listdir(proc):
-        if not entry.isdigit() or int(entry) in (1, me):
-            continue
-        try:
-            kill(int(entry), signal.SIGKILL)
-            victims.append(entry)
-        except OSError:
-            pass
-    out["killed"] = len(victims)
-    deadline = time.time() + wait
-    while victims and time.time() < deadline:
-        victims = [v for v in victims if os.path.exists(os.path.join(proc, v))]
-        if victims:
-            time.sleep(0.1)
-    return out
-
-
 def key_hash(secret, salt=None):
     """A salted hash of the key: lets the pipeline find the key in what it
     copies (agent_runner.scrub) without being given the key."""
@@ -679,7 +590,6 @@ def _killpg(pid, sig):
 def scrub(args, secret, summary):
     """Redact the key everywhere this run wrote it, copy and drop OpenCode's
     own logs and database. Runs whatever happened before (`finally`)."""
-    summary["stray_processes"] = kill_strays(args.kill_strays)
     for log in glob.glob(os.path.join(DATA, "log", "*.log")):
         try:
             shutil.copy(log, os.path.join(args.out, "opencode-" + os.path.basename(log)))
@@ -718,10 +628,6 @@ def main(argv=None):
     ap.add_argument("--repo", required=True)
     ap.add_argument("--write-dir", action="append", default=[])
     ap.add_argument("--key-env", default=KEY_ENV)
-    ap.add_argument("--usage-url")
-    ap.add_argument("--max-usage", type=float)
-    ap.add_argument("--require-key-limit", action="store_true",
-                    help="refuse to start when the key has no credit limit")
     ap.add_argument("--timeout", type=float, default=6600,
                     help="seconds for `opencode run`, below the container's")
     ap.add_argument("--export-timeout", type=float, default=300)
@@ -736,9 +642,6 @@ def main(argv=None):
     ap.add_argument("--loop-limit", type=int, default=LOOP_LIMIT,
                     help="stop the run after this many consecutive tool calls "
                     "failing alike (0: never)")
-    ap.add_argument("--kill-strays", action="store_true",
-                    help="kill every other process after OpenCode (the spawner's "
-                    "container only, where all of them are the agent's)")
     args = ap.parse_args(argv)
     if (args.tool_budget, args.tool_warn) != (TOOL_BUDGET, TOOL_WARN) and not (
             args.budget_override):
@@ -756,37 +659,6 @@ def main(argv=None):
     if args.budget_override:
         summary["tool_budget_override"] = {"budget": args.tool_budget,
                                            "warn": args.tool_warn}
-    info = key_info(args.usage_url, args.key_env)
-    before = info and info["usage"]
-    summary["key_usage_before"] = before
-    if args.usage_url:
-        summary["key_limit"] = info and info["limit"]
-        summary["key_limit_remaining"] = info and info["limit_remaining"]
-        if info is None:
-            summary["warnings"] = ["the key's usage and credit limit could not be "
-                                   "read from OpenRouter"]
-        elif info["limit"] is None:
-            summary["warnings"] = ["the key has no credit limit at OpenRouter: a "
-                                   "dedicated key with a limit is required for "
-                                   "unattended use"]
-    stop = None
-    remaining = info and info["limit_remaining"]
-    if args.usage_url and args.max_usage is not None and (
-            before is None or before >= args.max_usage):
-        stop = (f"key usage {before} USD is unknown or at the cap of "
-                f"{args.max_usage} USD: not started")
-    elif args.usage_url and _number(remaining) and remaining <= 0:
-        stop = (f"the key is at its credit limit at OpenRouter ({remaining} USD "
-                "remaining): not started")
-    elif args.usage_url and args.require_key_limit and (
-            not info or not _number(info["limit"])):
-        stop = ("the key has no numeric credit limit at OpenRouter (or it is "
-                "unknown): not started")
-    if stop:
-        summary.update(is_error=True, budget_exhausted=True, exit_code=3, result="",
-                       error=stop)
-        print(redact_text(json.dumps(summary), secret), flush=True)
-        return 3
     events = os.path.join(args.out, "events.jsonl")
     budget_path = os.path.join(args.out, TOOL_BUDGET_STATE)
     if os.path.lexists(budget_path):
@@ -836,13 +708,6 @@ def main(argv=None):
                 summary.update(summarize(json.load(f)))
         except (OSError, ValueError, AttributeError, TypeError):
             summary.update(result="", errors=["no session export"])
-        if args.usage_url:
-            time.sleep(10)  # OpenRouter books a request's cost after it ends
-            after = key_info(args.usage_url, args.key_env)
-            summary["key_usage_after"] = after and after["usage"]
-            if before is not None and after is not None:
-                # every other run on the key in the meantime included
-                summary["key_usage_delta_usd"] = round(after["usage"] - before, 6)
         try:
             with open(os.path.join(args.out, "stderr.log"), errors="replace") as f:
                 stderr = f.read()

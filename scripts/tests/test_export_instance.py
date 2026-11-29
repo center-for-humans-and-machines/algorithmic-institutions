@@ -294,14 +294,9 @@ def test_an_open_weight_export(layout, setting, mode, version, prompt):
     assert (export / ".opencode/.gitignore").read_text() == ex.OPENCODE_GITIGNORE
 
 
-def test_an_openrouter_config():
-    config = ex.opencode_config({"model": "qwen/qwen3-coder-next",
-                                 "providers": ["parasail/bf16"]})
-    assert config["model"] == "openrouter/qwen/qwen3-coder-next"
-    router = config["provider"]["openrouter"]
-    assert router["options"] == {"apiKey": "{env:OPENROUTER_API_KEY}"}
-    assert router["models"]["qwen/qwen3-coder-next"]["options"]["provider"] == {
-        "order": ["parasail/bf16"], "allow_fallbacks": False}
+def test_an_opencode_config_needs_a_model_server():
+    with pytest.raises(ex.ExportError, match="base_url"):
+        ex.opencode_config({"model": "qwen3-coder-next"})
 
 
 def test_opencode_config_for_a_local_server():

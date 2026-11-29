@@ -73,20 +73,20 @@ def test_no_claude_settings(wt, monkeypatch):
     assert sorted(p.name for p in (wt / ".claude").iterdir()) == ["policy_finder.json"]
 
 
-OPEN = ("--harness", "opencode", "--model", "qwen/qwen3-coder-next", "--min-params", "0",
-        "--max-params", "5")
+OPEN = ("--harness", "opencode", "--model", "qwen/qwen3-coder-next", "--base-url",
+        "http://node:8000/v1", "--min-params", "0", "--max-params", "5")
 
 
 def test_harness_opencode_is_kept_by_later_versions(wt, monkeypatch):
-    first = write(wt, monkeypatch, *OPEN, "--providers", "parasail/bf16", "--mode",
-                  "single_idea")
-    assert (first["harness"], first["model"], first["providers"]) == (
-        "opencode", "qwen/qwen3-coder-next", ["parasail/bf16"])
+    first = write(wt, monkeypatch, *OPEN, "--mode", "single_idea")
+    assert (first["harness"], first["model"], first["base_url"]) == (
+        "opencode", "qwen/qwen3-coder-next", "http://node:8000/v1")
     second = write(wt, monkeypatch, "--version", "2", "--min-params", "0",
                    "--max-params", "5", "--mode", "single_idea")
-    assert second["harness"] == "opencode" and second["providers"] == ["parasail/bf16"]
-    with pytest.raises(SystemExit):
-        write(wt, monkeypatch, "--harness", "opencode")  # no model
+    assert second["harness"] == "opencode" and second["base_url"] == "http://node:8000/v1"
+    for missing in (("--model", "m"), ("--base-url", "http://x")):
+        with pytest.raises(SystemExit, match="needs --model"):
+            write(wt, monkeypatch, "--harness", "opencode", *missing)
 
 
 def test_the_open_weight_path(wt, monkeypatch):

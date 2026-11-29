@@ -23,8 +23,8 @@ outside the export.
 
 An instance with harness opencode, the open-weight path
 (instance_settings.py), gets its agent as OpenCode reads it instead:
-`.opencode/opencode.json` (the model, the key from the environment, the
-upstream providers), `.opencode/agents/policy-finder.md`, the prompt of its
+`.opencode/opencode.json` (the model server, its model and the key from
+the environment), `.opencode/agents/policy-finder.md`, the prompt of its
 mode and setting assembled from the blocks (build_prompts.py), and the tool
 budget's plugin. Its `.claude/` goes; its agent folder is a visible
 `policy_finder/` (instance_settings.agent_dir) with the instance file (the
@@ -372,39 +372,28 @@ def local_model(model):
 def opencode_config(conf):
     """The instance's OpenCode config: its model, nothing else.
 
-    On OpenRouter by default; with `base_url` in the instance settings, on
-    that OpenAI-compatible server instead (a vLLM endpoint, provider id
-    `local`, its key in PF_LLM_API_KEY, `model` the served name). The
-    image's global config (infra/claude_proxy/container/CC_env/opencode/)
-    holds the permissions and turns off what would call out. The key comes
-    from the agent's environment and is never written here.
+    The instance's model server, `base_url` (an OpenAI-compatible vLLM
+    endpoint, provider id `local`, its key in PF_LLM_API_KEY, `model` the
+    served name). The image's global config
+    (infra/claude_proxy/container/CC_env/opencode/) holds the permissions and
+    turns off what would call out. The key comes from the agent's
+    environment and is never written here.
     """
     model = conf["model"]
-    if conf.get("base_url"):
-        entry, compaction = local_model(model)
-        return {
-            "$schema": "https://opencode.ai/config.json",
-            "enabled_providers": ["local"],
-            "model": f"local/{model}",
-            "small_model": f"local/{model}",
-            "compaction": compaction,
-            "provider": {"local": {
-                "npm": "@ai-sdk/openai-compatible",
-                "options": {"baseURL": conf["base_url"],
-                            "apiKey": "{env:PF_LLM_API_KEY}"},
-                "models": {model: entry},
-            }},
-        }
-    options = {}
-    if conf.get("providers"):
-        options["provider"] = {"order": list(conf["providers"]), "allow_fallbacks": False}
+    if not conf.get("base_url"):
+        raise ExportError("harness opencode needs a model server of our own (base_url)")
+    entry, compaction = local_model(model)
     return {
         "$schema": "https://opencode.ai/config.json",
-        "model": f"openrouter/{model}",
-        "small_model": f"openrouter/{model}",
-        "provider": {"openrouter": {
-            "options": {"apiKey": "{env:OPENROUTER_API_KEY}"},
-            "models": {model: {"options": options}},
+        "enabled_providers": ["local"],
+        "model": f"local/{model}",
+        "small_model": f"local/{model}",
+        "compaction": compaction,
+        "provider": {"local": {
+            "npm": "@ai-sdk/openai-compatible",
+            "options": {"baseURL": conf["base_url"],
+                        "apiKey": "{env:PF_LLM_API_KEY}"},
+            "models": {model: entry},
         }},
     }
 
