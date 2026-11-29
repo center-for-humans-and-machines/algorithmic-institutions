@@ -443,3 +443,17 @@ def test_the_single_idea_files_require_high_on_a_model_with_efforts(tmp_path, mo
     c = cm.Campaign(real, pf_runs=tmp_path / "c")
     c.check_effort()
     assert c.state["reasoning_effort"] is None
+
+
+def test_states_of_the_removed_tail_rule_are_refused(tmp_path, monkeypatch):
+    campaign, _ = make(tmp_path, monkeypatch)
+    campaign.state_path.write_text(json.dumps({"generations": [], "scheduling": "lineages"}))
+    with pytest.raises(cm.CampaignError, match="removed tail rule or scheduling"):
+        make(tmp_path, monkeypatch)
+    campaign.state_path.unlink()
+    campaign, fake = make(tmp_path, monkeypatch)
+    campaign.wt_root.mkdir(parents=True, exist_ok=True)
+    (campaign.wt_root / "pf-20990101-1.state.json").write_text(json.dumps(
+        {"status": "stopped_tail", "done": ["export"], "data": {}}))
+    with pytest.raises(cm.CampaignError, match="removed tail rule"):
+        campaign.run_version("pf-20990101-1", 1)

@@ -206,6 +206,10 @@ class Campaign:
         self.log_path = self.dir / f"{self.path.stem}.log"
         self.state = (json.loads(self.state_path.read_text()) if self.state_path.exists()
                       else {"generations": []})
+        old = [k for k in ("tail", "scheduling", "setting_changes") if k in self.state]
+        if old:
+            raise CampaignError(f"{self.state_path}: a state of the removed tail rule or "
+                                f"scheduling ({', '.join(old)}); rerun under a new prefix")
         self._lock = threading.Lock()
 
     def check_effort(self):
@@ -448,6 +452,9 @@ class Campaign:
         while True:
             state = self.version_state(name, version) or {}
             status = state.get("status")
+            if status == "stopped_tail":
+                raise CampaignError(f"{stem}: stopped by the removed tail rule; rerun the "
+                                    "campaign under a new prefix")
             if status == "stopped" and ran:
                 # the agent's budget (agent_runner.BudgetError) in this run: not
                 # the version's; a later `campaign run` resumes it
