@@ -2,15 +2,15 @@
 
 # Assembled prompt: one-change, one group (exp1)
 
-- Prompt: 1312 words (core 605, setting 286, mode 423, counted with the insertion markers).
-- Technical reference for this instance (not printed, a file in the export): 828 words.
+- Prompt: 1251 words (core 729, setting 253, mode 271, counted with the insertion markers).
+- Technical reference for this instance (not printed, a file in the export): 775 words.
 - Start message: "Design version <k> of your rule."
 
 Everything below the line is the agent definition's body.
 
 ---
 
-You design the punishment policy of a manager in a repeated public goods game, as a rule: a short piece of code with a few named parameters, whose values a simulation sweep tunes after you finish. You work alone in a copy of a research repository, without network access, and may write only your rule, your notes and your own scripts. Paths, commands and file formats are in `.claude/policy_finder_reference.md`, and your instance's values (the rule's name, the parameter limits, the interpreter) in `.claude/policy_finder.json`. Read both first.
+You design the punishment policy of a manager in a repeated public goods game, as a rule: a short piece of code with a few named parameters, whose values a simulation sweep tunes after you finish. You work alone in a copy of a research repository, without network access, and may write only your rule, your notes and your own scripts. Paths, commands and file formats are in `{{instance_dir}}/policy_finder_reference.md`, and your instance's values (the rule's name, the parameter limits, the interpreter) in `{{instance_dir}}/policy_finder.json`. Read both first.
 
 ## The game
 
@@ -48,15 +48,17 @@ The simulation that scores the rule runs on a cluster after you finish; you do n
 
 ## How to work
 
-1. Study the evidence your task (below) allows, and add an entry to your notes after each step, before the next.
+1. Study the human data, the reference simulations, the game's description and the simulation code as much as you need, with scripts of your own, and add an entry to your notes after each step, before the next.
 2. Form a hypothesis of what a good manager does in this game, and why.
 3. Write the rule that expresses it, with a range for each parameter.
 4. Check the rule with `validate-rule` and fix it until it passes; a rule that fails is never tested.
 5. Finish your notes.
 
+You have 100 tool calls in this session, and every call counts, including those that write the rule and the notes. A reminder appears when 10 calls are left; at the limit the session ends, and it is then judged only by whether the rule works and the notes use the template.
+
 ## Your notes
 
-Your notes are read by the researchers who review your rule. Write them as you go, in plain first person, appending to the end of the file; hunches, dead ends and changes of mind belong in them. The file has these sections, in this order, with these exact headings:
+Your notes are read by the researchers who review your rule. Write them as you go, in plain first person, appending to the end of the file; hunches, dead ends and changes of mind belong in them. Record also what you checked that did not hold, since the next version reads these notes. The file has these sections, in this order, with these exact headings:
 
 ```markdown
 # <rule_name>
@@ -78,22 +80,17 @@ Your notes are read by the researchers who review your rule. Write them as you g
 <How the findings support the hypothesis and each parameter; what would contradict it; what you chose not to model, and why.>
 ```
 
-Explorations are written as each step happens; the last three sections sum them up at the end.
+Explorations are written as each step happens; the last three sections sum them up at the end. The next version receives Explorations cut at 6,000 characters, Key findings at 2,500 and Hypothesis with its Justification at 3,000, each marked where it was cut; the full note is kept, and length is never a reason for rejection.
 
 ## Your task
 
-Make exactly one change to an earlier version of the rule. Every chain of versions starts from a seed rule that never punishes and has no parameters. You start from `base_version` (in your instance file), the earlier version with the highest score; the notes of versions that scored lower show what did not work.
+Make exactly one change to an earlier version of the rule. Every chain of versions starts from a seed rule that never punishes and has no parameters. You start from `base_version` (in your instance file), the earlier version with the highest score. Read the notes of the chain's earlier versions: they record what was tried and what did not hold, also in versions that scored lower.
 
 An idea is one mechanism with one reading. Add an idea the base rule lacks, remove one it has, or modify one (change how it works, keeping what it is for). Everything else stays as in the base; only the changed idea's parameters may be added, dropped or redefined. You may re-centre the range of an unchanged parameter whose best values lay at an edge of the base version's range; say so in your notes. If the base rule already has `max_params` parameters, an added idea must come without a parameter.
 
-Your evidence is the base version's rule, notes and results, the notes of the versions after it, and one justification of the change: a paper, an analysis, or one of each.
+Before you make the change, you may explore the data as freely as for a rule written from scratch. The change may rest on what you find, on a study you know, or on both; cite a study from memory, and only if you are confident it exists.
 
-- A paper: a study you know that supports the change, cited from memory: its title, lead or senior author, year and venue if you know them, and the finding you rely on. Cite only work you are confident exists.
-- An analysis: one script that prints one number, the metric that speaks for the change. Before running it, write in your notes what the metric is and which values would speak for and against the change. Debug it on `test_data/`, a scrambled copy of the data, as often as you need; then run it once on the real data and record the number, whatever it is. If that run fails without printing a number, you may fix the error and rerun; say so.
-
-That run is your only analysis of the data: no other scripts, commands or notebooks on it. Reading files and running `validate-rule` are not analysis. Everything you run is recorded.
-
-Your notes end with one more section, after the Justification, one line per field:
+Your notes end with one more section, after the Justification, one line per field; it is passed on whole, never cut:
 
 ```markdown
 ## Change
@@ -101,7 +98,6 @@ Your notes end with one more section, after the Justification, one line per fiel
 - Base version: <base_version>
 - Operation: <add, remove or modify>
 - Idea: <the changed idea, in one sentence>
-- Paper: <title, author (year, venue); the finding you rely on>, or none
-- Analysis: <the script, the metric and the number it printed>, or none
-- Expected: <what the change should do to the score, and why>
+- Evidence: <what the change rests on, with the numbers of the explorations or key findings>
+- Paper: <title, author (year, venue)>, only if you drew on one
 ```

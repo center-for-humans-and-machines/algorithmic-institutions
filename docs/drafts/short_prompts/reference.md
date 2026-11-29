@@ -1,10 +1,10 @@
-<!-- Block D: the technical reference. Not printed in the supplement (or printed as an appendix to it). The export writes the part that applies to the instance to `.claude/policy_finder_reference.md`. A section between `<!-- only: X -->` and `<!-- end -->` is kept only for mode or setting X (one_change, zero_shot, exp1, exp2); everything else goes to every instance. -->
+<!-- Block D: the technical reference. Not printed in the supplement (or printed as an appendix to it). The export writes the part that applies to the instance to `{{instance_dir}}/policy_finder_reference.md`. A section between `<!-- only: X -->` and `<!-- end -->` is kept only for mode or setting X (one_change, zero_shot, exp1, exp2); everything else goes to every instance. -->
 
 # Technical reference
 
 ## Your instance
 
-`.claude/policy_finder.json` holds:
+`{{instance_dir}}/policy_finder.json` holds:
 
 - `name`: your instance; `version`: this version's number; `rule_name`: the name of this version's rule, `<name>` for version 1 and `<name>-v<k>` for version k.
 - `min_params`, `max_params`: the fewest and most parameters your rule may declare (equal values mean exactly that many; a `max_params` of null means no upper bound).
@@ -79,19 +79,15 @@ PYTHONPATH=src <python> -m aimanager validate-rule configs/managers/rule_based/<
 
 Your copy holds every earlier version of your instance: version 1 under `<name>`, version j under `<name>-v<j>`. Their files are read-only, except the shared scripts folder, which you may extend or rework.
 
-- `configs/managers/rule_based/<version>.yml` and `notes/policy_finder/<version>.md`: its rule and notes.
+- `configs/managers/rule_based/<version>.yml` and `notes/policy_finder/<version>.md`: its rule and notes (Explorations, Key findings and Hypothesis cut at their caps, each cut marked; the Change section whole).
 - `plots/simulation/policy_finder/<version>_sweep/`: the simulations of its rule.
   - `sweep.json`: every design point, with its `params` and its score (`pool`, `pool_se` its standard error, `members` the mean group size, or in exp1 the mean number of valid players per round, `n_episodes`).
   - `per_round_p<k>of<N>.parquet` (`per_round.parquet` for a sweep of one part): every point's games per round and player, in the format of the reference sims; `run` names the point (`... managed by <version>_s<index>`, followed by `_vs_ah` in exp2), and `episode` counts from 0 in each file.
   - `landscapes.json`: a smooth surface fitted to the points' scores. Per parameter (`params`): its `range`, `effect` (how far the fitted score moves along it) and `length_scale`; `peak`: where the surface is highest, and `at_edge`, the parameters whose best value sits at an end of their range; `profiles`: the fitted score along each parameter, the others held at the peak; `points`: the fitted score at each design point.
   - `final/`: the surface's peak simulated on fresh seeds with more episodes (`sweep.json`, `per_round.parquet`, plots). It is that version's score.
 - Version 1 is the seed rule (`punishment = th.zeros_like(c[..., -1])`, no parameters): its sweep is a single point and its `landscapes.json` holds that point's score, no fitted surface.
-
-## The analysis script
-
-Write it as `scripts/policy_finder/<name>/<rule_name>_analysis.py`. It takes the data root as its one argument and reads every file relative to it. `test_data/` holds a scrambled copy of every data file at the same path below it (`test_data/experiments/...`, `test_data/plots/simulation/...`, the earlier versions' sweeps included): the real columns and structure, a few games, values shuffled. Debug with `<python> <script> test_data`; run it once on the data with `<python> <script> .`.
 <!-- end -->
 
 ## When you finish
 
-End with a short report: <!-- only: zero_shot -->the hypothesis<!-- end --><!-- only: one_change -->the change (operation, idea, justification)<!-- end -->, each parameter's meaning and range, and the path to your notes.
+End with a short report: <!-- only: zero_shot -->the hypothesis<!-- end --><!-- only: one_change -->the change (operation, idea, evidence)<!-- end -->, each parameter's meaning and range, and the path to your notes.
