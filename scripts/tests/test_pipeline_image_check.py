@@ -123,6 +123,7 @@ def test_single_idea_version_1_is_the_seed(tmp_path, monkeypatch):
     (wt / ".claude").mkdir(parents=True)
     (wt / ".claude/policy_finder.json").write_text(json.dumps(
         {"rule_name": "pf-s", "version": 1, "mode": "single_idea"}))
+    monkeypatch.setattr(pl.cluster_proxy, "BACKEND", "local")  # DAIS's split
     v = pl.Version("pf-s")
     assert v.seeded
     monkeypatch.setattr(pl.agent_runner, "start", lambda *a: pytest.fail("agent started"))
@@ -150,6 +151,7 @@ def test_single_idea_version_1_is_the_seed(tmp_path, monkeypatch):
 
 def test_snapshots_go_only_when_scored(version, monkeypatch):
     removed = []
+    version.local = True  # DAIS removes its snapshots; Raven's are the server's
     monkeypatch.setattr(pl.cluster_proxy, "cleanup", lambda sha: removed.append(sha) or True)
     version.data["final_sha"] = "b" * 40
     version.state["done"] = list(pl.STEPS)
@@ -200,6 +202,7 @@ class FakePool:
 
 
 def test_killed_twice_mid_sweep_resumes(version, monkeypatch):
+    version.local = True
     pool = FakePool(kills=2, truncate={f"{pl.OUT_DIR}/pf-x_sweep_p3of4"})
     for name in ("submit", "wait", "lost", "fetch"):
         monkeypatch.setattr(pl.cluster_proxy, name, getattr(pool, name))
@@ -220,6 +223,7 @@ def test_the_split_is_of_the_real_design_and_kept(version, monkeypatch):
     import local_cluster
 
     monkeypatch.setattr(pl.cluster_proxy, "sweep_parts", local_cluster.sweep_parts)
+    version.local = True
     version.data.update(episodes={"sweep": 500, "final": 2000}, design_points=11)
     assert len(version.parts()) == 2 and version.data["parts_aligned"] is True
     monkeypatch.setenv("PF_LOCAL_PART_EPISODES", "1000")  # a resume keeps the split
@@ -228,6 +232,7 @@ def test_the_split_is_of_the_real_design_and_kept(version, monkeypatch):
 
 def test_jobs_dying_while_the_pipeline_runs_fail_the_version(version, monkeypatch):
     """Workers that die without a status every time are not rerun forever."""
+    version.local = True
     pool = FakePool(kills=0)
     pool.wait = lambda jobs: (pool.rounds.append(sorted(jobs)), pool.dead.update(jobs))
     for name in ("submit", "wait", "lost", "fetch"):

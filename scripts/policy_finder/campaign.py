@@ -460,12 +460,19 @@ class Campaign:
         self.save()
         return members
 
+    def open_weight(self):
+        """Harness opencode: the open-weight path. A Claude campaign keeps the
+        handover's state, log and summary (commit 324293f1): no effort or
+        size in its state, no size line."""
+        return self.settings["harness"] != "claude"
+
     def run(self):
-        self.check_effort()
-        self.save()
         total = 1 + self.settings["generations"]
-        self.log(f"{self.settings['n_fresh']} lineages, {total} generations, "
-                 f"mode {self.settings['mode']}")
+        if self.open_weight():
+            self.check_effort()
+            self.save()
+            self.log(f"{self.settings['n_fresh']} lineages, {total} generations, "
+                     f"mode {self.settings['mode']}")
         if self.settings["mode"] == "single_idea":
             return self.run_lineages(total)
         for index in range(total):
@@ -582,7 +589,7 @@ class Campaign:
                 tokens = {k: sum(((r.get("result") or {}).get("tokens") or {}).get(k) or 0
                                  for r in runs)
                           for k in ("input", "cache_read", "output")}
-                rows.append({
+                row = {
                     "generation": generation["index"], "name": m["name"],
                     "version": m["version"], "stem": stem_of(m["name"], m["version"]),
                     "status": state.get("status", "pending"),
@@ -595,10 +602,11 @@ class Campaign:
                     "n_points": score.get("n_points"),
                     "pools": score.get("pools"),
                     "agent_cost_usd": round(cost, 2),
-                    "agent_catalogue_usd": round(catalogue, 3),
-                    "agent_tokens": tokens,
                     "times": state.get("times", {}),
-                })
+                }
+                if self.open_weight():
+                    row.update(agent_catalogue_usd=round(catalogue, 3), agent_tokens=tokens)
+                rows.append(row)
         return rows
 
     def write_summary(self):
@@ -615,18 +623,18 @@ class Campaign:
         extra = "".join(f" {k} |" for k in rivals)
         gains = any(r.get("gain") is not None for r in rows)
         extra = (" gain over baseline |" if gains else "") + extra
-        opencode = self.settings["harness"] == "opencode"
+        opencode = self.open_weight()
         # Claude: the plan's API-equivalent cost; OpenCode: its own price
         # catalogue (not the endpoint's bill) and the tokens
         agent_head = (" agent: OpenCode catalogue $, tokens in / cached / out (k) |"
                       if opencode else " agent, API-equivalent $ |")
-        lines = [f"# Campaign {self.path.stem}", "",
-                 f"Size: {self.settings['n_fresh']} lineages x "
+        size = ([f"Size: {self.settings['n_fresh']} lineages x "
                  f"{1 + self.settings['generations']} generations; "
                  f"mode {self.settings['mode']}"
                  + (f", reasoning effort {self.state['reasoning_effort']}"
-                    if self.state.get("reasoning_effort") else ""),
-                 "",
+                    if self.state.get("reasoning_effort") else ""), ""]
+                if opencode else [])
+        lines = [f"# Campaign {self.path.stem}", "", *size,
                  f"| gen | version | status | GP peak | best of n |{extra}{agent_head}",
                  "|---|---|---|---|---|" + "---|" * (len(rivals) + gains) + "---|"]
         for r in rows:

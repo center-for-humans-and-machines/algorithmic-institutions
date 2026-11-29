@@ -394,8 +394,7 @@ def finish(run_id, log=print, harness="claude"):
             status = "failed"
         if why and status != "succeeded":
             error = "; ".join([*([error] if error else []), *why])
-    return {
-        **time_limits(),
+    record = {
         "run_id": run_id,
         "status": status,
         "exit_code": run.get("exit_code"),
@@ -408,9 +407,11 @@ def finish(run_id, log=print, harness="claude"):
         "report": (result or {}).get("result") or "",
         "models": ((result or {}).get("models") or [] if harness == "opencode"
                    else models(run_id)),
-        "harness": harness,
         "stderr_tail": logs.get("stderr", "")[-3000:],
     }
+    if harness == "claude":
+        return record  # the handover's record (commit 324293f1)
+    return {**time_limits(), **record, "harness": harness}
 
 
 #: PF_AGENT_BACKEND=apptainer: the agent as an Apptainer process on this node

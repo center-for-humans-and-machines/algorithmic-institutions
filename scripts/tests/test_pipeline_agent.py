@@ -259,6 +259,7 @@ def test_a_fit_cut_short_reruns_its_missing_sweep_parts(tmp_path, monkeypatch):
     conf.parent.mkdir(parents=True)
     conf.write_text(json.dumps({"name": name, "rule_name": stem, "version": 11,
                                 "harness": "opencode", "model": "q/c", "setting": "exp1"}))
+    monkeypatch.setattr(pl.cluster_proxy, "BACKEND", "local")
     state = json.loads((Path(__file__).parent / "fixtures/state_fit_without_parts.json")
                        .read_text())
     (tmp_path / f"worktrees/{stem}.state.json").write_text(json.dumps(state))

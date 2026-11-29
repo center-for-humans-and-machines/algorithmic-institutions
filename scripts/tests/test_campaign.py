@@ -261,16 +261,23 @@ def test_every_campaign_file_loads(tmp_path, monkeypatch):
         cm.Campaign(path, pf_runs=tmp_path)
 
 
+OPEN = {"harness": "opencode", "model": "m/m", "generations": 0}
+
+
 def test_a_campaign_runs_at_one_reasoning_effort(tmp_path, monkeypatch):
     monkeypatch.setenv("PF_REASONING_EFFORT", "high")
-    campaign, _ = make(tmp_path, monkeypatch, reasoning_effort="high")
+    campaign, _ = make(tmp_path, monkeypatch, reasoning_effort="high", **OPEN)
     campaign.run()
     assert campaign.state["reasoning_effort"] == "high"  # recorded in its state
     monkeypatch.setenv("PF_REASONING_EFFORT", "max")
     with pytest.raises(cm.CampaignError, match="reasoning_effort high"):
-        make(tmp_path, monkeypatch, reasoning_effort="high")[0].run()  # the file's
+        make(tmp_path, monkeypatch, reasoning_effort="high", **OPEN)[0].run()  # the file's
     with pytest.raises(cm.CampaignError, match="its state ran at reasoning effort high"):
-        make(tmp_path, monkeypatch)[0].run()  # a resume at another effort
+        make(tmp_path, monkeypatch, **OPEN)[0].run()  # a resume at another effort
+    # a Claude campaign records neither effort nor size (the handover's state)
+    claude, _ = make(tmp_path / "claude", monkeypatch)
+    claude.run()
+    assert set(claude.state) == {"generations"}
 
 
 def test_a_state_of_another_prefix_or_without_an_effort_is_refused(tmp_path, monkeypatch):
@@ -394,11 +401,12 @@ def test_the_single_idea_size_is_a_submissions(tmp_path, monkeypatch):
 
 
 def test_a_started_campaign_keeps_its_size(tmp_path, monkeypatch):
-    campaign, _ = make(tmp_path, monkeypatch, top_k=4, mode="single_idea")
+    opencode = {"harness": "opencode", "model": "m/m", "mode": "single_idea"}
+    campaign, _ = make(tmp_path, monkeypatch, top_k=4, **opencode)
     campaign.run()
     assert campaign.state["size"] == {"lineages": 4, "generations": 2}
     with pytest.raises(cm.CampaignError, match="ran with 4 lineages and 2 generations"):
-        make(tmp_path, monkeypatch, top_k=4, mode="single_idea", generations=3)[0].run()
+        make(tmp_path, monkeypatch, top_k=4, generations=3, **opencode)[0].run()
 
 
 def test_the_single_idea_files_require_high_on_a_model_with_efforts(tmp_path, monkeypatch):

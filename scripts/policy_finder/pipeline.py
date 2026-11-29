@@ -175,6 +175,10 @@ class Version:
         self.seeded = self.conf.get("mode") == "single_idea" and self.version == 1
         # the agent's harness (agent_runner.py): claude, or opencode with `model`
         self.harness = self.conf.get("harness", "claude")
+        # the sims on DAIS (cluster_proxy's local backend) rather than Raven.
+        # With harness claude on Raven every step runs as at the handover
+        # (commit 324293f1); test_handover_path.py compares them
+        self.local = cluster_proxy.BACKEND == "local"
         self.rule = f"configs/managers/rule_based/{self.stem}.yml"
         self.sweep = f"{OUT_DIR}/{self.stem}_sweep"
         self.final = f"{self.sweep}/final"
@@ -242,13 +246,15 @@ class Version:
         # a POSIX lock: GPFS honours it across nodes (flock it may not). It
         # is held by this process until it exits; nothing else here opens
         # the file (closing any descriptor of it would release the lock)
+        # (on DAIS, where flock on GPFS may not exclude across nodes)
         self.lock_path = self.wt_root / f"{self.stem}.lock"
         self._lock = open(self.lock_path, "w")
+        lock = fcntl.lockf if self.local else fcntl.flock
         try:
-            fcntl.lockf(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+            lock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:  # BlockingIOError from flock
             self.log("another pipeline runs this version: waiting for it")
-            fcntl.lockf(self._lock, fcntl.LOCK_EX)
+            lock(self._lock, fcntl.LOCK_EX)
             self.state = json.loads(self.state_path.read_text())
         if self.state["status"] in ("scored", "failed"):
             self.log(f"already {self.state['status']}")
@@ -279,7 +285,8 @@ class Version:
                 self.save()
             self.state["status"] = "scored"
             self.log(f"scored: {json.dumps(self.data.get('score'))}")
-            self.release_snapshots()
+            if self.local:
+                self.release_snapshots()
         except Failed as e:
             self.state["status"] = "failed"
             self.state["error"] = str(e)[-6000:]
@@ -346,10 +353,12 @@ class Version:
                     # run (failed, expired, lost, on a failing endpoint, or one
                     # whose start failed after its worker was launched) may
                     # have written into this one
-                    if (attempts or self.data.get("limited_runs")
-                            or self.data.get("lost_runs")
-                            or self.data.get("endpoint_runs")
-                            or self.data.get("agent_starts")):
+                    again = attempts or self.data.get("limited_runs")
+                    if self.harness != "claude":
+                        again = (again or self.data.get("lost_runs")
+                                 or self.data.get("endpoint_runs")
+                                 or self.data.get("agent_starts"))
+                    if again:
                         # a fresh copy for the retry: the failed run may have written
                         export_instance.build(self.wt, MAIN, self.exports)
                     if self.harness == "claude":
@@ -358,8 +367,9 @@ class Version:
                     elif not agent_runner.MAX_USAGE and not self.conf.get("base_url"):
                         self.log("WARNING: PF_OPENROUTER_MAX_USAGE is not set: no spend"
                                  " cap before this agent starts")
-                    self.data["agent_starts"] = self.data.get("agent_starts", 0) + 1
-                    self.save()
+                    if self.harness != "claude":
+                        self.data["agent_starts"] = self.data.get("agent_starts", 0) + 1
+                        self.save()
                     run_id = agent_runner.start(self.stem, write_dirs, self.data["prompt"],
                                                 harness=self.harness)
                     self.data["agent_current"] = run_id
@@ -382,7 +392,8 @@ class Version:
                     self.save()
                     raise
             report = record.pop("report")
-            record["transcripts"] = self.keep_transcripts(run_id)
+            if self.harness != "claude":
+                record["transcripts"] = self.keep_transcripts(run_id)
             if record["status"] == "lost":
                 # the run ended with the job that ran it (agent_apptainer.py):
                 # not one of the agent's attempts; a fresh run takes its place
@@ -563,9 +574,16 @@ class Version:
         return self.conf.get("sobol_points", 256)
 
     def parts(self):
-        # the backend's split (cluster_proxy.sweep_parts) of the real design
-        # (step_sweep_config counts it), kept in the state so that a resumed
-        # version keeps its parts
+        if not self.local:  # Raven: the handover's split of sobol_points
+            sobol = self.conf.get("sobol_points", 256)
+            per_point = self.pairings() * self.data["episodes"]["sweep"]
+            n = -(-sobol * per_point // MAX_JOB_EPISODES)
+            if n == 1:
+                return [f"{self.stem}_sweep"]
+            return [f"{self.stem}_sweep_p{k}of{n}" for k in range(1, n + 1)]
+        # DAIS: the backend's split (cluster_proxy.sweep_parts) of the real
+        # design (step_sweep_config counts it), kept in the state so that a
+        # resumed version keeps its parts
         if "n_parts" not in self.data:
             per_point = self.pairings() * self.data["episodes"]["sweep"]
             points = self.data.get("design_points") or self.design_points()
@@ -576,12 +594,12 @@ class Version:
             return [f"{self.stem}_sweep"]
         return [f"{self.stem}_sweep_p{k}of{n}" for k in range(1, n + 1)]
 
-    def _generate_sweep(self, *extra):
+    def _generate_sweep(self, n_parts, *extra):
         upper = self.conf["max_params"]
         self.py(
             "generate_sim_config.py", "--root", self.wt, "--config", self.wt / self.rule,
             "--sobol-points", self.conf.get("sobol_points", 256),
-            "--n-episodes", self.data["episodes"]["sweep"],
+            "--n-episodes", self.data["episodes"]["sweep"], "--n-parts", n_parts,
             "--min-params", self.conf["min_params"],
             "--max-params", "none" if upper is None else upper,
             "--setting", self.setting, *extra,
@@ -593,7 +611,7 @@ class Version:
         sweep config generate_sim_config.py writes for it whole."""
         whole = self.wt_root / f"{self.stem}.design.yml"
         try:
-            self._generate_sweep("--n-parts", 1, "--out", whole)
+            self._generate_sweep(1, "--out", whole)
             managers = yaml.safe_load(whole.read_text())["managers"]
         finally:
             whole.unlink(missing_ok=True)
@@ -601,9 +619,9 @@ class Version:
         return sum(1 for name in managers if pattern.match(name))
 
     def step_sweep_config(self):
-        if "n_parts" not in self.data:
+        if self.local and "n_parts" not in self.data:
             self.data["design_points"] = self.count_design()
-        self._generate_sweep("--n-parts", len(self.parts()))
+        self._generate_sweep(len(self.parts()))
         configs = [f"{CONFIG_DIR}/{p}.yml" for p in self.parts()]
         self.data["sweep_commit"] = self.commit(configs, "sweep configs")
 
@@ -680,6 +698,16 @@ class Version:
         """Submit each config not yet submitted (ids kept in data[key]), wait;
         jobs lost with their runner are resubmitted together, until none is."""
         jobs = self.data.setdefault(key, {})
+        if not self.local:  # Raven: the handover's
+            for config in configs:
+                if config not in jobs:
+                    jobs[config] = [cluster_proxy.submit(config, sha, run_group=self.stem)]
+                    self.save()
+                    self.log(f"submitted {config}: job {jobs[config][-1]}")
+            pending = [j[-1] for j in jobs.values()]
+            self.log(f"waiting for jobs {pending}")
+            cluster_proxy.wait(pending)
+            return
         while True:
             for config in configs:
                 self._drop_lost(key, config)  # lost before this run (a resume)
@@ -750,6 +778,37 @@ class Version:
             cluster_proxy.wait([jobs[c][-1] for c, _, _ in missing])
             todo = missing
 
+    def _fetch(self, key, sha, config, remote, local):
+        """Raven (the handover's): fetch one sim's output; rerun its job once
+        if it has no sweep.json.
+
+        Only a job that left no output (or no sweep.json) is rerun; a fetch
+        that could not run (Raven unreachable) raises ClusterError, resumable,
+        and costs no job attempt.
+        """
+        jobs = self.data[key]
+        while True:
+            try:
+                size = cluster_proxy.fetch(sha, remote, local, key=f"{self.stem}/{Path(remote).name}")
+                self.log(f"fetched {remote}: {size / 1e6:.1f} MB")
+            except cluster_proxy.NoOutput as e:
+                self.log(f"{e}")
+            if (Path(local) / "sweep.json").exists():
+                return
+            if len(jobs[config]) >= JOB_ATTEMPTS:
+                raise Failed(f"{config} wrote no sweep.json in {JOB_ATTEMPTS} jobs {jobs[config]}")
+            jobs[config].append(cluster_proxy.submit(config, sha, run_group=self.stem))
+            self.save()
+            self.log(f"resubmitted {config}: job {jobs[config][-1]}")
+            cluster_proxy.wait([jobs[config][-1]])
+
+    def _fetch_each(self, key, sha, items):
+        """Each sim's output: _fetch_all on DAIS, _fetch one by one on Raven."""
+        if self.local:
+            return self._fetch_all(key, sha, items)
+        for config, remote, local in items:
+            self._fetch(key, sha, config, remote, local)
+
     def _rule_code_error(self, configs):
         """rule_code_error over every job of the failed `configs` (the local
         backend's sim logs; None on another backend)."""
@@ -781,16 +840,29 @@ class Version:
         self._jobs("sweep_jobs", self.data["sweep_sha"], configs)
 
     def step_sweep_fetch(self):
-        self._fetch_all("sweep_jobs", self.data["sweep_sha"], [
+        self._fetch_each("sweep_jobs", self.data["sweep_sha"], [
             (f"{CONFIG_DIR}/{part}.yml", f"{OUT_DIR}/{part}", self.part_dir(part))
             for part in self.parts()])
 
     def step_fit(self):
-        """Merge the parts, fit, commit; the parts are removed only after the
-        commit, so a fit cut short (a job killed) runs again from them. Parts missing on a resume (removed
-        by an older pipeline before its fit was done) are fetched or rerun,
-        as sweep_fetch does."""
+        """Merge the parts, fit, commit. On DAIS the parts are removed only
+        after the commit, so a fit cut short (a job killed) runs again from
+        them; parts missing on a resume (removed by an older pipeline before
+        its fit was done) are fetched or rerun, as sweep_fetch does."""
         parts = self.parts()
+        if not self.local:  # Raven: the handover's
+            if len(parts) > 1:
+                self.py("merge_sweeps.py", *[self.part_dir(p) for p in parts],
+                        "--out", self.wt / self.sweep / "sweep.json")
+                for part in parts:
+                    source = self.part_dir(part) / "per_round.parquet"
+                    if source.exists():
+                        shutil.move(source, self.wt / self.sweep /
+                                    f"per_round_{part.rsplit('_sweep_', 1)[1]}.parquet")
+                shutil.rmtree(self.wt_root / f"{self.stem}.sweep_parts", ignore_errors=True)
+            self.py("fit_surrogate.py", self.wt / self.sweep)
+            self.data["fit_commit"] = self.commit([self.sweep], "sweep")
+            return
         if len(parts) > 1:
             items = [(f"{CONFIG_DIR}/{part}.yml", f"{OUT_DIR}/{part}", self.part_dir(part))
                      for part in parts]
@@ -830,7 +902,7 @@ class Version:
                    [f"{CONFIG_DIR}/{self.stem}_sweep_final.yml"])
 
     def step_final_fetch(self):
-        self._fetch_all("final_jobs", self.data["final_sha"], [
+        self._fetch_each("final_jobs", self.data["final_sha"], [
             (f"{CONFIG_DIR}/{self.stem}_sweep_final.yml", self.final, self.wt / self.final)])
         self.py("generate_sim_config.py", "--score-final", self.wt / self.final / "sweep.json")
         final = json.loads((self.wt / self.final / "sweep.json").read_text())
