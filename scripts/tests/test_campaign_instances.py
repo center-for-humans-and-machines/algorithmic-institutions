@@ -68,7 +68,7 @@ def start_all(campaign):
 def test_instances_started_at_once_all_come_up(clone):
     repo, campaign = clone
     # the set-ups do not overlap (on local disks they rarely collide anyway;
-    # on DAIS's GPFS two in 2 collided, job 1001461's smoke)
+    # on DAIS's GPFS two collided in package B's check)
     lock, active, most = campaign.instance_lock, [0], [0]
 
     @contextlib.contextmanager
