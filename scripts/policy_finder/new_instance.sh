@@ -32,14 +32,17 @@
 # scripts/policy_finder/seeds/, written without an agent, and every later
 # version one changed idea of the instance's best earlier version, with the
 # agent of .claude/agents/policy-finder-single-idea.md (exp2) or
-# policy-finder-exp1-single-idea.md (exp1); an instance keeps its mode across
-# versions.
+# policy-finder-exp1-single-idea.md (exp1), or on the open-weight path the
+# one-change prompt of scripts/policy_finder/prompts/; an instance keeps its
+# mode across versions.
 # --harness opencode runs the agent with OpenCode on the OpenRouter model
 # --model (an OpenRouter id such as qwen/qwen3-coder-next), routed to
 # --providers in that order if given (agent_runner.py); a later version keeps
 # them unless they are given again. --base-url points the agent at an
 # OpenAI-compatible server of our own instead (the DAIS job's vLLM; --model
-# is then the served name; instance_settings.py).
+# is then the served name; instance_settings.py). The open-weight path
+# (harness opencode) takes 0 to 5 params in both modes, which its prompts
+# print: those are its defaults, and instance_settings.py refuses others.
 #
 # --iterate-on <name> starts the next version of an existing instance on its
 # own branch and worktree instead: the worktree must be clean and its current
@@ -80,6 +83,7 @@ PARAMS_GIVEN=0
 SOBOL_GIVEN=0
 AFTER_FAILURE=0
 HARNESS_ARGS=()
+HARNESS=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --iterate-on) [[ -z "$NAME" ]] || usage; ITERATE=1; NAME="${2:-}"; shift 2 ;;
@@ -90,7 +94,9 @@ while [[ $# -gt 0 ]]; do
         --setting) SETTING="${2:-}"; SETTING_GIVEN=1; shift 2 ;;
         --mode) MODE="${2:-}"; shift 2 ;;
         --after-failure) AFTER_FAILURE=1; shift ;;
-        --harness|--model|--providers|--base-url) HARNESS_ARGS+=("$1" "${2:-}"); shift 2 ;;
+        --harness|--model|--providers|--base-url)
+            [[ "$1" != --harness ]] || HARNESS="${2:-}"
+            HARNESS_ARGS+=("$1" "${2:-}"); shift 2 ;;
         -h|--help) usage ;;
         -*) echo "unknown option: $1" >&2; usage ;;
         *) [[ -z "$NAME" ]] || usage; NAME="$1"; shift ;;
@@ -144,12 +150,12 @@ if [[ "$ITERATE" == 1 ]]; then
     WT="$(cd "$WT" && pwd -P)"
     git -C "$MAIN" worktree lock --reason "policy finder: outside the command server's view" "$WT" 2>/dev/null || true
     { read -r PREV_VERSION; read -r PREV_STEM; read -r PREV_SOBOL; read -r PREV_SETTING
-      read -r MODE; } < <(
+      read -r MODE; read -r PREV_HARNESS; } < <(
         python3 -c 'import json, sys
 c = json.load(open(sys.argv[1]))
 print(c.get("version", 1), c.get("rule_name") or sys.argv[2],
       c.get("sobol_points", 256), c.get("setting", "exp2"), c.get("mode", "free"),
-      sep="\n")' "$WT/.claude/policy_finder.json" "$NAME"
+      c.get("harness", "claude"), sep="\n")' "$WT/.claude/policy_finder.json" "$NAME"
     )
     # an instance keeps its game and its mode across versions
     if [[ "$SETTING_GIVEN" == 1 && "$SETTING" != "$PREV_SETTING" ]]; then
@@ -180,6 +186,7 @@ print(c.get("version", 1), c.get("rule_name") or sys.argv[2],
         echo "cannot merge $BASE into $BRANCH" >&2
         exit 1
     fi
+    HARNESS="${HARNESS:-$PREV_HARNESS}"
     if [[ "$PARAMS_GIVEN" == 0 ]]; then
         MIN_PARAMS=1
         MAX_PARAMS=none
@@ -198,6 +205,11 @@ else
     # `git worktree prune` after each snapshot: a locked worktree is kept
     git -C "$MAIN" worktree lock --reason "policy finder: outside the command server's view" "$WT"
     VERSION=1
+fi
+# the open-weight path's limits, which its prompts print
+if [[ "$HARNESS" == opencode && "$PARAMS_GIVEN" == 0 ]]; then
+    MIN_PARAMS=0
+    MAX_PARAMS=5
 fi
 # only what the agent may see (an earlier version's worktree is stripped too)
 grep -v '^#' "$MAIN/scripts/policy_finder/instance_paths" \

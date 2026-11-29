@@ -376,99 +376,84 @@ def test_no_upper_param_bound(repo):
     assert result.returncode == 0, result.stderr
 
 
-# -- single-idea instances: the Change section ---------------------------------
+# -- the notes' template: the open-weight path and single-idea mode ----------
 
+OPEN_NOTES = """# {stem}
+
+## Explorations
+
+1. Contributions by round.
+
+## Findings
+
+1. They rise.
+{change}
+## Rule
+
+Punish early.
+
+## Rationale
+
+Finding 1.
+"""
 CHANGE = """
 ## Change
 
 - Base version: probe1
-- Operation: add
-- Idea: stop punishing after a set round
-- Justification: paper
-- Paper: Fehr, E. and Gaechter, S. (2000). Cooperation and Punishment in Public Goods Experiments. American Economic Review.
-- Claim: punishment raises contributions in later rounds
-- Analysis: none
-- Expected: a higher pool, since late punishment cannot repay itself
+- Operation: replace
+- What changed: a cap instead of a slope
 """
 
 
-def _single_idea_v2(main, wt, change):
-    _version_1_done(main, wt)
-    _version_2(wt, mode="single_idea", base_version=NAME)
-    write_v2(wt)
-    notes = wt / f"notes/policy_finder/{NAME}-v2.md"
-    notes.write_text(NOTES_TEXT + change)
+def _open_weight(main, wt, notes, **conf):
+    """An open-weight instance's version 2 (single-idea) or 1 (zero-shot)."""
+    if conf.get("mode") == "single_idea":
+        _version_1_done(main, wt)
+        _version_2(wt, harness="opencode", base_version=NAME, **conf)
+        stem = f"{NAME}-v2"
+    else:
+        config = json.loads((wt / ".claude/policy_finder.json").read_text())
+        (wt / ".claude/policy_finder.json").write_text(
+            json.dumps({**config, "harness": "opencode", **conf}))
+        stem = NAME
+    (wt / f"configs/managers/rule_based/{stem}.yml").write_text(RULE_TEXT)
+    (wt / f"notes/policy_finder/{stem}.md").parent.mkdir(parents=True, exist_ok=True)
+    (wt / f"notes/policy_finder/{stem}.md").write_text(notes.format(stem=stem))
 
 
-def test_single_idea_change_passes(repo):
+@pytest.mark.parametrize("mode, change", [("free", ""), ("single_idea", CHANGE)])
+def test_open_weight_notes_pass(repo, mode, change):
     main, wt = repo
-    _single_idea_v2(main, wt, CHANGE)
+    _open_weight(main, wt, OPEN_NOTES.replace("{change}", change), mode=mode)
     result = check(main)
     assert result.returncode == 0, result.stderr
 
 
-def test_single_idea_analysis_passes(repo):
+@pytest.mark.parametrize("mode, notes, reason", [
+    ("free", NOTES_TEXT, "no section '## Findings'"),
+    ("single_idea", OPEN_NOTES.replace("{change}", ""), "no section '## Change'"),
+    ("single_idea", OPEN_NOTES.replace("{change}", "\n## Change\n"),
+     "the section '## Change' is empty"),
+    ("free", OPEN_NOTES.replace("{change}", "").replace("Finding 1.\n", ""),
+     "the section '## Rationale' is empty"),
+])
+def test_open_weight_notes_rejected(repo, mode, notes, reason):
     main, wt = repo
-    change = (
-        CHANGE.replace("Justification: paper", "Justification: analysis")
-        .replace("- Paper: Fehr", "- Paper: none\n- Was: Fehr")
-        .replace("Analysis: none", "Analysis: slope.py, return per point, 0.26")
-    )
-    _single_idea_v2(main, wt, change)
-    result = check(main)
-    assert result.returncode == 0, result.stderr
-
-
-@pytest.mark.parametrize(
-    "old, new, reason",
-    [
-        ("## Change\n", "", "needs the section '## Change'"),
-        ("Base version: probe1", "Base version: probe1-v3", "must name probe1"),
-        ("Operation: add", "Operation: rewrite", "no change stated"),
-        ("Operation: add", "Operation: add and modify", "several changes"),
-        ("- Operation: add", "- Operation: add\n- Operation: remove", "several changes"),
-        ("Idea: stop punishing after a set round", "Idea:", "'- Idea:' is empty"),
-        ("- Paper: Fehr, E. and Gaechter, S. (2000). Cooperation and Punishment in"
-         " Public Goods Experiments. American Economic Review.", "- Paper: none",
-         "no justification"),
-    ],
-)
-def test_single_idea_change_rejected(repo, old, new, reason):
-    main, wt = repo
-    assert old in CHANGE
-    _single_idea_v2(main, wt, CHANGE.replace(old, new))
+    _open_weight(main, wt, notes, mode=mode)
     result = check(main)
     assert result.returncode == 1
     assert reason in result.stderr
 
 
-@pytest.mark.parametrize("old, new", [
-    # the layouts the open-weight agents wrote (change_note.py), and a
-    # reference given as a title and an author, with no claim
-    ("Justification: paper", "Justification: intuition"),
-    ("Justification: paper", "Justification: both"),
-    ("Claim: punishment raises contributions in later rounds", "Claim: none"),
-    ("- Paper: Fehr, E. and Gaechter, S. (2000). Cooperation and Punishment in Public"
-     " Goods Experiments. American Economic Review.",
-     "- Paper: Fehr, Cooperation and Punishment in Public Goods Experiments"),
-    ("- Base version: probe1", "- **Base version:** `probe1` (the seed)"),
-])
-def test_single_idea_loose_layouts_pass(repo, old, new):
+@pytest.mark.parametrize("change, ok", [("\n## Change\n\nAnything.\n", True), ("", False)])
+def test_claude_single_idea_needs_the_change_heading(repo, change, ok):
+    """The handover-style headings; only the heading of Change is checked."""
     main, wt = repo
-    assert old in CHANGE
-    _single_idea_v2(main, wt, CHANGE.replace(old, new))
-    result = check(main)
-    assert result.returncode == 0, result.stderr
-
-
-def test_single_idea_both_passes(repo):
-    main, wt = repo
-    change = CHANGE.replace("Justification: paper", "Justification: both").replace(
-        "Analysis: none", "Analysis: slope.py, return per point, 0.26"
-    )
-    _single_idea_v2(main, wt, change)
-    result = check(main)
-    assert result.returncode == 0, result.stderr
+    _version_1_done(main, wt)
+    _version_2(wt, mode="single_idea", base_version=NAME)
+    write_v2(wt)
+    (wt / f"notes/policy_finder/{NAME}-v2.md").write_text(NOTES_TEXT + change)
+    assert (check(main).returncode == 0) == ok
 
 
 def test_free_instance_needs_no_change_section(repo):

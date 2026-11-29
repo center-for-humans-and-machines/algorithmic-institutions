@@ -4,7 +4,9 @@ import gzip
 import importlib.util
 import json
 import os
+import shutil
 import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -88,13 +90,38 @@ def test_interim_text_then_an_error_fails():
     ({"agent": "build"}, 0, "", None, "ran agent build"),
     ({"final_error": {"name": "APIError"}}, 0, "", None, "ended in an error"),
     ({}, 0, "", '{"name": "APIError"}', "reported an error"),
-    ({"result": "  "}, 0, "", None, "no assistant text"),
     ({"models": ["openrouter/other/m"]}, 0, "", None, "not openrouter/q/c"),
 ])
 def test_failures(change, code, stderr, event, reason):
     assert oc.failures(GOOD, 0, "", "openrouter/q/c", None) == []
     why = oc.failures({**GOOD, **change}, code, stderr, "openrouter/q/c", event)
     assert len(why) == 1 and reason in why[0]
+
+
+@pytest.mark.parametrize("ended", oc.LIMITS)
+def test_a_limit_is_no_failure(ended):
+    """At a limit, OpenCode's exit, the final error and a missing report are
+    what the stop causes: the pipeline judges the notes and the rule."""
+    stopped = {**GOOD, "result": "", "final_error": {"name": "MessageAbortedError"}}
+    assert oc.failures(stopped, 1, "", "openrouter/q/c", '{"name": "x"}', ended=ended) == []
+    # the harness's own failures stay
+    assert oc.failures({**stopped, "models": ["openrouter/o/m"]}, 1, "", "openrouter/q/c",
+                       None, ended=ended)
+
+
+@pytest.mark.parametrize("summary, timed_out, overflow, loop, ended", [
+    (GOOD, False, None, None, "finished"),
+    ({**GOOD, "final_error": {"name": "APIError"}}, False, None, None, "error"),
+    ({**GOOD, "tool_budget": {"ended": True}}, True, None, {"x": 1}, "tool_budget"),
+    (GOOD, True, None, {"x": 1}, "loop_guard"),
+    (GOOD, True, {"recovered": False}, None, "time_limit"),
+    ({**GOOD, "final_error": {"name": "ContextOverflowError"}}, False,
+     {"recovered": False}, None, "context_overflow"),
+    (GOOD, False, {"recovered": True}, None, "finished"),
+    ({**GOOD, "final_finish": "length"}, False, None, None, "output_limit"),
+])
+def test_ended_by(summary, timed_out, overflow, loop, ended):
+    assert oc.ended_by(summary, timed_out, overflow, loop) == ended
 
 
 def test_a_local_model_is_compared_by_its_served_name():
@@ -127,6 +154,20 @@ if sys.argv[1] == "run" and mode == "replay":  # a real run's events, exit 1
     sys.exit(1)
 if sys.argv[1] == "export" and mode == "replay":
     print(open(os.environ["FAKE_SESSION"]).read())
+    sys.exit(0)
+if sys.argv[1] == "run" and mode == "budget":  # the plugin ended it at the budget
+    open(os.environ["FAKE_PROMPT"], "w").write(sys.argv[-1])
+    for i in range(3):
+        print(json.dumps({"type": "tool_use", "sessionID": "ses_1",
+                          "part": {"tool": "bash", "state": {"status": "completed"}}}))
+    json.dump({"budget": 3, "warn_left": 1, "calls": 3, "refused": 1, "ended": True,
+               "end_reason": "tool budget"}, open(os.environ["PF_TOOL_BUDGET_STATE"], "w"))
+    sys.exit(1)  # OpenCode exits 1 after the abort
+if sys.argv[1] == "export" and mode == "budget":
+    print(json.dumps({"info": {"agent": "policy-finder"}, "messages": [
+        {"info": {"role": "assistant", "providerID": "openrouter", "modelID": "q/c",
+                  "error": {"name": "MessageAbortedError", "data": {"message": "Aborted"}},
+                  "tokens": {"input": 5, "output": 1}}, "parts": []}]}))
     sys.exit(0)
 if sys.argv[1] == "run":
     print(json.dumps({"type": "step_start", "sessionID": "ses_1", "text": key}), flush=True)
@@ -198,8 +239,8 @@ def test_main_success_redacts_everything(fake, capsys):
 
 @pytest.mark.parametrize("mode, reason", [
     ("exit1", "exited with 1"),
-    ("noexport", "no assistant text"),
-    ("badexport", "no assistant text"),
+    ("noexport", "not openrouter/q/c"),
+    ("badexport", "not openrouter/q/c"),
 ])
 def test_main_failures_exit_non_zero(fake, capsys, mode, reason):
     run, out, repo, data = fake
@@ -210,10 +251,12 @@ def test_main_failures_exit_non_zero(fake, capsys, mode, reason):
 
 
 def test_main_timeout_kills_and_still_redacts(fake, capsys):
+    """The time limit ends the session, and is no failure (ended_by)."""
     run, out, repo, data = fake
-    assert run("hang", "--timeout", "1") == 124
+    assert run("hang", "--timeout", "1") == 0
     s = _summary(capsys)
-    assert s["timed_out"] and any("exited with 124" in f for f in s["failures"])
+    assert s["timed_out"] and s["ended_by"] == "time_limit" and s["failures"] == []
+    assert s["opencode_exit_code"] == 124
     _clean(out, repo, data)
 
 
@@ -440,7 +483,7 @@ def test_an_overflow_is_recorded_with_whether_opencode_recovered(name, tmp_path)
 
 
 @pytest.mark.parametrize("name", ["check", "qwen"])
-def test_an_overflow_is_a_failed_attempt_with_its_reason(name, fake, capsys, monkeypatch):
+def test_a_recovered_overflow_is_recorded_not_a_failure(name, fake, capsys, monkeypatch):
     # the whole runner (main), a fake OpenCode replaying the real run
     run, out, repo, data = fake
     fixture = json.loads((FIXTURES / f"opencode_overflow_recovered_{name}.json").read_text())
@@ -453,24 +496,23 @@ def test_an_overflow_is_a_failed_attempt_with_its_reason(name, fake, capsys, mon
     session.write_text(json.dumps(fixture["session"]))
     monkeypatch.setenv("FAKE_EVENTS", str(events))
     monkeypatch.setenv("FAKE_SESSION", str(session))
-    code = run("replay")
+    run("replay")
     summary = _summary(capsys)
-    assert code == 1 and summary["is_error"]
     assert summary["overflow"] == {"overflows": 1, "recovered": True}
-    assert any("refused a request past its context" in f and "recovered" in f
-               for f in summary["failures"])
+    assert summary["ended_by"] != "context_overflow"
+    assert not any("context" in f for f in summary["failures"])
 
 
-def test_a_step_at_the_output_limit_is_a_failed_attempt():
+def test_a_step_at_the_output_limit_ends_the_session_and_is_no_failure():
     session = {"info": {"agent": "policy-finder"}, "messages": [
         {"info": {"role": "user"}, "parts": [{"type": "text", "text": "Design."}]},
         {"info": {"role": "assistant", "providerID": "local", "modelID": "m",
                   "finish": "length", "tokens": {"input": 5, "output": 32000}},
          "parts": [{"type": "text", "text": "Let me think about the rule ..."}]}]}
     summary = oc.summarize(session)
-    assert summary["length_stops"] == 1
-    why = oc.failures(summary, 0, "", "local/m", None)
-    assert any("output limit" in f for f in why)
+    assert summary["length_stops"] == 1 and summary["final_finish"] == "length"
+    assert oc.ended_by(summary) == "output_limit"
+    assert oc.failures(summary, 0, "", "local/m", None, ended="output_limit") == []
 
 
 def test_the_output_cap_is_the_models_output_limit(fake, capsys):
@@ -537,7 +579,7 @@ def test_retries_that_recover_and_repeated_successes_do_not_trip():
     assert first_trip([step] + [bad] * 25 + [step, bad, step, bad])[1]["steps"] == 3
 
 
-def test_a_looping_run_is_stopped_and_fails_with_its_reason(fake, capsys, monkeypatch):
+def test_a_looping_run_is_stopped_and_ended_by_the_loop_guard(fake, capsys, monkeypatch):
     run, out, repo, data = fake
     events = out.parent / "replay_events.jsonl"
     events.parent.mkdir(parents=True, exist_ok=True)
@@ -545,14 +587,16 @@ def test_a_looping_run_is_stopped_and_fails_with_its_reason(fake, capsys, monkey
     monkeypatch.setenv("FAKE_EVENTS", str(events))
     monkeypatch.setenv("FAKE_HANG", "1")
     started = time.monotonic()
-    code = run("replay", "--timeout", "50")
+    run("replay", "--timeout", "50")
     s = _summary(capsys)
     assert time.monotonic() - started < 30  # stopped, not at the time limit
-    assert code == 128 + signal.SIGTERM and not s.get("timed_out")
+    assert s["opencode_exit_code"] == 128 + signal.SIGTERM and not s.get("timed_out")
     assert s["tool_loop"]["tool"] == "write" and s["tool_loop"]["repeats"] == 20
     assert s["tool_loop"]["steps"] == 20
-    assert any(f.startswith("stopped in a loop: 20 consecutive `write` calls")
-               for f in s["failures"])
+    # a limit: judged by what it wrote; the stop itself is no failure (the
+    # fake exports no session, which is one)
+    assert s["ended_by"] == "loop_guard"
+    assert not any("loop" in f or "exited" in f for f in s["failures"])
     _clean(out, repo, data)
 
 
@@ -572,3 +616,81 @@ def test_a_malformed_event_is_skipped_and_the_watch_goes_on(tmp_path):
         code = oc.run_watched([sys.executable, "-c", script], 30, str(events), watch,
                               poll=0.2, stdout=out)
     assert code == 128 + signal.SIGTERM and watch.tripped["repeats"] == 20
+
+
+
+def test_a_session_ended_at_the_tool_budget_is_a_normal_end(fake, capsys, monkeypatch,
+                                                            tmp_path):
+    run, out, repo, data = fake
+    monkeypatch.setenv("FAKE_PROMPT", str(tmp_path / "prompt.txt"))
+    assert run("budget", "--tool-budget", "3", "--tool-warn", "1") == 0
+    s = _summary(capsys)
+    assert s["failures"] == [] and not s["is_error"]
+    assert s["tool_budget"]["ended"] and s["tool_budget"]["reached"]
+    assert s["tool_budget"]["tool_events"] == 3 and s["opencode_exit_code"] == 1
+    assert s["ended_by"] == "tool_budget"
+    # the agent's prompt states the budget (prompts/core.md): nothing is added
+    assert (tmp_path / "prompt.txt").read_text() == "Design."
+
+
+def test_the_budget_is_on_by_default_and_0_switches_it_off(fake, capsys):
+    run, out, repo, data = fake
+    assert run("ok") == 0
+    assert "no state" in _summary(capsys)["tool_budget"]["error"]  # the fake runs no plugin
+    assert run("ok", "--tool-budget", "0") == 0
+    assert "tool_budget" not in _summary(capsys)
+
+
+PLUGIN = Path(__file__).resolve().parents[1] / "policy_finder/opencode_plugins/tool-budget.js"
+PLUGIN_CHECK = """
+import fs from "node:fs"
+const mod = await import(process.argv[2])
+const aborted = []
+const hooks = await mod.default.server({ client: { session: { abort: async (o) => aborted.push(o) } } })
+const call = async (tool, fail) => {
+  await hooks["tool.execute.before"]({ tool, sessionID: "s", callID: "c" }, { args: {} })
+  if (fail) return null
+  const out = { title: "", output: "ok", metadata: {} }
+  await hooks["tool.execute.after"]({ tool, sessionID: "s", callID: "c", args: {} }, out)
+  return out.output
+}
+const seen = []
+for (const [tool, fail] of [["read"], ["bash"], ["invalid", true], ["bash"], ["read"], ["write"]])
+  seen.push(await call(tool, fail))
+let error = null
+try { await call("bash") } catch (e) { error = e.message }
+await new Promise((r) => setTimeout(r, 500))
+console.log(JSON.stringify({ seen, error, aborted,
+  state: JSON.parse(fs.readFileSync(process.env.PF_TOOL_BUDGET_STATE, "utf8")) }))
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="no node")
+def test_the_tool_budget_plugin(tmp_path):
+    """The plugin's hooks as OpenCode calls them (Levin's decisions of
+    2026-11-29): every call counts, a failing one and `invalid` too; the
+    reminder on the result of the call that leaves PF_TOOL_WARN (here that
+    call fails, so the next successful result carries it); the call past the
+    budget refused with the end text, then the session ended."""
+    (tmp_path / "tool-budget.mjs").write_text(PLUGIN.read_text())
+    (tmp_path / "check.mjs").write_text(PLUGIN_CHECK)
+    env = {**os.environ, "PF_TOOL_BUDGET": "6", "PF_TOOL_WARN": "3",
+           "PF_TOOL_BUDGET_STATE": str(tmp_path / "state.json")}
+    result = subprocess.run(["node", str(tmp_path / "check.mjs"),
+                             str(tmp_path / "tool-budget.mjs")], env=env,
+                            capture_output=True, text=True, check=True)
+    r = json.loads(result.stdout)
+    assert r["seen"][:2] == ["ok", "ok"] and r["seen"][2] is None
+    # the failed third call left 3; the fourth, successful, carries the reminder
+    assert r["seen"][3] == "ok\n\n2 tool calls left. Finish the rule and your notes now."
+    assert r["seen"][4:] == ["ok", "ok"]
+    assert r["error"] == "No tool calls left. The session ends here."
+    assert r["aborted"] == [{"path": {"id": "s"}}]
+    assert r["state"]["calls"] == 6 and r["state"]["refused"] == 1 and r["state"]["ended"]
+    assert r["state"]["tools"] == {"read": 2, "bash": 2, "invalid": 1, "write": 1}
+
+
+def test_the_reminder_text_at_the_default():
+    text = PLUGIN.read_text()
+    assert ' left. Finish the rule and your notes now.`' in text
+    assert '"No tool calls left. The session ends here."' in text

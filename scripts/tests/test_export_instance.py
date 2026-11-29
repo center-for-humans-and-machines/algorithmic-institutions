@@ -258,75 +258,62 @@ def test_other_exports_hold_no_diff_game_doc(layout):
     assert "docs/reports/basics_exp2_diff.md" not in _files(Path(ex.build(wt, main, exports)))
 
 
-def test_a_single_idea_export_has_its_agent_and_test_data(layout):
-    """Mode single_idea: its own agent definition, and scrambled copies of the
-    data files under test_data/, the earlier versions' sweeps included."""
-    import pandas as pd
-
+def test_a_single_idea_export_has_its_agent(layout):
+    """Mode single_idea on the handover path: its own agent definition."""
     wt, main, exports = layout
     _write(wt, ".claude/policy_finder.json", json.dumps(
         {"name": NAME, "version": 2, "rule_name": f"{NAME}-v2", "mode": "single_idea",
          "base_version": NAME}))
     _write(wt, ".claude/agents/policy-finder-single-idea.md",
            "---\nname: policy-finder-single-idea\nmodel: claude-opus-5-5\n---\none idea\n")
-    _write(wt, f"plots/simulation/policy_finder/{NAME}_sweep/sweep.json",
-           json.dumps({"points": [{"pool": 1.5}, {"pool": 2.5}, {"pool": 3.5}]}))
-    table = pd.DataFrame({"episode": [0] * 4 + [1] * 4, "round_number": [0, 0, 1, 1] * 2,
-                          "contribution": range(8)})
-    table.to_csv(main / "experiments/2group_8agent_50ep.csv", index=False)
-    table.to_parquet(
-        main / "plots/simulation/25_LEVIN_run1_ah_zero_pairings_batched/per_round.parquet")
     export = Path(ex.build(wt, main, exports))
     agent = (export / ".claude/agents/policy-finder.md").read_text()
     assert "name: policy-finder\n" in agent and "one idea" in agent
     assert not (export / ".claude/agents/policy-finder-single-idea.md").exists()
-    copies = [f for f in _files(export) if f.startswith("test_data/")]
-    assert copies == [
-        "test_data/experiments/2group_8agent_50ep.csv",
-        "test_data/plots/simulation/25_LEVIN_run1_ah_zero_pairings_batched/per_round.parquet",
-        f"test_data/plots/simulation/policy_finder/{NAME}_sweep/sweep.json",
-    ]
-
-
-def test_other_exports_hold_no_test_data(layout):
-    wt, main, exports = layout
-    export = Path(ex.build(wt, main, exports))
-    assert not (export / "test_data").exists()
 
 
 AGENT = Path(__file__).resolve().parents[2] / ".claude/agents/policy-finder-single-idea.md"
 
 
-@pytest.mark.parametrize("name", [
-    "policy-finder-single-idea", "policy-finder-exp1-single-idea", "policy-finder",
-    "policy-finder-exp1",
-    "policy-finder-exp2-multi", "policy-finder-exp2-diff"])
-def test_opencode_agent_keeps_the_text(name):
-    text = (AGENT.parent / f"{name}.md").read_text()
-    port = ex.opencode_agent(text)
-    head, _, body = port.partition("\n---\n")
-    assert head.startswith("---\ndescription: ") and "\nmode: primary" in head
-    assert "policy-finder-host" not in head and "model:" not in head
-    # only the tool's name changes in the body
-    original = text.partition("\n---\n")[2]
-    assert body != original
-    assert body == re.sub(r"the(\s+)Edit(\s+)tool", r"the\1edit\2tool", original)
+OPEN_WEIGHT = {"harness": "opencode", "model": "qwen/qwen3-coder-next",
+               "min_params": 0, "max_params": 5, "sobol_points": 256,
+               "python": "python3", "start_commit": "abc", "base_url": "http://n:1/v1"}
 
 
-def test_an_opencode_export(layout):
+@pytest.mark.parametrize("setting", ["exp2", "exp1"])
+@pytest.mark.parametrize("mode, version, prompt", [
+    ("free", 1, "zero_shot"), ("single_idea", 2, "one_change")])
+def test_an_open_weight_export(layout, setting, mode, version, prompt):
+    """The open-weight path: the built prompt of its mode and setting, the
+    agent folder policy_finder/ with the instance file and the reference, no
+    .claude/."""
     wt, main, exports = layout
-    _write(wt, ".claude/policy_finder.json", json.dumps({
-        "name": NAME, "version": 2, "rule_name": f"{NAME}-v2",
-        "harness": "opencode", "model": "qwen/qwen3-coder-next",
-        "providers": ["parasail/bf16"]}))
-    _write(wt, ".claude/agents/policy-finder.md", AGENT.read_text())
+    stem = NAME if version == 1 else f"{NAME}-v{version}"
+    conf = {**OPEN_WEIGHT, "name": NAME, "version": version, "rule_name": stem,
+            "setting": setting, "mode": mode, "base_version": NAME}
+    _write(wt, ".claude/policy_finder.json", json.dumps(conf))
     _write(wt, "src/aimanager/AGENTS.md", "repo rules\n")
+    _write(main, "experiments/pilot_random1_player_round_slim.csv", "a\n1\n")
+    _write(main, "plots/simulation/29_EXP1_reference/aggregates.csv", "a\n1\n")
     export = Path(ex.build(wt, main, exports))
     files = _files(export)
-    assert ".opencode/agents/policy-finder.md" in files
+    built = Path(ex.PROMPTS)
+    assert (export / ".opencode/agents/policy-finder.md").read_text() == (
+        built / f"{prompt}-{setting}.md").read_text()
+    assert (export / "policy_finder/policy_finder_reference.md").read_text() == (
+        built / f"reference-{prompt}-{setting}.md").read_text()
+    seen = json.loads((export / "policy_finder/policy_finder.json").read_text())
+    assert set(seen) <= set(ex.AGENT_KEYS) and seen["setting"] == setting
+    assert "base_url" not in seen and "harness" not in seen
+    assert not any(f.startswith(".claude/") for f in files)
     assert "src/aimanager/AGENTS.md" not in files
+    assert ".opencode/plugins/tool-budget.js" in files
     assert (export / ".opencode/.gitignore").read_text() == ex.OPENCODE_GITIGNORE
-    config = json.loads((export / ".opencode/opencode.json").read_text())
+
+
+def test_an_openrouter_config():
+    config = ex.opencode_config({"model": "qwen/qwen3-coder-next",
+                                 "providers": ["parasail/bf16"]})
     assert config["model"] == "openrouter/qwen/qwen3-coder-next"
     router = config["provider"]["openrouter"]
     assert router["options"] == {"apiKey": "{env:OPENROUTER_API_KEY}"}
@@ -343,65 +330,48 @@ def test_opencode_config_for_a_local_server():
                                 "apiKey": "{env:PF_LLM_API_KEY}"}
 
 
-def test_sweep_files_are_slim_in_the_export(layout):
+def _note(stem, explorations="E.\n", rule="R.\n"):
+    return (f"# {stem}\n\n## Explorations\n\n{explorations}\n## Findings\n\nF.\n\n"
+            f"## Change\n\n- Base version: x\n\n## Rule\n\n{rule}\n## Rationale\n\nWhy.\n")
+
+
+def test_a_one_change_export_cuts_the_earlier_notes(layout):
+    """Each section at its cap, cut at a line break and marked; the Rule only
+    from the base version; the worktree keeps the notes whole; the sweep
+    results are as the pipeline wrote them."""
     wt, main, exports = layout
-    points = [{"name": f"{NAME}_s{i:03d}", "params": {"k": 1 / (i + 3), "m": i},
-               "pool": 50 + i / 7, "pool_se": 2.123456, "members": 3.98765,
-               "n_episodes": 500} for i in range(256)]
-    sweep = {"best": {"k": 0.123456789}, "best_name": f"{NAME}_s255", "points": points}
-    _write(wt, f"plots/simulation/policy_finder/{NAME}_sweep/sweep.json",
-           json.dumps(sweep, indent=2))
+    _write(wt, ".claude/policy_finder.json", json.dumps({
+        **OPEN_WEIGHT, "name": NAME, "version": 3, "rule_name": f"{NAME}-v3",
+        "setting": "exp2", "mode": "single_idea", "base_version": f"{NAME}-v2"}))
+    long = "".join(f"{i:04d} " + "x" * 94 + "\n" for i in range(100))  # 10,000 chars
+    for stem in (NAME, f"{NAME}-v2"):
+        _write(wt, f"notes/policy_finder/{stem}.md", _note(stem, long, f"rule of {stem}\n"))
+    sweep = json.dumps({"points": [{"pool": 1.23456789}]}, indent=2)
+    _write(wt, f"plots/simulation/policy_finder/{NAME}_sweep/sweep.json", sweep)
     export = Path(ex.build(wt, main, exports))
-    text = (export / f"plots/simulation/policy_finder/{NAME}_sweep/sweep.json").read_text()
-    slim = json.loads(text)
-    # the same keys and points, rounded, best first, one point per line
-    assert set(slim) == set(sweep) and len(slim["points"]) == 256
-    assert slim["points"][0]["name"] == f"{NAME}_s255"
-    assert slim["points"][0]["pool_se"] == 2.123 and slim["best"] == {"k": 0.1235}
-    assert text.count("\n") == 259 and len(text) < 50_000
-    # the worktree keeps full precision for the pipeline
-    full = json.loads((wt / f"plots/simulation/policy_finder/{NAME}_sweep/sweep.json")
-                      .read_text())
-    assert full["points"][0]["pool_se"] == 2.123456
+    v1 = (export / f"notes/policy_finder/{NAME}.md").read_text()
+    v2 = (export / f"notes/policy_finder/{NAME}-v2.md").read_text()
+    assert ex.RULE_MARK in v1 and f"rule of {NAME}\n" not in v1
+    assert f"rule of {NAME}-v2" in v2 and ex.RULE_MARK not in v2
+    explorations = v2.split("## Explorations\n\n")[1].split("\n## Findings")[0]
+    kept, mark = explorations.rstrip("\n").rsplit("\n", 1)
+    assert len(kept) <= 6000 and kept.endswith("x")  # whole lines only
+    assert mark == ex.CUT_MARK.format(cut=len(long.strip()) - len(kept),
+                                      total=len(long.strip()))
+    assert "## Findings\n\nF.\n" in v2 and v2.endswith("## Rationale\n\nWhy.\n")
+    assert long in (wt / f"notes/policy_finder/{NAME}-v2.md").read_text()
+    assert (export / f"plots/simulation/policy_finder/{NAME}_sweep/sweep.json"
+            ).read_text() == sweep
 
 
-def test_slim_files_keep_the_scores_resolution(tmp_path, capsys):
-    # exp1-like pools of 630 to 660: 4 significant digits keep them apart
-    points = [{"name": f"pf-x-v7_s{i:03d}",
-               "params": {f"a_long_parameter_name_{j}": 1 / (i + j + 3) for j in range(5)},
-               "pool": 630 + 30 * i / 256, "pool_se": 2.123456, "members": 3.98765,
-               "n_episodes": 500} for i in range(256)]
-    sweep = tmp_path / "plots/simulation/policy_finder/pf-x-v7_sweep/sweep.json"
-    sweep.parent.mkdir(parents=True)
-    sweep.write_text(json.dumps({"points": points}, indent=2))
-    ex.slim_sweep_files(tmp_path)
-    slim = json.loads(sweep.read_text())["points"]
-    assert len({p["pool"] for p in slim}) == len({round(630 + 30 * i / 256, 1)
-                                                  for i in range(256)})
-    assert slim[0]["pool_se"] == 2.123
-    # over the read limit even so: said loudly, still 4 digits, best first
-    assert len(sweep.read_text().encode()) > ex.READ_LIMIT_BYTES
-    assert "read limit" in capsys.readouterr().err
-    assert slim[0]["name"] == "pf-x-v7_s255"
-
-
-def test_slim_files_have_no_line_the_read_tool_cuts():
-    # a landscapes.json: profiles of 101 points per parameter
-    profiles = {f"param_{j}": {"x": [k / 100 for k in range(101)],
-                               "mean": [60 + k / 7 for k in range(101)],
-                               "sd": [1.2345 + k / 1000 for k in range(101)]}
-                for j in range(5)}
-    data = {"rule": "r", "profiles": profiles,
-            "points": [{"name": f"s{i:03d}", "mean": 60 + i / 3, "sd": 1.1} for i in range(256)]}
-    text = ex.slim_json(data, "points", "mean")
-    assert json.loads(text)["profiles"]["param_3"]["mean"][100] == round(60 + 100 / 7, 2)
-    assert max(len(line) for line in text.splitlines()) <= ex.LINE_CHARS
-
+def test_a_short_note_is_passed_on_unchanged():
+    note = _note("pf-x-v2")
+    assert ex.cut_note(note, True) == note
 
 
 def test_an_exp1_single_idea_export(layout):
     """setting exp1, mode single_idea: the exp1 single-idea definition under
-    the name policy-finder-host starts, exp1's view of the repo, test data."""
+    the name policy-finder-host starts, exp1's view of the repo."""
     wt, main, exports = layout
     _write(wt, ".claude/policy_finder.json", json.dumps(
         {"name": NAME, "version": 2, "rule_name": f"{NAME}-v2", "setting": "exp1",
@@ -424,7 +394,7 @@ def test_an_exp1_single_idea_export(layout):
                  ".claude/agents/policy-finder-single-idea.md",
                  ".claude/agents/policy-finder-exp1-single-idea.md"):
         assert gone not in files
-    assert "test_data/experiments/pilot_random1_player_round_slim.csv" in files
+    assert "experiments/pilot_random1_player_round_slim.csv" in files
 
 
 def test_no_agent_for_an_unknown_mode_and_setting(layout):

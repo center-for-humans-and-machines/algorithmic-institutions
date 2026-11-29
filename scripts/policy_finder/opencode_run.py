@@ -30,12 +30,16 @@ backend that starts it in the export with OpenCode installed can use it.
 5. reads the key's usage again: the difference is what OpenRouter billed
    while the agent ran, every other run on the same key at the time
    included;
-6. decides whether the run succeeded (`failures`): not when OpenCode exited
-   non-zero or timed out, the agent did not load (OpenCode's fallback to its
-   default agent), the session ended in an error, the final turn has no
-   assistant text, or the session used another model than the export's
-   config names, or the run was stopped in a loop of failing tool calls;
-   a failed run exits non-zero (4 when OpenCode itself exited 0);
+6. records how the session ended (`ended_by`): it finished, ended in an
+   error, or was ended by a limit (LIMITS: the tool budget, the loop guard,
+   the time limit, a context overflow OpenCode did not recover from, a step
+   cut at the output limit). A limit is no failure: the session is judged by
+   what it wrote (the notes and the rule, checked by the pipeline). It
+   decides whether the run itself failed (`failures`): when OpenCode exited
+   non-zero or the session ended in an error, other than at a limit, the
+   agent did not load (OpenCode's fallback to its default agent), or the
+   session used another model than the export's config names; a failed run
+   exits non-zero (4 when OpenCode itself exited 0);
 7. in any case (`finally`): with `--kill-strays` (passed by the spawner's
    start path only, where every other process in the container is the
    agent's), kills what OpenCode's tools left running; copies OpenCode's
@@ -93,6 +97,39 @@ LOOP_LIMIT = 20
 #: ... spread over at least this many steps: one step's parallel calls that
 #: fail alike (25 reads denied with the same text) are not a loop
 LOOP_MIN_STEPS = 3
+
+
+#: The tool budget's state file in the out folder (the plugin writes it)
+TOOL_BUDGET_STATE = "tool_budget.json"
+#: The tool budget's defaults (Levin, 2026-11-29): the calls a session may
+#: make, the same for every model and mode, and the calls left at the reminder
+TOOL_BUDGET = 100
+TOOL_WARN = 10
+
+
+def tool_budget_record(path, events_path):
+    """The plugin's state (calls counted, reminded at, refused, ended) and the
+    tool calls in the event stream, a check of the plugin's count."""
+    try:
+        with open(path) as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        state = {"error": "no state from the tool-budget plugin (not loaded?)"}
+    seen = 0
+    try:
+        with open(events_path, errors="replace") as f:
+            for line in f:
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(event, dict) and event.get("type") == "tool_use":
+                    seen += 1
+    except OSError:
+        pass
+    state["tool_events"] = seen
+    state["reached"] = bool(state.get("budget")) and state.get("calls", 0) >= state["budget"]
+    return state
 
 
 class LoopWatch:
@@ -261,11 +298,13 @@ def summarize(session):
             report = text
     if final is not None:
         final_error = (final.get("info") or {}).get("error")
+    final_finish = final and (final.get("info") or {}).get("finish")
     return {"result": report, "tokens": tokens, "cost_catalog_usd": round(cost, 6),
             "models": sorted(models), "steps": steps, "tool_calls": tools,
             "errors": errors, "final_error": final_error,
             "ended_on": _ending(turn), "report_chars": len(report.strip()),
             "compactions": compactions, "length_stops": length_stops,
+            "final_finish": final_finish,
             "agent": (session.get("info") or {}).get("agent")}
 
 
@@ -371,37 +410,54 @@ def overflow_attempt(errors, session):
     return {"overflows": len(stamps), "recovered": recovered}
 
 
-def failures(summary, code, stderr, expected_model, event_error, agent="policy-finder",
-             overflow=None, loop=None):
-    """Why a run is not a success: [] when it is one. `overflow`: the run's
-    overflow_attempt, which always fails it, with its own reason; `loop`:
-    LoopWatch's record of a run stopped in a loop of failing tool calls."""
-    out = []
+#: The limits that end a session (opencode_run --tool-budget, --loop-limit,
+#: --timeout, the model's context and output limits): a session ended by one
+#: is judged by what it wrote, like one that finished (Levin, 2026-11-29)
+LIMITS = ("tool_budget", "loop_guard", "time_limit", "context_overflow", "output_limit")
+
+
+def ended_by(summary, timed_out=False, overflow=None, loop=None):
+    """How a session ended: one of LIMITS, `error` (it ended in an error) or
+    `finished`. `overflow`: the run's overflow_attempt (a recovered one did
+    not end the session); `loop`: LoopWatch's record of a run it stopped."""
+    if (summary.get("tool_budget") or {}).get("ended"):
+        return "tool_budget"
     if loop:
-        out.append(f"stopped in a loop: {loop['repeats']} consecutive `{loop['tool']}` "
-                   f"calls failed with the same error: {loop['error'][:200]}")
-    if code != 0:
-        out.append(f"OpenCode exited with {code}")
-    if summary.get("length_stops"):
-        out.append(f"{summary['length_stops']} step(s) stopped at the output limit "
-                   f"(finish `length`, output limit {summary.get('output_limit')}): "
-                   "the model's reasoning or answer was cut, the session ended there")
-    if overflow:
-        out.append(f"the server refused a request past its context "
-                   f"({overflow['overflows']} time(s)); OpenCode "
-                   + ("recovered by compacting" if overflow["recovered"]
-                      else "did not recover"))
+        return "loop_guard"
+    if timed_out:
+        return "time_limit"
+    if overflow and not overflow["recovered"]:
+        return "context_overflow"
+    if summary.get("final_finish") == "length":
+        return "output_limit"
+    if summary.get("final_error"):
+        return "error"
+    return "finished"
+
+
+def failures(summary, code, stderr, expected_model, event_error, agent="policy-finder",
+             ended="finished"):
+    """Why a run failed: [] when it did not. `ended`: ended_by. At a limit,
+    what the limit causes (OpenCode's exit code after the stop, the final
+    message's error, an error event at the end) is no failure, nor is a
+    session without a report anywhere: the pipeline judges the notes and the
+    rule. The failures that remain are the harness's (OpenCode crashed, the
+    agent or the model was not the export's) and a session that ended in an
+    error, which agent_apptainer.endpoint_trouble may put down to the model
+    server."""
+    out = []
+    if ended not in LIMITS:
+        if code != 0:
+            out.append(f"OpenCode exited with {code}")
+        if summary.get("final_error"):
+            out.append("the session ended in an error: "
+                       + json.dumps(summary["final_error"])[:500])
+        if event_error:
+            out.append(f"OpenCode reported an error at the end: {event_error[:500]}")
     if AGENT_FALLBACK in stderr:
         out.append(f"the agent {agent} did not load: OpenCode fell back to its default")
     if summary.get("agent") and summary["agent"] != agent:
         out.append(f"the session ran agent {summary['agent']}, not {agent}")
-    if summary.get("final_error"):
-        out.append("the session ended in an error: "
-                   + json.dumps(summary["final_error"])[:500])
-    if event_error:
-        out.append(f"OpenCode reported an error at the end: {event_error[:500]}")
-    if not (summary.get("result") or "").strip():
-        out.append("no assistant text in the final turn (no report)")
     if not expected_model:
         out.append("the export's OpenCode config names no model")
     elif summary.get("models") != [expected_model]:
@@ -638,6 +694,11 @@ def main(argv=None):
     ap.add_argument("--timeout", type=float, default=6600,
                     help="seconds for `opencode run`, below the container's")
     ap.add_argument("--export-timeout", type=float, default=300)
+    ap.add_argument("--tool-budget", type=int, default=TOOL_BUDGET,
+                    help="tool calls the session may make (0: no budget); the "
+                    "plugin opencode_plugins/tool-budget.js counts and enforces it")
+    ap.add_argument("--tool-warn", type=int, default=TOOL_WARN,
+                    help="the calls left at which the agent is told to wrap up")
     ap.add_argument("--loop-limit", type=int, default=LOOP_LIMIT,
                     help="stop the run after this many consecutive tool calls "
                     "failing alike (0: never)")
@@ -685,6 +746,7 @@ def main(argv=None):
         print(redact_text(json.dumps(summary), secret), flush=True)
         return 3
     events = os.path.join(args.out, "events.jsonl")
+    budget_path = os.path.join(args.out, TOOL_BUDGET_STATE)
     code = 1
     try:
         started = time.time()
@@ -696,6 +758,12 @@ def main(argv=None):
             if output_limit:
                 opencode_env[OUTPUT_CAP_ENV] = str(output_limit)
             summary["output_limit"] = output_limit
+            if args.tool_budget > 0:
+                # the plugin (export_instance: .opencode/plugins/tool-budget.js);
+                # the prompt states the budget (prompts/core.md)
+                opencode_env.update(PF_TOOL_BUDGET=str(args.tool_budget),
+                                    PF_TOOL_WARN=str(args.tool_warn),
+                                    PF_TOOL_BUDGET_STATE=budget_path)
             watch = LoopWatch(args.loop_limit)
             code = run_watched(
                 ["opencode", "run", "--agent", "policy-finder", "--format", "json",
@@ -704,6 +772,8 @@ def main(argv=None):
                 env=opencode_env)
         summary["seconds"] = round(time.time() - started)
         summary["tool_loop"] = watch.tripped
+        if args.tool_budget > 0:
+            summary["tool_budget"] = tool_budget_record(budget_path, events)
         if code is None:
             summary["timed_out"] = True
             code = 124
@@ -739,8 +809,10 @@ def main(argv=None):
             session = {}
         overflow = overflow_attempt(error_events(events), session)
         summary["overflow"] = overflow
+        summary["ended_by"] = ended_by(summary, summary.get("timed_out", False),
+                                       overflow, watch.tripped)
         why = failures(summary, code, stderr, configured_model(args.repo),
-                       event_error, overflow=overflow, loop=watch.tripped)
+                       event_error, ended=summary["ended_by"])
     except Exception as e:  # noqa: BLE001 - the runner's own failure fails the run
         why = [f"the runner failed: {type(e).__name__}: {e}"]
         code = code or 1
@@ -751,6 +823,10 @@ def main(argv=None):
         why = [*why, "the key could not be redacted in: "
                + "; ".join(summary["redaction_errors"])[:500]]
     summary["opencode_exit_code"] = code
+    if summary.get("ended_by") in LIMITS and not why:
+        # a limit ended the session (OpenCode exits 1 after an abort, 124 at the
+        # time limit): the pipeline judges what it wrote
+        code = 0
     summary["failures"] = why
     summary["is_error"] = bool(why)
     # a failed session fails the run, whatever OpenCode's own exit code

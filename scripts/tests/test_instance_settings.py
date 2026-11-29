@@ -73,15 +73,35 @@ def test_no_claude_settings(wt, monkeypatch):
     assert sorted(p.name for p in (wt / ".claude").iterdir()) == ["policy_finder.json"]
 
 
+OPEN = ("--harness", "opencode", "--model", "qwen/qwen3-coder-next", "--min-params", "0",
+        "--max-params", "5")
+
+
 def test_harness_opencode_is_kept_by_later_versions(wt, monkeypatch):
-    first = write(wt, monkeypatch, "--harness", "opencode", "--model", "qwen/qwen3-coder-next",
-                  "--providers", "parasail/bf16")
+    first = write(wt, monkeypatch, *OPEN, "--providers", "parasail/bf16", "--mode",
+                  "single_idea")
     assert (first["harness"], first["model"], first["providers"]) == (
         "opencode", "qwen/qwen3-coder-next", ["parasail/bf16"])
-    second = write(wt, monkeypatch, "--version", "2")
+    second = write(wt, monkeypatch, "--version", "2", "--min-params", "0",
+                   "--max-params", "5", "--mode", "single_idea")
     assert second["harness"] == "opencode" and second["providers"] == ["parasail/bf16"]
     with pytest.raises(SystemExit):
         write(wt, monkeypatch, "--harness", "opencode")  # no model
+
+
+def test_the_open_weight_path(wt, monkeypatch):
+    """Its prompts read `setting` from the file and print 0 to 5 params; a
+    zero-shot rule is a first version only; the agent folder is policy_finder/."""
+    instance = write(wt, monkeypatch, *OPEN)
+    assert instance["setting"] == "exp2"
+    assert inst.agent_dir(instance) == "policy_finder"
+    assert inst.agent_dir({}) == ".claude"
+    assert "setting" not in write(wt, monkeypatch, "--harness", "claude")
+    for flags, why in [(("--max-params", "4"), "0 to 5"),
+                       (("--version", "2"), "first version only"),
+                       (("--setting", "exp2_diff"), "exp2 and exp1 only")]:
+        with pytest.raises(SystemExit, match=why):
+            write(wt, monkeypatch, *OPEN, *flags)
 
 
 @pytest.mark.parametrize("setting, ok", [("exp2", True), ("exp1", True),

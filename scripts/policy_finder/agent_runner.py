@@ -209,10 +209,15 @@ def time_limits(timeout=None):
 def runner_options():
     """opencode_run.py's own limits, appended to `command` by a backend:
     OpenCode stops before the container's timeout (so the runner redacts),
-    and the key-limit requirement."""
+    the key-limit requirement, and the tool budget (PF_TOOL_BUDGET calls,
+    PF_TOOL_WARN left at the warning)."""
     out = ["--timeout", str(opencode_time_limit())]
     if REQUIRE_KEY_LIMIT:
         out.append("--require-key-limit")
+    # the tool budget (opencode_run.py: default 100 calls, the reminder at 10
+    # left; PF_TOOL_BUDGET=0 switches it off)
+    out += ["--tool-budget", os.environ.get("PF_TOOL_BUDGET", "").strip() or "100",
+            "--tool-warn", os.environ.get("PF_TOOL_WARN", "").strip() or "10"]
     return out
 
 

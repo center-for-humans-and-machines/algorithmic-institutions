@@ -143,7 +143,7 @@ def test_single_idea_version_1_is_the_seed(tmp_path, monkeypatch):
     v.state = {"data": {"episodes": {"sweep": 500}}}  # the split is kept in the state
     assert v.design_points() == 256 and len(v.parts()) == 128
     notes = (wt / "notes/policy_finder/pf-s.md").read_text()
-    assert notes.startswith("# pf-s\n") and "### Justification" in notes
+    assert notes.startswith("# pf-s\n") and "## Rationale" in notes
     (wt / ".claude/policy_finder.json").write_text(json.dumps(
         {"rule_name": "pf-s-v2", "version": 2, "mode": "single_idea"}))
     assert not pl.Version("pf-s").seeded

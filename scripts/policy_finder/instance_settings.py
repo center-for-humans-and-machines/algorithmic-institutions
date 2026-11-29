@@ -33,6 +33,16 @@ environment, so a resumed job's new port needs no new export), `model` is
 the served model's name and `base_url` is kept as well.
 The default harness, claude, writes none of these keys.
 
+Harness opencode is the open-weight path (docs/plans/policy-finder-slim-setup.md),
+whose prompts (scripts/policy_finder/prompts/) name the instance file
+`policy_finder/policy_finder.json` and the validation command with
+`--min-params 0 --max-params 5 --setting <setting>`: its instance file always
+holds `setting`, and its parameter limits are 0 and 5 (OPEN_WEIGHT_PARAMS),
+for both modes. The agent's folder in the export is a property of the path
+(agent_dir): visible `policy_finder/` on the open-weight path, `.claude/`
+(where Claude Code reads its agents) on the handover path. The driver's own
+copy of the instance file stays `.claude/policy_finder.json` in the worktree.
+
 Usage:
     python scripts/policy_finder/instance_settings.py <worktree> <name>
         --version K --start-commit SHA --min-params N --max-params N|none
@@ -45,8 +55,21 @@ import json
 import os
 
 
-#: The settings with a single-idea agent (export_instance.MODE_AGENTS)
+#: The settings with a single-idea agent (export_instance.MODE_AGENTS; on the
+#: open-weight path, build_prompts.SETTINGS)
 SINGLE_IDEA_SETTINGS = ("exp2", "exp1")
+#: The open-weight path's parameter limits, which its prompts print
+OPEN_WEIGHT_PARAMS = (0, 5)
+
+
+def open_weight(conf: dict) -> bool:
+    """Whether an instance runs on the open-weight path (harness opencode)."""
+    return conf.get("harness") == "opencode"
+
+
+def agent_dir(conf: dict) -> str:
+    """The folder of the agent's instance file and reference in its export."""
+    return "policy_finder" if open_weight(conf) else ".claude"
 
 
 def rule_name(name: str, version: int) -> str:
@@ -127,9 +150,22 @@ def write(args):
         "sobol_points": args.sobol_points,
         "python": args.python,
     }
-    # the game (manager/rule.py SETTINGS); absent means exp2
-    if args.setting != "exp2":
+    instance.update(harness(args, previous))
+    # the game (manager/rule.py SETTINGS); absent means exp2, but the
+    # open-weight prompts read it from the file
+    if args.setting != "exp2" or open_weight(instance):
         instance["setting"] = args.setting
+    if open_weight(instance) and args.setting not in SINGLE_IDEA_SETTINGS:
+        raise SystemExit("--harness opencode has prompts for --setting "
+                         + " and ".join(SINGLE_IDEA_SETTINGS) + " only")
+    if open_weight(instance) and args.mode == "free" and args.version > 1:
+        raise SystemExit("--harness opencode: a zero-shot rule (mode free) is a first "
+                         "version only")
+    if open_weight(instance) and (
+            (args.min_params, args.max_params) != OPEN_WEIGHT_PARAMS):
+        raise SystemExit("--harness opencode: its prompts print the parameter limits "
+                         f"{OPEN_WEIGHT_PARAMS[0]} to {OPEN_WEIGHT_PARAMS[1]}, not "
+                         f"{args.min_params} to {args.max_params}")
     if args.mode == "single_idea":
         if args.setting not in SINGLE_IDEA_SETTINGS:
             raise SystemExit("--mode single_idea has an agent for --setting "
@@ -137,7 +173,6 @@ def write(args):
         instance["mode"] = args.mode
         if args.version > 1:
             instance["base_version"] = base_version(wt, args.name, args.version)
-    instance.update(harness(args, previous))
     os.makedirs(os.path.join(wt, ".claude"), exist_ok=True)
     with open(path, "w") as f:
         json.dump(instance, f, indent=2)
