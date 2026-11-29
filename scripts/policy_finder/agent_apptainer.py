@@ -179,13 +179,17 @@ def cpu_groups(cpus=None, size=None):
 
 
 def endpoint(stem):
-    """`local` when the export's OpenCode config uses the job's server."""
+    """`local`: the export's OpenCode config uses the job's model server, the
+    only endpoint there is (an export without it is refused)."""
     path = exports() / stem / ".opencode" / "opencode.json"
     try:
         conf = json.loads(path.read_text())
     except (OSError, json.JSONDecodeError) as e:
         raise _ar().AgentError(f"no OpenCode config in the export: {e}") from None
-    return "local" if "local" in (conf.get("provider") or {}) else "openrouter"
+    if "local" not in (conf.get("provider") or {}):
+        raise _ar().AgentError(f"the export of {stem} names no local model server "
+                               "(an instance's base_url)")
+    return "local"
 
 
 def binds(stem, write_dirs, run):
@@ -223,7 +227,7 @@ def argv(stem, write_dirs, prompt, run, cpus, harness="opencode"):
     sif = _env("PF_AGENT_SIF")
     if not sif or not os.path.exists(sif):
         raise ar.AgentError(f"PF_AGENT_SIF is not an image: {sif!r}")
-    point = endpoint(stem)
+    endpoint(stem)
     n = str(len(cpus))
     # absolute paths: a Slurm step (PF_AGENT_STEP=1) does not get the job's PATH
     # under `sbatch --export=<list>` (taskset was not found in one on DAIS)
@@ -236,21 +240,17 @@ def argv(stem, write_dirs, prompt, run, cpus, harness="opencode"):
            "PYTHONDONTWRITEBYTECODE": "1", "CUDA_VISIBLE_DEVICES": ""}
     if _env("PF_AGENT_SHELL"):
         env["SHELL"] = SHELL_TARGET
-    if point == "local":
-        url = _env("PF_LLM_BASE_URL")
-        if not url:
-            raise ar.AgentError("the export uses the local server: set PF_LLM_BASE_URL")
-        env["PF_LLM_BASE_URL"] = url
+    url = _env("PF_LLM_BASE_URL")
+    if not url:
+        raise ar.AgentError("the export uses the local server: set PF_LLM_BASE_URL")
+    env["PF_LLM_BASE_URL"] = url
     for key, value in env.items():
         cmd += ["--env", f"{key}={value}"]
     cmd += ["--pwd", ar.REPO, sif]
-    cmd += ar.command(prompt, "opencode", stem, write_dirs, endpoint=point)
+    cmd += ar.command(prompt, "opencode", stem, write_dirs)
     # OpenCode's own time limit, below ours, so the runner always redacts and
-    # reports; --require-key-limit is OpenRouter's and stays off the local path
-    options = ar.runner_options()
-    if point == "local":
-        options = [o for o in options if o != "--require-key-limit"]
-    cmd += options
+    # reports, and the tool budget
+    cmd += ar.runner_options()
     pin = [shutil.which("taskset") or "taskset", "-c", ",".join(map(str, cpus))]
     if _env("PF_AGENT_STEP") == "1":
         step = ["srun", "--overlap", "--ntasks=1", f"--cpus-per-task={n}",
@@ -262,8 +262,7 @@ def argv(stem, write_dirs, prompt, run, cpus, harness="opencode"):
 
 def secret_env(stem):
     """The key for the container, as APPTAINERENV_ (not on a command line)."""
-    if endpoint(stem) != "local":
-        return {}
+    endpoint(stem)
     path = _env("PF_LLM_API_KEY_FILE")
     if not path:
         raise _ar().AgentError("the export uses the local server: set PF_LLM_API_KEY_FILE")

@@ -14,22 +14,12 @@ read from its transcripts in the run's home (kept by the spawner, mounted at
 SPAWNER_STATE). At most PF_AGENT_SLOTS agents run at once across all
 pipelines (lock files under `<exports>/../locks`), below the spawner's own cap.
 
-That is harness `claude`, the default. An instance whose settings name
-harness `opencode` runs OpenCode instead (`opencode run --agent policy-finder`,
-no relay), through a second spawner (PF_SPAWNER_OC, project algoinst_oc)
-whose token is the OpenRouter key and whose only egress is openrouter.ai.
-The command is opencode_run.py, passed as `python3 -c`: it runs OpenCode,
-exports the session and prints a summary line, which takes the place of
-Claude's JSON result. Its transcripts are the files it writes to `opencode/`
-in the run's home (the spawner's state for that project, PF_SPAWNER_STATE_OC).
-The key: unattended use requires a dedicated OpenRouter key with a credit
-limit set at OpenRouter. The runner redacts accidental copies of the
-literal key, but an agent can read its environment, and with the key reach
-any model through openrouter.ai. PF_OPENROUTER_REQUIRE_LIMIT=1 refuses a key
-without a credit limit (else the runner warns); the cap below is a check
-before each start, not a limit on a running agent (runner_options).
-PF_OPENROUTER_MAX_USAGE (USD, the key's total usage) stops an opencode agent
-before it starts once the key is at it.
+That is harness `claude`, the default. Harness `opencode` (OpenCode against
+a model server of our own) runs only with PF_AGENT_BACKEND=apptainer: the
+command is opencode_run.py, passed as `python3 -c`: it runs OpenCode, exports
+the session and prints a summary line, which takes the place of Claude's
+JSON result; its transcripts are the files it writes to `opencode/` in the
+run's home.
 
 PF_AGENT_BACKEND=apptainer replaces the spawner by Apptainer processes on
 this node (agent_apptainer.py, for DAIS): the same `start`, `finish` and
@@ -60,16 +50,9 @@ MEMORY_MB = int(os.environ.get("PF_AGENT_MEMORY_MB", "4096"))
 TIMEOUT = int(os.environ.get("PF_AGENT_TIMEOUT", "7200"))
 POLL = 30
 TERMINAL = ("succeeded", "failed", "cancelled", "expired", "error")
-HARNESSES = ("claude", "opencode")
-#: The opencode harness's spawner and its state as mounted here
-URL_OC = os.environ.get("PF_SPAWNER_OC", "http://container_spawner_oc:8877")
-SPAWNER_STATE_OC = os.environ.get("PF_SPAWNER_STATE_OC", f"{SPAWNER_STATE}/oc")
 #: The in-container runner of harness opencode, and where it writes in the home
 OPENCODE_RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "opencode_run.py")
 OPENCODE_OUT = "opencode"
-MAX_USAGE = os.environ.get("PF_OPENROUTER_MAX_USAGE")
-#: Refuse to start an opencode agent whose OpenRouter key has no credit limit
-REQUIRE_KEY_LIMIT = os.environ.get("PF_OPENROUTER_REQUIRE_LIMIT", "") not in ("", "0")
 #: The runner's salted hash of the key, in the run's home (opencode_run.py)
 KEY_HASH = ".key_hash.json"
 
@@ -88,29 +71,15 @@ class EndpointError(AgentError):
         self.record = record or {}
 
 
-class BudgetError(AgentError):
-    """An opencode run that did not start: the key is at PF_OPENROUTER_MAX_USAGE."""
-
-
-def _url(harness):
-    if harness not in HARNESSES:
-        raise AgentError(f"unknown harness {harness!r}; harnesses: {HARNESSES}")
-    return URL_OC if harness == "opencode" else URL
-
-
-def _state(harness):
-    return SPAWNER_STATE_OC if harness == "opencode" else SPAWNER_STATE
-
-
 def run_home(run_id, harness="claude"):
     """The run's home as mounted here."""
-    return os.path.join(_state(harness), "runs", run_id, "home")
+    return os.path.join(SPAWNER_STATE, "runs", run_id, "home")
 
 
-def _request(method, path, body=None, timeout=120, harness="claude"):
+def _request(method, path, body=None, timeout=120):
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(
-        _url(harness) + path, data=data, method=method,
+        URL + path, data=data, method=method,
         headers={"Content-Type": "application/json"} if data else {},
     )
     try:
@@ -162,25 +131,18 @@ def mounts(stem, write_dirs):
     return out
 
 
-def command(prompt, harness="claude", title="policy-finder", write_dirs=(),
-            endpoint="openrouter"):
-    """The agent's command. Harness opencode on endpoint `local` (a model
-    server of our own, export_instance.opencode_config with base_url): its
-    key in PF_LLM_API_KEY, and no usage to read."""
+def command(prompt, harness="claude", title="policy-finder", write_dirs=()):
+    """The agent's command. Harness opencode: against the job's model server
+    (export_instance.opencode_config with base_url), its key in
+    PF_LLM_API_KEY."""
     if harness == "opencode":
         with open(OPENCODE_RUN) as f:
             source = f.read()
         out = ["python3", "-c", source, prompt, "--title", title,
-               "--out", f"{HOME}/{OPENCODE_OUT}", "--repo", REPO]
-        if endpoint == "local":
-            out += ["--key-env", "PF_LLM_API_KEY"]
-        else:
-            out += ["--key-env", "OPENROUTER_API_KEY",
-                    "--usage-url", "https://openrouter.ai/api/v1/key"]
+               "--out", f"{HOME}/{OPENCODE_OUT}", "--repo", REPO,
+               "--key-env", "PF_LLM_API_KEY"]
         for d in write_dirs:
             out += ["--write-dir", d]
-        if MAX_USAGE and endpoint != "local":
-            out += ["--max-usage", MAX_USAGE]
         return out
     return [
         "claude", "-p", prompt,
@@ -210,11 +172,9 @@ def time_limits(timeout=None):
 def runner_options():
     """opencode_run.py's own limits, appended to `command` by a backend:
     OpenCode stops before the container's timeout (so the runner redacts),
-    the key-limit requirement, and the tool budget (PF_TOOL_BUDGET calls,
+    and the tool budget (PF_TOOL_BUDGET calls,
     PF_TOOL_WARN left at the warning)."""
     out = ["--timeout", str(opencode_time_limit())]
-    if REQUIRE_KEY_LIMIT:
-        out.append("--require-key-limit")
     # the tool budget (opencode_run.py: default 100 calls, the reminder at 10
     # left; PF_TOOL_BUDGET=0 switches it off)
     budget = os.environ.get("PF_TOOL_BUDGET", "").strip() or "100"
@@ -351,15 +311,15 @@ def parse_result(stdout):
 def start(stem, write_dirs, prompt, harness="claude"):
     """Start the agent on the export `<stem>`; return the spawner's run id.
 
-    Waits while the spawner is at its cap (HTTP 409).
+    Waits while the spawner is at its cap (HTTP 409). The spawner runs
+    harness claude only (harness opencode: PF_AGENT_BACKEND=apptainer).
     """
+    if harness != "claude":
+        raise AgentError(f"harness {harness} runs only on the Apptainer backend "
+                         "(PF_AGENT_BACKEND=apptainer, agent_apptainer.py)")
     body = {
         "profile": PROFILE,
-        # --kill-strays here only: in the spawner's container every other
-        # process is the agent's (not in command() or runner_options(), which
-        # other backends reuse)
-        "command": command(prompt, harness, stem, write_dirs) + (
-            [*runner_options(), "--kill-strays"] if harness == "opencode" else []),
+        "command": command(prompt),
         "workdir": REPO,
         "mounts": mounts(stem, write_dirs),
         "cpus": CPUS,
@@ -368,7 +328,7 @@ def start(stem, write_dirs, prompt, harness="claude"):
     }
     while True:
         try:
-            return _request("POST", "/runs", body, harness=harness)["id"]
+            return _request("POST", "/runs", body)["id"]
         except AgentError as e:
             if "HTTP 409" not in str(e):
                 raise
@@ -376,53 +336,31 @@ def start(stem, write_dirs, prompt, harness="claude"):
 
 
 def finish(run_id, log=print, harness="claude"):
-    """Wait for the run; return its record (status, report, cost, models).
-
-    Raises BudgetError when an opencode run did not start because the key is
-    at PF_OPENROUTER_MAX_USAGE (or has no credit limit, with
-    PF_OPENROUTER_REQUIRE_LIMIT): not the agent's failure. The pipeline then
-    stops the version (status `stopped`, resumable once there is budget) and
-    the campaign stops.
-    """
+    """Wait for the run; return its record (status, report, cost, models)."""
     started = time.time()
-    run = _request("GET", f"/runs/{run_id}", harness=harness)
+    run = _request("GET", f"/runs/{run_id}")
     while run["status"] not in TERMINAL:
         time.sleep(POLL)
         try:
-            run = _request("GET", f"/runs/{run_id}", harness=harness)
+            run = _request("GET", f"/runs/{run_id}")
         except AgentError as e:
             log(f"poll of run {run_id} failed: {e}")
-    logs = _request("GET", f"/runs/{run_id}/logs?tail=5000", harness=harness)
+    logs = _request("GET", f"/runs/{run_id}/logs?tail=5000")
     result = parse_result(logs.get("stdout", ""))
-    if (result or {}).get("budget_exhausted"):
-        raise BudgetError(f"agent run {run_id}: {result.get('error')}")
-    status, error = run["status"], run.get("error")
-    if harness == "opencode":
-        # the runner's verdict (opencode_run.failures), or no summary at all
-        why = (result or {}).get("failures") or (
-            [] if result else ["no summary from the runner"])
-        if status == "succeeded" and (result is None or result.get("is_error")):
-            status = "failed"
-        if why and status != "succeeded":
-            error = "; ".join([*([error] if error else []), *why])
-    record = {
+    return {
         "run_id": run_id,
-        "status": status,
+        "status": run["status"],
         "exit_code": run.get("exit_code"),
-        "error": error,
+        "error": run.get("error"),
         "started_at": run.get("started_at"),
         "finished_at": run.get("finished_at"),
         "waited_seconds": round(time.time() - started),
         "home_host_path": run.get("home_host_path"),
         "result": {k: v for k, v in (result or {}).items() if k != "result"},
         "report": (result or {}).get("result") or "",
-        "models": ((result or {}).get("models") or [] if harness == "opencode"
-                   else models(run_id)),
+        "models": models(run_id),
         "stderr_tail": logs.get("stderr", "")[-3000:],
     }
-    if harness == "claude":
-        return record  # the handover's record (commit 324293f1)
-    return {**time_limits(), **record, "harness": harness}
 
 
 #: PF_AGENT_BACKEND=apptainer: the agent as an Apptainer process on this node

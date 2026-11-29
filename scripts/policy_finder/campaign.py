@@ -24,18 +24,10 @@ A campaign is a YAML file (scripts/policy_finder/campaigns/*.yml):
                             #   lineage's best version (new_instance.sh);
                             #   every lineage runs all its versions (top_k
                             #   does not apply), each lineage on its own
-    openrouter_max_usage: null  # harness opencode on OpenRouter: the key's
-                            #   total usage (USD) at which agents no longer
-                            #   start and the campaign stops (else
-                            #   PF_OPENROUTER_MAX_USAGE)
-    harness: claude         # opencode: OpenCode on an OpenRouter model
-    model: null             #   (harness opencode: an OpenRouter id), routed
-    providers: null         #   to these upstream providers if given, in
-                            #   order, no fallback (agent_runner.py)
-    base_url: null          # harness opencode on a server of our own instead
-                            #   of OpenRouter (model: its served name); on
-                            #   DAIS "{env:PF_LLM_BASE_URL}", which the job
-                            #   sets (infra/dais/campaign.slurm.sh)
+    harness: claude         # opencode: OpenCode against a model server of
+    model: null             #   our own (model: its served name, base_url:
+    base_url: null          #   its URL; on DAIS "{env:PF_LLM_BASE_URL}",
+                            #   which the job sets: campaign.slurm.sh)
 
 Free mode: each later generation iterates the top_k lineages by lineage
 best, chosen when the generation starts; it starts when the last generation
@@ -88,8 +80,7 @@ DEFAULTS = {
     "n_fresh": 12, "generations": 6, "top_k": 4, "min_params": 1, "max_params": 5,
     "sobol_points": 256, "parallel": 12, "error_retries": 3, "retry_wait": 600,
     "setting": "exp2", "mode": "free", "iterate_max_params": None,
-    "summarize": None, "harness": "claude", "model": None, "providers": None,
-    "base_url": None,
+    "summarize": None, "harness": "claude", "model": None, "base_url": None,
 }
 #: A version's terminal statuses
 TERMINAL = ("scored", "failed")
@@ -138,26 +129,17 @@ def expand_env(value, key, path):
 
 
 def check_harness(s, path):
-    """The harness settings: a known harness, a model for opencode, providers
-    as a list of names, a cap as a number."""
+    """The harness settings: claude (the handover's, nothing else read) or
+    opencode with a model and the model server's base_url."""
     if s["harness"] not in ("claude", "opencode"):
         raise CampaignError(f"{path}: harness is claude or opencode, not {s['harness']!r}")
     if s["harness"] == "claude":
-        for key in ("model", "providers"):
-            if s[key] is not None:
-                raise CampaignError(f"{path}: {key} is for harness opencode")
         return
     if not isinstance(s["model"], str) or not s["model"].strip():
-        raise CampaignError(f"{path}: harness opencode needs model (an OpenRouter id)")
-    providers = s["providers"]
-    if providers is not None and (
-            not isinstance(providers, list)
-            or not all(isinstance(p, str) and p and "," not in p for p in providers)):
-        raise CampaignError(f"{path}: providers is a list of provider names, "
-                            f"not {providers!r}")
-    cap = s.get("openrouter_max_usage")
-    if cap is not None and (isinstance(cap, bool) or not isinstance(cap, (int, float))):
-        raise CampaignError(f"{path}: openrouter_max_usage is a number (USD)")
+        raise CampaignError(f"{path}: harness opencode needs model (the served name)")
+    if not isinstance(s["base_url"], str) or not s["base_url"].strip():
+        raise CampaignError(f"{path}: harness opencode needs base_url (a model server "
+                            "of our own; on DAIS \"{env:PF_LLM_BASE_URL}\")")
 
 
 def stem_of(name, version):
@@ -339,10 +321,7 @@ class Campaign:
 
     def env(self):
         """The pipeline's environment from the campaign file."""
-        env = {"PF_RUNS": str(self.pf_runs), "PF_WORKTREE_ROOT": str(self.wt_root)}
-        if self.settings.get("openrouter_max_usage") is not None:
-            env["PF_OPENROUTER_MAX_USAGE"] = str(self.settings["openrouter_max_usage"])
-        return env
+        return {"PF_RUNS": str(self.pf_runs), "PF_WORKTREE_ROOT": str(self.wt_root)}
 
     def execute(self, args, out):
         """Run a command; its output appended to `out`. Returns the exit code.
@@ -429,11 +408,8 @@ class Campaign:
                 command += ["--mode", s["mode"]]
             if s["harness"] != "claude":
                 # the agent's harness and model (agent_runner.py); later versions keep them
-                command += ["--harness", s["harness"], "--model", s["model"]]
-                if s["providers"]:
-                    command += ["--providers", ",".join(s["providers"])]
-                if s["base_url"]:
-                    command += ["--base-url", s["base_url"]]
+                command += ["--harness", s["harness"], "--model", s["model"],
+                            "--base-url", s["base_url"]]
             return command
         if current == version - 1 and current >= 1:
             command = [HERE / "new_instance.sh", "--iterate-on", name]
@@ -457,10 +433,6 @@ class Campaign:
             if status == "stopped_tail":
                 raise CampaignError(f"{stem}: stopped by the removed tail rule; rerun the "
                                     "campaign under a new prefix")
-            if status == "stopped" and ran:
-                # the agent's budget (agent_runner.BudgetError) in this run: not
-                # the version's; a later `campaign run` resumes it
-                raise CampaignError(f"{stem}: stopped: {state.get('error', '')[-800:]}")
             if status in ("scored", "failed"):
                 self.log(f"{stem}: {status}" + (
                     f" {state['data']['score']['pool']:.2f}"
@@ -482,7 +454,7 @@ class Campaign:
                     retries += 1
                     self.log(f"{stem}: error, resuming "
                              f"({retries}/{self.settings['error_retries']})")
-            elif state and status in ("running", "stopped"):
+            elif state and status == "running":
                 self.log(f"{stem}: resuming")
             else:
                 self.log(f"{stem}: starting")

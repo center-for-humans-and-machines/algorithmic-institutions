@@ -184,46 +184,29 @@ def test_a_version_run_ahead_is_adopted(tmp_path, monkeypatch):
 
 def test_harness_opencode_reaches_new_instance(tmp_path, monkeypatch):
     campaign, fake = make(tmp_path, monkeypatch, harness="opencode", generations=0,
-                          model="qwen/qwen3-coder-next", providers=["parasail/bf16"])
+                          model="qwen/qwen3-coder-next", base_url="http://x/v1")
     command = [str(a) for a in campaign.start_command("pf-20990101-1", 1)]
     i = command.index("--harness")
     assert command[i:i + 6] == ["--harness", "opencode", "--model", "qwen/qwen3-coder-next",
-                                "--providers", "parasail/bf16"]
+                                "--base-url", "http://x/v1"]
     # the default campaign passes no harness
     plain, _ = make(tmp_path / "plain", monkeypatch)
     assert "--harness" not in [str(a) for a in plain.start_command("pf-20990101-1", 1)]
 
 
-
 @pytest.mark.parametrize("settings, match", [
-    ({"harness": "opencode"}, "needs model"),
-    ({"harness": "opencode", "model": "q/c", "providers": "parasail/bf16"}, "list"),
-    ({"harness": "claude", "model": "q/c"}, "for harness opencode"),
+    ({"harness": "opencode", "base_url": "http://x"}, "needs model"),
+    ({"harness": "opencode", "model": "q/c"}, "needs base_url"),
     ({"harness": "codex"}, "claude or opencode"),
-    ({"harness": "opencode", "model": "q/c", "openrouter_max_usage": "21"}, "number"),
 ])
 def test_harness_settings_are_validated(tmp_path, monkeypatch, settings, match):
     with pytest.raises(cm.CampaignError, match=match):
         make(tmp_path, monkeypatch, **settings)
 
 
-def test_a_budget_stop_ends_the_campaign(tmp_path, monkeypatch):
-    campaign, fake = make(tmp_path, monkeypatch,
-                          outcomes={"pf-20990101-1": [("stopped",)]},
-                          harness="opencode", model="q/c", openrouter_max_usage=21.3,
-                          generations=0)
-    assert campaign.env()["PF_OPENROUTER_MAX_USAGE"] == "21.3"
-    with pytest.raises(cm.CampaignError, match="stopped"):
-        campaign.run_version("pf-20990101-1", 1)
-    # the next `campaign run` resumes it (here: the budget was raised)
-    fake.outcomes["pf-20990101-1"] = [("scored", 61.0)]
-    assert campaign.run_version("pf-20990101-1", 1) == "scored"
-    assert fake.commands[-1][1].endswith("pipeline.py")
-
-
 def test_an_opencode_summary_shows_tokens_and_catalogue_cost(tmp_path, monkeypatch):
     campaign, fake = make(tmp_path, monkeypatch, harness="opencode", model="q/c",
-                          generations=0)
+                          base_url="http://x", generations=0)
     campaign.state["generations"] = [{"index": 1, "members": [
         {"name": "pf-20990101-1", "version": 1}]}]
     fake(["new_instance.sh", "pf-20990101-1"], None)
@@ -262,7 +245,7 @@ def test_every_campaign_file_loads(tmp_path, monkeypatch):
         cm.Campaign(path, pf_runs=tmp_path)
 
 
-OPEN = {"harness": "opencode", "model": "m/m", "generations": 0}
+OPEN = {"harness": "opencode", "model": "m/m", "base_url": "http://x", "generations": 0}
 
 
 def test_a_campaign_runs_at_one_reasoning_effort(tmp_path, monkeypatch):
@@ -379,7 +362,7 @@ def test_a_resume_continues_each_lineage_where_it_was(tmp_path, monkeypatch):
 
 
 def test_removed_settings_and_open_weight_free_mode_are_refused(tmp_path, monkeypatch):
-    opencode = {"harness": "opencode", "model": "m/m"}
+    opencode = {"harness": "opencode", "model": "m/m", "base_url": "http://x"}
     for key, value in (("scheduling", "lineages"), ("stop_when_finished", 0.75)):
         with pytest.raises(cm.CampaignError, match="no longer a setting"):
             make(tmp_path / key, monkeypatch, generations=0, **opencode, **{key: value})
@@ -420,7 +403,8 @@ def test_the_rerun_files_are_sized_by_the_submission(tmp_path, monkeypatch):
 
 
 def test_a_started_campaign_keeps_its_size(tmp_path, monkeypatch):
-    opencode = {"harness": "opencode", "model": "m/m", "mode": "single_idea"}
+    opencode = {"harness": "opencode", "model": "m/m", "base_url": "http://x",
+                "mode": "single_idea"}
     campaign, _ = make(tmp_path, monkeypatch, top_k=4, **opencode)
     campaign.run()
     assert campaign.state["size"] == {"lineages": 4, "generations": 2}

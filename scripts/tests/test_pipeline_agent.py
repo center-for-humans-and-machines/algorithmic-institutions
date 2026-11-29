@@ -26,7 +26,8 @@ def version(tmp_path, monkeypatch):
     conf = tmp_path / "worktrees/pf-x/.claude/policy_finder.json"
     conf.parent.mkdir(parents=True)
     conf.write_text(json.dumps({"name": "pf-x", "rule_name": "pf-x", "version": 1,
-                                "harness": "opencode", "model": "q/c"}))
+                                "harness": "opencode", "model": "q/c",
+                                "base_url": "http://x"}))
     sleeps = []
     monkeypatch.setattr(pl.time, "sleep", sleeps.append)
     monkeypatch.setattr(pl.agent_runner, "slot", lambda d: contextlib.nullcontext(0))
@@ -61,19 +62,17 @@ def runs(monkeypatch, version, records):
         assert harness == "opencode"
         status, report = queue.pop(0)
         return {"status": status, "report": report, "result": summary(status),
-                "models": ["openrouter/q/c"]}
+                "models": ["local/q/c"]}
     monkeypatch.setattr(pl.agent_runner, "finish", finish)
 
 
-def test_rate_limited_runs_are_counted_then_fail(version, monkeypatch):
-    runs(monkeypatch, version, [("failed", "429 rate limit")] * pl.AGENT_ATTEMPTS)
+def test_failed_sessions_are_counted_then_fail(version, monkeypatch):
+    runs(monkeypatch, version, [("failed", "the runner failed")] * pl.AGENT_ATTEMPTS)
     with pytest.raises(pl.Failed, match=f"failed {pl.AGENT_ATTEMPTS} times"):
         version.step_agent()
     assert len(version.data["agent_runs"]) == pl.AGENT_ATTEMPTS
     assert "limited_runs" not in version.data
-    # a bounded back-off before each retry
-    assert version.sleeps == [pl.OPENCODE_RETRY_WAIT * k
-                              for k in range(1, pl.AGENT_ATTEMPTS)]
+    assert version.sleeps == []  # the next attempt at once
 
 
 def test_a_failed_session_is_not_accepted_with_a_rule(version, monkeypatch):
@@ -93,18 +92,6 @@ def test_an_expired_run_is_a_counted_attempt(version, monkeypatch):
     with pytest.raises(pl.Failed):
         version.step_agent()
     assert len(version.data["agent_runs"]) == pl.AGENT_ATTEMPTS
-
-
-def test_the_budget_cap_stops_the_version(version, monkeypatch):
-    monkeypatch.setattr(pl.agent_runner, "start", lambda *a, **k: "r1")
-
-    def finish(run_id, log=print, harness="claude"):
-        raise pl.agent_runner.BudgetError("key usage 21.4 USD is at the cap")
-    monkeypatch.setattr(pl.agent_runner, "finish", finish)
-    monkeypatch.setattr(pl, "STEPS", ("agent",))
-    state = version.run()
-    assert state["status"] == "stopped" and "at the cap" in state["error"]
-    assert "agent_current" not in version.data
 
 
 def test_every_rerun_starts_from_a_fresh_export(version, monkeypatch):
