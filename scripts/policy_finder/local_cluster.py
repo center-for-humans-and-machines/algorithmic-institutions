@@ -42,8 +42,7 @@ Raven's two parts. Parts of about PF_LOCAL_PART_EPISODES episodes each
 (default 4000, a slice of the feasibility report) keep every CPU of the pool
 busy. A sim seeds its batch i with `seed + i` and part k starts after the
 batches of the parts before it, so a split plays the same games as one whole
-sim exactly when every part but the last fills whole batches
-(docs/reports/dais_gpu_sim_equivalence.md). The smallest such split is
+sim exactly when every part but the last fills whole batches. The smallest such split is
 chosen; when none exists (exp2_multi: 512 episodes a point in batches of
 1000), Raven's own split is used (for exp2_multi 2 parts, so 2 single-threaded
 sims, slow but correct), and the pipeline records `parts_aligned: false`.

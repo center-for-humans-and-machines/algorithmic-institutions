@@ -602,7 +602,7 @@ in_vllm_image() {
 # in_sim_image <command...>: run a command in the sim image, set up as
 # Raven's job template does (slurm_tools run_slurm_raven_apptainer_algoinst.sh:
 # repo at /opt/algorithmic-institutions, PATH and PYTHONPATH as there), with
-# no GPU (SIM_GPU=<index> exposes one, for sim_check's GPU test only). The
+# no GPU. The
 # checkout is read-only (REPO_MODE=rw to write configs into it); only the run
 # folder is writable; this folder's scripts are at /opt/dais. SIM_THREADS
 # (default 1, the cheapest shape per CPU in B1) sets the OMP/MKL threads, which
@@ -623,11 +623,7 @@ sim_argv() {
     --env PATH=/opt/venv/bin:/usr/local/bin:/usr/bin:/bin
     --env PYTHONPATH=/opt/algorithmic-institutions/src
     --env PYTHONDONTWRITEBYTECODE=1)
-  if [ -n "${SIM_GPU:-}" ]; then  # only for sim_check's GPU test
-    SIM_ARGV+=(--nv --env "CUDA_VISIBLE_DEVICES=$SIM_GPU")
-  else
-    SIM_ARGV+=(--env CUDA_VISIBLE_DEVICES=)
-  fi
+  SIM_ARGV+=(--env CUDA_VISIBLE_DEVICES=)
   SIM_ARGV+=(--env "OMP_NUM_THREADS=${SIM_THREADS:-1}" --env "MKL_NUM_THREADS=${SIM_THREADS:-1}")
   SIM_ARGV+=(--pwd /opt/algorithmic-institutions "$SIM_SIF")
 }
