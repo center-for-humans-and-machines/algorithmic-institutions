@@ -83,6 +83,10 @@ Decisions (Levin, 2026-11-29):
 
 It serves on two nodes with the build the recipe's two-node preset pins and passed its smoke and load stages, but the engine dies under real load with an index error in the model's state code (jobs 1000214 and 1000906; the second with prefix caching off, so that is not the cause; two one-node tests did not reproduce it). 41 one-change versions are scored. Retry when a released vLLM supports it.
 
+### The ground truth for the prompt
+
+The Prompts tab of the manuscript draft (Google Doc "Manuscript draft v2") is the ground truth for the prompt text (Levin, 2026-11-29). The blocks on branch `policy-finder-short-prompts` follow it: a change to the prompt is made in the tab, or agreed there, and then carried into the blocks; the prompt files the pipeline uses are built from the blocks, and before a run the prompt an agent actually receives is compared word for word with the tab. Later decisions recorded there: the supplement shows the full one-change prompt with the passages marked that zero-shot agents do not receive; a fourth operation, replace; a short sentence for the tool budget.
+
 ## Decided on the plan's open points (Levin, 2026-11-29)
 
 - **Zero-shot size:** as many independent first rules as there are chains. The paper is not about showing that accumulation is more efficient per rule.
