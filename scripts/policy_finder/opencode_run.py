@@ -112,14 +112,13 @@ TOOL_BUDGET = 100
 TOOL_WARN = 10
 
 
-def message_args(prompt):
-    """The prompt as `opencode run`'s message arguments, so that the model
-    receives it as it is: OpenCode 1.19.6 (cli/cmd/run.ts) wraps every
-    argument that holds a space in double quotes and joins them with
-    spaces, so a prompt passed whole arrived as `"Design your rule."`. Words
-    without spaces, after `--` (none is read as an option), join back to the
-    prompt exactly."""
-    return prompt.split(" ")
+#: The prompt's file in the out folder: OpenCode reads it on stdin. OpenCode
+#: 1.19.6's `run` wraps a message argument that holds a space in double
+#: quotes (cli/cmd/run.ts), so a prompt passed as an argument arrived as
+#: `"Design your rule."`, and words passed one by one fail on a number
+#: (yargs makes `2` a number). With no message argument, the message is the
+#: text on stdin as it is.
+PROMPT_FILE = "prompt.txt"
 
 
 def tool_budget_record(path, events_path):
@@ -795,8 +794,11 @@ def main(argv=None):
     code = 1
     try:
         started = time.time()
+        prompt_path = os.path.join(args.out, PROMPT_FILE)
+        with open(prompt_path, "w") as f:
+            f.write(args.prompt)
         with open(events, "w") as out, open(os.path.join(args.out, "stderr.log"),
-                                            "w") as err:
+                                            "w") as err, open(prompt_path) as prompt_in:
             # the model's own output limit, not OpenCode's 32,000-token cap
             opencode_env = dict(os.environ)
             output_limit = configured_output_limit(args.repo)
@@ -812,9 +814,9 @@ def main(argv=None):
             watch = LoopWatch(args.loop_limit)
             code = run_watched(
                 ["opencode", "run", "--agent", "policy-finder", "--format", "json",
-                 "--title", args.title, "--", *message_args(args.prompt)],
-                args.timeout, events, watch, cwd=args.repo, stdout=out, stderr=err,
-                env=opencode_env)
+                 "--title", args.title],
+                args.timeout, events, watch, cwd=args.repo, stdin=prompt_in, stdout=out,
+                stderr=err, env=opencode_env)
         summary["seconds"] = round(time.time() - started)
         summary["tool_loop"] = watch.tripped
         if args.tool_budget > 0:

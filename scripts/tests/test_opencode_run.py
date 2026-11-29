@@ -169,10 +169,9 @@ if sys.argv[1] == "export" and mode == "replay":
     print(open(os.environ["FAKE_SESSION"]).read())
     sys.exit(0)
 if sys.argv[1] == "run" and mode == "budget":  # the plugin ended it at the budget
-    # OpenCode's own joining (cli/cmd/run.ts): quoted where an argument has a space
-    words = sys.argv[sys.argv.index("--") + 1:]
-    open(os.environ["FAKE_PROMPT"], "w").write(
-        " ".join(f'"{w}"' if " " in w else w for w in words))
+    # no message argument: OpenCode takes the message from stdin as it is
+    assert sys.argv[-1] != "Design." and "--" not in sys.argv
+    open(os.environ["FAKE_PROMPT"], "w").write(sys.stdin.read())
     for i in range(3):
         print(json.dumps({"type": "tool_use", "sessionID": "ses_1",
                           "part": {"tool": "bash", "state": {"status": "completed"}}}))
@@ -648,14 +647,6 @@ def test_a_session_ended_at_the_tool_budget_is_a_normal_end(fake, capsys, monkey
     assert s["tool_budget_override"] == {"budget": 3, "warn": 1}
     # the agent's prompt states the budget (prompts/core.md): nothing is added
     assert (tmp_path / "prompt.txt").read_text() == "Design."
-
-
-@pytest.mark.parametrize("prompt", ["Design version 2 of your rule.", "a  b", "--x \"y\"\nz"])
-def test_the_message_arrives_as_it_is(prompt):
-    """OpenCode quotes an argument with a space; the words come back exact."""
-    words = oc.message_args(prompt)
-    assert not any(" " in w for w in words)
-    assert " ".join(f'"{w}"' if " " in w else w for w in words) == prompt
 
 
 def test_the_budget_is_on_by_default_and_0_switches_it_off(fake, capsys):
