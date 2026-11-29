@@ -10,16 +10,27 @@
 # parallel over both (as NVIDIA's Dynamo recipe and InferenceX run it on 16
 # B200), about 96 GiB per GPU.
 #
-# vLLM 0.34.0 has the model (served as KimiK3ForConditionalGeneration, which
-# supports pipeline parallelism), the kimi_k3 tool and reasoning parsers and
-# its own multi-node mode (--nnodes, --node-rank, --master-addr, --headless);
-# the recipe names vLLM >= 0.35 and the image vllm/vllm-openai:kimi-k31.
+# The image: the build the vLLM recipe's only pipeline-parallel Kimi K3.1
+# configuration pins (recipes.vllm.ai, preset gb200_agentx_pd_pp2:
+# kimi-k31-arm64-cu135-7074371), its x86_64 twin
+# vllm/vllm-openai:kimi-k31-x86_64-cu135-7074371 (Docker Hub digest
+# sha256:deac50a4f304..., label inferactinc/dev:vllm-kimi-k31-pp2-pd-66027;
+# vLLM 0.13.0rc2.dev13845+g70743717f, torch 2.16 cu134), converted by
+# vllm_image.slurm.sh (SIF sha256 609c6338e26e...). The recipe asks for vLLM
+# >= 0.35, unreleased. vLLM 0.34.0 loads the weights but cannot start the
+# engine with TP 8 x PP 2 (job 999604): the KDA state raises the KV block to
+# 1536 tokens, the only layout its backends share (BLHNC) cannot split that
+# into the DSA indexer's 64-token kernel blocks, LBNHC is refused and
+# --block-size 64 is overridden (load_check.slurm.sh with ENGINE_VARIANTS,
+# jobs 999803, 999847). The same parsers, multi-node options (--nnodes,
+# --node-rank, --master-addr, --headless) and efforts as 0.34.0.
 # Card: temperature 1.0, top_p 0.95 (export_instance.LOCAL_MODELS; its
 # generation_config.json sets none), reasoning effort max for its results.
 MODEL=moonshotai/Kimi-K3.1-Pro
 MODEL_REV=80aff651e9b2d2f5b9f70f92a0a7a77054418e16
-VLLM_SIF="$PF_SCRATCH/images/vllm-v0.34.0.sif"
-EXPECT_VLLM_TAG=vllm/vllm-openai:v0.34.0
+VLLM_SIF="$PF_SCRATCH/images/vllm-kimi-k31-x86_64-cu135-7074371.sif"
+# the image's own label ai.vllm.image.tag (assert_vllm_image)
+EXPECT_VLLM_TAG=inferactinc/dev:vllm-kimi-k31-pp2-pd-66027-x86_64-cu135-7074371
 TOOL_PARSER=kimi_k3
 REASONING_PARSER=kimi_k3
 # 1M natively. KV cache: FP8 (as NVIDIA's evaluations), 16,992 bytes per token
@@ -29,11 +40,13 @@ REASONING_PARSER=kimi_k3
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-1048576}"
 MOE_BACKEND=auto
 # --trust-remote-code for the repository's tokenizer; text only (no vision
-# encoder); the KDA state in float32 as in the recipe
-MODEL_VLLM_ARGS='--trust-remote-code --language-model-only --kv-cache-dtype fp8 --mamba-ssm-cache-dtype float32 --max-num-seqs 32'
+# encoder); the KDA state in float32 as in the recipe; no FlashInfer
+# autotuning at start (as every recipe command: it "would otherwise add about
+# two hours to startup"; the engine check spent its last 13 of 15 minutes in it)
+MODEL_VLLM_ARGS='--trust-remote-code --language-model-only --kv-cache-dtype fp8 --mamba-ssm-cache-dtype float32 --max-num-seqs 32 --no-enable-flashinfer-autotune'
 # the reasoning effort (reasoning_effort.sh): a submission's REASONING_EFFORT,
 # by default max, the card's for its results; the campaigns run at high
-# (Levin, 2026-11-28: high for every model). vLLM v0.34.0's kimi_k3 renderer
+# (Levin, 2026-11-28: high for every model). vLLM's kimi_k3 renderer
 # (renderers/kimi_k3.py) passes reasoning_effort to the chat encoder as
 # thinking_effort and accepts, for kimi_k31, low, medium, high and max
 # (_K31_THINKING_EFFORTS; none turns thinking off and is not offered); the
