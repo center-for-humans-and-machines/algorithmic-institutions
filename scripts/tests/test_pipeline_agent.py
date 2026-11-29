@@ -288,3 +288,14 @@ def test_lost_runs_stop_the_version_as_a_resumable_error(version, monkeypatch):
     assert state["status"] == "error" and "agent runs lost in a row" in state["error"]
     assert len(version.data["lost_runs"]) == pl.AGENT_ATTEMPTS + 1
     assert version.data["agent_runs"] == []  # none of them an attempt
+
+
+def test_an_accepted_attempt_is_not_redone_after_a_kill(version, monkeypatch):
+    write_rule(version)
+    runs(monkeypatch, version, [("succeeded", "the report")])
+    version.step_agent()
+    assert version.data["agent_runs"][-1]["accepted"] is True
+    # killed before the step was saved: the resume starts no session
+    monkeypatch.setattr(pl.agent_runner, "start", lambda *a, **k: pytest.fail("started"))
+    version.step_agent()
+    assert len(version.data["agent_runs"]) == 1

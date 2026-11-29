@@ -336,6 +336,11 @@ class Version:
         write_dirs = export_instance.write_dirs(self.name, self.stem)
         attempts = self.data.setdefault("agent_runs", [])
         limit = CLAUDE_ATTEMPTS if self.harness == "claude" else AGENT_ATTEMPTS
+        if self.harness != "claude" and attempts and attempts[-1].get("accepted") and (
+                not self.data.get("agent_current")):
+            # the pipeline died after recording an accepted attempt, before
+            # the step was saved: its files are collected, no new session
+            return
         while len(attempts) < limit:
             with agent_runner.slot(self.locks):
                 run_id = self.data.get("agent_current")
@@ -429,6 +434,8 @@ class Version:
                     record["rejected"] = reasons
                     self.log(f"agent run {run_id}: rejected by the acceptance check: "
                              + "; ".join(reasons))
+            if ok and self.harness != "claude":
+                record["accepted"] = True
             attempts.append(record)
             self.data.pop("agent_current", None)
             self.save()
