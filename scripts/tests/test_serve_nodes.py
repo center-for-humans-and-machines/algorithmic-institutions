@@ -101,3 +101,17 @@ def test_one_node_needs_no_node_list(tmp_path):
     out, err, rc = serve(tmp_path, env, 'serve_model 0.90 8 "$PF_RUN/vllm.log"')
     assert rc == 0, err
     assert "worker" not in out and "--nnodes" not in out and "infiniband" not in out
+
+
+def test_a_shared_cache_is_per_image_at_a_fixed_path_and_keeps_the_key_out(tmp_path):
+    env = {"VLLM_CACHE_SHARED": f"{tmp_path}/shared", "SERVE_DRY_RUN": "1"}
+    out, err, rc = serve(tmp_path, env, 'serve_model 0.90 2 "$PF_RUN/vllm.log"\n'
+                         'stat -c %a "$PF_RUN/home/.vllm_serve.yaml"')
+    assert rc == 0, err
+    assert "--bind OUT/shared/vllm_vllm-openai_v0.25.1:/vllm-cache" in out
+    for part in ("XDG_CACHE_HOME=/vllm-cache", "VLLM_CACHE_ROOT=/vllm-cache/vllm",
+                 "TRITON_CACHE_DIR=/vllm-cache/triton", "TILELANG_CACHE_DIR=/vllm-cache/tilelang",
+                 "VLLM_CONFIG_ROOT=/vllm-cache/config", "--config OUT/scratch/runs/t.1/home/.vllm_serve.yaml"):
+        assert part in out, part
+    assert "VLLM_API_KEY" not in out and out.strip().endswith("600")
+    assert "/scratch/cache" not in out

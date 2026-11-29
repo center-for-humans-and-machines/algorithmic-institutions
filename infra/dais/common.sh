@@ -31,6 +31,22 @@ fi
 VLLM_SIF="${VLLM_SIF:-}"
 EXPECT_VLLM_TAG="${EXPECT_VLLM_TAG:-vllm/vllm-openai:v0.25.1}"
 
+# The model server's start-up caches (compiled kernels, autotuning results):
+# by default $PF_SCRATCH/cache, bound at its own path, as before. With
+# VLLM_CACHE_SHARED=<dir> (opt-in, e.g. /dais/fs/scratch/$USER/vllm-cache)
+# every project of the user shares one folder per vLLM image,
+# <dir>/<EXPECT_VLLM_TAG made a file name>, bound at the fixed path
+# /vllm-cache, so that entries that record absolute paths (Triton's) hit
+# from any project; TileLang's and the CUDA JIT's caches, in the job's home
+# otherwise, go there too.
+if [ -n "${VLLM_CACHE_SHARED:-}" ]; then
+  VLLM_CACHE_HOST="$VLLM_CACHE_SHARED/$(printf '%s' "$EXPECT_VLLM_TAG" | tr -c 'A-Za-z0-9._-' '_')"
+  VLLM_CACHE_IN=/vllm-cache
+else
+  VLLM_CACHE_HOST="$PF_SCRATCH/cache"
+  VLLM_CACHE_IN="$VLLM_CACHE_HOST"
+fi
+
 # Sim image: a byte copy of Raven's shared algoinst.sif (torch 1.11.0+cu113).
 # It has no kernels for H200/B200, so sims run on the CPUs.
 SIM_SIF="${SIM_SIF:-$PF_SCRATCH/images/algoinst.sif}"
@@ -197,17 +213,34 @@ serve_model() {
   (umask 077
    python3 -c 'import secrets; print(secrets.token_hex(24))' > "$SERVER_KEY_FILE"
    echo "Authorization: Bearer $(cat "$SERVER_KEY_FILE")" > "$SERVER_AUTH_HEADER")
-  mkdir -p "$PF_RUN/home" "$PF_SCRATCH/cache"
+  mkdir -p "$PF_RUN/home" "$VLLM_CACHE_HOST"
+  # with a shared cache, the key reaches vLLM in a config file (mode 600, the
+  # job's home), not its environment: vLLM v0.25.1 hashes every VLLM_*
+  # variable, the key included, into its compile cache's key and writes them
+  # into the cache (cache_key_factors.json), so no job could reuse another's
+  local keyconf=()
+  if [ -n "${VLLM_CACHE_SHARED:-}" ]; then
+    (umask 077; echo "api-key: $(cat "$SERVER_KEY_FILE")" > "$PF_RUN/home/.vllm_serve.yaml")
+    keyconf=(--config "$PF_RUN/home/.vllm_serve.yaml")
+  fi
   local pin=()
   [ -n "${SERVER_CPUS:-}" ] && pin=(taskset -c "$SERVER_CPUS")
   vllm_container "$PF_RUN/home"
   local head=("${pin[@]}" "${CONTAINER_ARGV[@]}"
     --env CUDA_VISIBLE_DEVICES="$CUDA_VISIBLE_DEVICES" "${net[@]}" "$VLLM_SIF")
   vllm_argv "$util" "$tp" head
-  head+=("${VLLM_ARGV[@]}" "${multi[@]}" ${multi[0]:+--node-rank 0} "$@")
+  head+=("${VLLM_ARGV[@]}" "${keyconf[@]}" "${multi[@]}" ${multi[0]:+--node-rank 0} "$@")
   if [ "${SERVE_DRY_RUN:-0}" = 1 ]; then
     echo "head on ${nodes[0]:-$(hostname -s)}, log $log:"
-    echo "  APPTAINERENV_VLLM_API_KEY=<key> $(printf '%q ' "${head[@]}")"
+    if [ ${#keyconf[@]} -gt 0 ]; then
+      echo "  $(printf '%q ' "${head[@]}")"
+    else
+      echo "  APPTAINERENV_VLLM_API_KEY=<key> $(printf '%q ' "${head[@]}")"
+    fi
+  elif [ ${#keyconf[@]} -gt 0 ]; then
+    "${head[@]}" > "$log" 2>&1 &
+    SERVER_PID=$!
+    BG_PIDS+=("$SERVER_PID")
   else
     APPTAINERENV_VLLM_API_KEY="$(cat "$SERVER_KEY_FILE")" \
       "${head[@]}" > "$log" 2>&1 &
@@ -228,12 +261,19 @@ vllm_container() {
   CONTAINER_ARGV=(apptainer exec --nv --containall --cleanenv
     --home "$1"
     --bind "$HF_HOME:$HF_HOME:ro"
-    --bind "$PF_SCRATCH/cache"
+    --bind "$VLLM_CACHE_HOST${VLLM_CACHE_SHARED:+:$VLLM_CACHE_IN}"
     --env HF_HOME="$HF_HOME" --env HF_HUB_OFFLINE=1
-    --env XDG_CACHE_HOME="$PF_SCRATCH/cache"
-    --env VLLM_CACHE_ROOT="$PF_SCRATCH/cache/vllm"
-    --env TRITON_CACHE_DIR="$PF_SCRATCH/cache/triton"
-    --env FLASHINFER_WORKSPACE_BASE="$PF_SCRATCH/cache")
+    --env XDG_CACHE_HOME="$VLLM_CACHE_IN"
+    --env VLLM_CACHE_ROOT="$VLLM_CACHE_IN/vllm"
+    --env TRITON_CACHE_DIR="$VLLM_CACHE_IN/triton"
+    --env FLASHINFER_WORKSPACE_BASE="$VLLM_CACHE_IN")
+  if [ -n "${VLLM_CACHE_SHARED:-}" ]; then
+    # the rest of what a start compiles, and a config root that is the same
+    # for every job (v0.25.1 hashes VLLM_CONFIG_ROOT into the compile key)
+    CONTAINER_ARGV+=(--env TILELANG_CACHE_DIR="$VLLM_CACHE_IN/tilelang"
+      --env CUDA_CACHE_PATH="$VLLM_CACHE_IN/nv_compute"
+      --env VLLM_CONFIG_ROOT="$VLLM_CACHE_IN/config" --env VLLM_NO_USAGE_STATS=1)
+  fi
   for var in ${MODEL_VLLM_ENV:-}; do
     CONTAINER_ARGV+=(--env "$var")
   done
