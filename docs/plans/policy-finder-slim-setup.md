@@ -77,7 +77,7 @@ Decisions (Levin, 2026-11-29):
 - **The `model:` line** is removed from the generated definition files.
 - **Sections of the notes:** Explorations, Findings, Change (one-change mode only), Rule, Rationale. "Hypothesis" becomes Rule and "Justification" becomes Rationale, a section of its own. Change says which version the agent builds on, the operation, and what changed; Rule describes the rule as it stands; Rationale says why the rule, or the change, should help, and carries the evidence and any paper. The two modes differ by one section.
 - **Caps on what is passed on:** Explorations 6,000 characters, Findings 2,500, Change 1,500, Rule 2,000, Rationale 2,000. The Rule section is passed on only from the version built on; the other sections from every earlier version of the chain.
-- **Tool budget:** every call counts, including failed and malformed ones. Reminder at ten left: "10 tool calls left. Finish the rule and your notes now." At the limit: "No tool calls left. The session ends here."
+- **Tool budget:** every call counts, including failed and malformed ones. Reminder at ten left: "10 tool calls left. Finish the rule and your notes now." At the limit: "No tool calls left. The session ends here." The mechanism is prototyped (branch `opencode-tool-budget`): a harness add-on counts calls and writes the reminder into a tool result. In a first test with a budget of 12, Qwen did not wrap up after the reminder. Decided: no instruction to write a working rule early; the small run per model shows whether sessions end empty at a budget of 100 with the reminder at ten, and the prompt is changed only on that evidence.
 
 ### Kimi K3.1 Pro is parked
 
