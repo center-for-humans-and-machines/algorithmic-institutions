@@ -63,7 +63,7 @@ Your copy holds every earlier version of your instance: version 1 under `<name>`
   - `per_round_p<k>of<N>.parquet` (`per_round.parquet` for a sweep of one part): every point's games per round and player, in the format of the reference sims; `run` names the point (`... managed by <version>_s<index>`, followed by `_vs_ah` in exp2), and `episode` counts from 0 in each file.
   - `landscapes.json`: a smooth surface fitted to the points' scores. Per parameter (`params`): its `range`, `effect` (how far the fitted score moves along it) and `length_scale`; `peak`: where the surface is highest, and `at_edge`, the parameters whose best value sits at an end of their range; `profiles`: the fitted score along each parameter, the others held at the peak; `points`: the fitted score at each design point.
   - `final/`: the surface's peak simulated on fresh seeds with more episodes (`sweep.json`, `per_round.parquet`, plots). It is that version's score.
-- The read tool shows at most 2,000 lines or 50 KB of a file at once; the `sweep.json` of a large sweep is longer. Its result then ends with a note naming the line it stopped at: read on from there with an offset, or load the file with a script.
+- `sweep.json`, `landscapes.json` and `final/sweep.json` are compact copies: numbers rounded to four significant digits, one point per line, sorted by score, best first.
 - Version 1 is the seed rule (`punishment = th.zeros_like(c[..., -1])`, no parameters): its sweep is a single point and its `landscapes.json` holds that point's score, no fitted surface.
 
 ## When you finish

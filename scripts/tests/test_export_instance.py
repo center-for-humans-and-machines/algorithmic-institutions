@@ -337,8 +337,7 @@ def _note(stem, explorations="E.\n", rule="R.\n"):
 
 def test_a_one_change_export_cuts_the_earlier_notes(layout):
     """Each section at its cap, cut at a line break and marked; the Rule only
-    from the base version; the worktree keeps the notes whole; the sweep
-    results are as the pipeline wrote them."""
+    from the base version; the worktree keeps the notes whole."""
     wt, main, exports = layout
     _write(wt, ".claude/policy_finder.json", json.dumps({
         **OPEN_WEIGHT, "name": NAME, "version": 3, "rule_name": f"{NAME}-v3",
@@ -346,8 +345,6 @@ def test_a_one_change_export_cuts_the_earlier_notes(layout):
     long = "".join(f"{i:04d} " + "x" * 94 + "\n" for i in range(100))  # 10,000 chars
     for stem in (NAME, f"{NAME}-v2"):
         _write(wt, f"notes/policy_finder/{stem}.md", _note(stem, long, f"rule of {stem}\n"))
-    sweep = json.dumps({"points": [{"pool": 1.23456789}]}, indent=2)
-    _write(wt, f"plots/simulation/policy_finder/{NAME}_sweep/sweep.json", sweep)
     export = Path(ex.build(wt, main, exports))
     v1 = (export / f"notes/policy_finder/{NAME}.md").read_text()
     v2 = (export / f"notes/policy_finder/{NAME}-v2.md").read_text()
@@ -360,13 +357,76 @@ def test_a_one_change_export_cuts_the_earlier_notes(layout):
                                       total=len(long.strip()))
     assert "## Findings\n\nF.\n" in v2 and v2.endswith("## Rationale\n\nWhy.\n")
     assert long in (wt / f"notes/policy_finder/{NAME}-v2.md").read_text()
-    assert (export / f"plots/simulation/policy_finder/{NAME}_sweep/sweep.json"
-            ).read_text() == sweep
 
 
 def test_a_short_note_is_passed_on_unchanged():
     note = _note("pf-x-v2")
     assert ex.cut_note(note, True) == note
+
+
+@pytest.mark.parametrize("open_weight", [True, False])
+def test_sweep_files_are_slim_on_the_open_weight_path_only(layout, open_weight):
+    """The open-weight export holds compact sweep results (fewer tool calls to
+    read); the handover export the files as the pipeline wrote them."""
+    wt, main, exports = layout
+    if open_weight:
+        _write(wt, ".claude/policy_finder.json", json.dumps({
+            **OPEN_WEIGHT, "name": NAME, "version": 2, "rule_name": f"{NAME}-v2",
+            "setting": "exp2", "mode": "single_idea", "base_version": NAME}))
+    points = [{"name": f"{NAME}_s{i:03d}", "params": {"k": 1 / (i + 3), "m": i},
+               "pool": 50 + i / 7, "pool_se": 2.123456, "members": 3.98765,
+               "n_episodes": 500} for i in range(256)]
+    sweep = {"best": {"k": 0.123456789}, "best_name": f"{NAME}_s255", "points": points}
+    _write(wt, f"plots/simulation/policy_finder/{NAME}_sweep/sweep.json",
+           json.dumps(sweep, indent=2))
+    export = Path(ex.build(wt, main, exports))
+    text = (export / f"plots/simulation/policy_finder/{NAME}_sweep/sweep.json").read_text()
+    if not open_weight:
+        assert text == json.dumps(sweep, indent=2)
+        return
+    slim = json.loads(text)
+    # the same keys and points, rounded, best first, one point per line
+    assert set(slim) == set(sweep) and len(slim["points"]) == 256
+    assert slim["points"][0]["name"] == f"{NAME}_s255"
+    assert slim["points"][0]["pool_se"] == 2.123 and slim["best"] == {"k": 0.1235}
+    assert text.count("\n") == 259 and len(text) < 50_000
+    # the worktree keeps full precision for the pipeline
+    full = json.loads((wt / f"plots/simulation/policy_finder/{NAME}_sweep/sweep.json")
+                      .read_text())
+    assert full["points"][0]["pool_se"] == 2.123456
+
+
+def test_slim_files_keep_the_scores_resolution(tmp_path, capsys):
+    # exp1-like pools of 630 to 660: 4 significant digits keep them apart
+    points = [{"name": f"pf-x-v7_s{i:03d}",
+               "params": {f"a_long_parameter_name_{j}": 1 / (i + j + 3) for j in range(5)},
+               "pool": 630 + 30 * i / 256, "pool_se": 2.123456, "members": 3.98765,
+               "n_episodes": 500} for i in range(256)]
+    sweep = tmp_path / "plots/simulation/policy_finder/pf-x-v7_sweep/sweep.json"
+    sweep.parent.mkdir(parents=True)
+    sweep.write_text(json.dumps({"points": points}, indent=2))
+    ex.slim_sweep_files(tmp_path)
+    slim = json.loads(sweep.read_text())["points"]
+    assert len({p["pool"] for p in slim}) == len({round(630 + 30 * i / 256, 1)
+                                                  for i in range(256)})
+    assert slim[0]["pool_se"] == 2.123
+    # over the read limit even so: said loudly, still 4 digits, best first
+    assert len(sweep.read_text().encode()) > ex.READ_LIMIT_BYTES
+    assert "read limit" in capsys.readouterr().err
+    assert slim[0]["name"] == "pf-x-v7_s255"
+
+
+def test_slim_files_have_no_line_the_read_tool_cuts():
+    # a landscapes.json: profiles of 101 points per parameter
+    profiles = {f"param_{j}": {"x": [k / 100 for k in range(101)],
+                               "mean": [60 + k / 7 for k in range(101)],
+                               "sd": [1.2345 + k / 1000 for k in range(101)]}
+                for j in range(5)}
+    data = {"rule": "r", "profiles": profiles,
+            "points": [{"name": f"s{i:03d}", "mean": 60 + i / 3, "sd": 1.1} for i in range(256)]}
+    text = ex.slim_json(data, "points", "mean")
+    assert json.loads(text)["profiles"]["param_3"]["mean"][100] == round(60 + 100 / 7, 2)
+    assert max(len(line) for line in text.splitlines()) <= ex.LINE_CHARS
 
 
 def test_an_exp1_single_idea_export(layout):
