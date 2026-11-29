@@ -597,7 +597,12 @@ PREAMBLE_MARK = "[not passed on: the text before the first section]"
 
 def cut_note(text, base):
     """An earlier version's notes as a later version receives them; `base`:
-    whether it is the version built on."""
+    whether it is the version built on.
+
+    Known limit (accepted, Fable review 2026-11-29): only a heading's first
+    occurrence starts a section, so a second `## Rule` line inside a later
+    section passes a non-base version's Rule text on within that section (at
+    that section's cap)."""
     lines = text.splitlines(keepends=True)
     starts, seen = [], set()
     for i, line in enumerate(lines):
