@@ -40,7 +40,7 @@ Agreed after the first Qwen campaigns. It refines the Success section above; the
 - **Time limit:** a cap stays against stalls, but must not distort results: a load stage halts the job when any run hits the time or output limit, and a version lost with such a stop among its attempts is rerun with a higher cap.
 - **Kimi K3.1 Pro:** everything that needs no two-node reservation is prepared now; a single run of both experiments follows once the other three models' step-1 runs are in.
 
-## Results so far (2026-11-29, 06:00)
+## Results so far (2026-11-29, 13:15)
 
 Step 1 (free mode, 12 first rules, 7 generations, no pruning), re-evaluated on DAIS with the Opus campaigns' seeds; the Opus-comparable result (the 4 lineages best after generation 1). Reasoning effort `high` where the model has one.
 
@@ -52,11 +52,13 @@ Step 1 (free mode, 12 first rules, 7 generations, no pruning), re-evaluated on D
 | DeepSeek-V4.1-Flash | 1 | 648.79 ± 0.21 | 650.89 ± 0.20 | 2.10 ± 0.08 (cross-fit 1.73) | 4.03 | 655.37 |
 | GLM-5.3 | 2 | 68.43 ± 0.29 | 71.40 ± 0.29 | 2.97 ± 0.10 (cross-fit 2.97) | 2.49 | 73.39 |
 | GLM-5.3 | 1 | 648.01 ± 0.21 | 650.73 ± 0.20 | 2.72 ± 0.08 (cross-fit 2.72) | 4.03 | 655.37 |
+| Hy4 | 2 | 68.58 | 71.62 | 3.05 ± 0.16 (cross-fit 3.84) | 2.49 | 73.39 |
+| Hy4 | 1 | 647.09 | 652.06 | 4.97 ± 0.10 (cross-fit 4.97) | 4.03 | 655.37 |
 
 - **DeepSeek** starts where Opus started (Opus's best first rules: 69.84 and 649.61) and ends 1.2 points below Opus in experiment 2 and 4.5 below in experiment 1. It improves over the generations in both, but by less than the bar. Its campaigns ran on independent lineages from generation 2 on and ended by the tail rule (3 and 2 lineages cut; none of the Opus-comparable ones).
 - **References on the same seeds:** experiment 2: `ah` against itself 56.37, never punishing 60.62, `thr9_p10` 60.96, Levin's sigmoid rule 69.42, `pf-20261008-3-v6` 72.32. Experiment 1: human-like clone 548.62, never punishing 588.21; the RL manager 656.8 ± 0.4 on Raven, other seeds.
 - **GLM-5.3** is the first open-weight run above the bar, in experiment 2 only. It starts 1.4 below Opus there and ends 2.0 below; in experiment 1 it ends 4.6 below. Over all 12 lineages its final rules are 71.95 (improvement 3.52 ± 0.17) and 651.38 (3.37 ± 0.09). Both campaigns ended by the tail rule with 3 lineages cut.
-- **Hy4** is still in the last generation of step 1 and past the middle of step 2 (4 agents at once; in step 2 about 4 in 10 agent attempts fail, the one read in detail at the model's output limit of 32,768 tokens, and are retried).
+- **Hy4** clears the bar in both experiments, the first open-weight model to do so in experiment 1. It ends 1.8 below Opus in experiment 2 and 3.3 below in experiment 1. In experiment 2 a better rule existed on the way (72.42 in generation 4) than the one the search kept. It ran with 4 agents at once and under an output limit of 32,768 tokens that cut 23 of 138 agent attempts in step 1 and 71 of 132 in step 2 (all of them reasoning that reached the limit without an answer); the limit is raised to 65,536 for future runs, so these results are a lower bound. One of the four comparable lineages of experiment 1 was cut by the tail rule in generation 7.
 
 Step 2 (single-idea mode: every chain starts from never punishing and makes one change per version), re-evaluated on the same seeds. The improvement here is the gain over the seed and is not comparable with the bar.
 
@@ -66,9 +68,13 @@ Step 2 (single-idea mode: every chain starts from never punishing and makes one 
 | DeepSeek-V4.1-Flash | 20 × 20 | 1 | 588.21 | 654.36 | 655.37 | 650.89 |
 | GLM-5.3 | 10 × 10 | 2 | 60.62 | 71.71 | 73.39 | 71.95 |
 | GLM-5.3 | 10 × 10 | 1 | 588.21 | 649.30 | 655.37 | 651.38 |
+| Hy4 | 5 × 10 | 2 | 60.62 | 72.28 | 73.39 | 71.62 |
+| Hy4 | 5 × 10 | 1 | 588.21 | 647.94 | 655.37 | 652.06 |
 
 - **DeepSeek in single-idea mode comes within 0.4 and 1.0 of Opus**, against 1.2 and 4.5 in free mode. The gains continue late: the best rule stands at 71.59 and 651.09 after 10 changes, and at 73.01 and 654.36 after 20. Three other rules of the experiment 2 campaign re-evaluate at 73.1 to 73.4. The campaigns used far more versions than Opus's (about 830 over both experiments), so this shows the level reached, not equal effort. One version (`pfsi1-exp1-dsv41-high-13-v11`) was lost to a resume gap, since fixed.
 - **GLM-5.3 gains nothing from single-idea mode at 10 changes.** Its best rules come at the third change and later changes add 0.3 and 0.4. With half the chains and half the changes of DeepSeek's run, whether a longer run would lift it is open.
+- **Hy4 at ten changes** leads in experiment 2 (72.28, against 71.59 for DeepSeek and 71.71 for GLM-5.3 at that point) and trails in experiment 1; with five chains neither gap is beyond chance. In experiment 1 its best re-evaluated rule came at the sixth change (648.14).
+- **Kimi K3.1 Pro** serves on two nodes with the build the recipe's two-node preset pins (vLLM 0.34 cannot serve it). Its smoke and load stages passed; the real one-change chains (10 × 10) ran for about ten minutes before the model server went down at 13:01 (cause under investigation). The chains resume from their state.
 - **Not merged:** the work is consolidated into `policy-finder-open-weights` and one draft pull request against `main`.
 
 ## Status (2026-11-28, midday)
