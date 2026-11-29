@@ -59,6 +59,7 @@ def repo(tmp_path):
     (main / "src.py").write_text("x = 1\n")
     (main / ".gitignore").write_text(".claude/policy_finder.json\n")
     shutil.copy(CHECK, main / "scripts/policy_finder/check_instance.sh")
+    shutil.copy(CHECK.parent / "change_note.py", main / "scripts/policy_finder/change_note.py")
     git(tmp_path, "init", "-q", "-b", "main", str(main))
     git(main, "config", "user.email", "t@t")
     git(main, "config", "user.name", "t")
@@ -373,3 +374,101 @@ def test_no_upper_param_bound(repo):
     (wt / f"configs/managers/rule_based/{NAME}-v2.yml").write_text(rule)
     result = check(main)
     assert result.returncode == 0, result.stderr
+
+
+# -- the notes' template: the open-weight path and single-idea mode ----------
+
+OPEN_NOTES = """# {stem}
+
+## Explorations
+
+1. Contributions by round.
+
+## Findings
+
+1. They rise.
+{change}
+## Rule
+
+Punish early.
+
+## Rationale
+
+Finding 1.
+"""
+CHANGE = """
+## Change
+
+- Base version: probe1
+- Operation: replace
+- What changed: a cap instead of a slope
+"""
+
+
+def _open_weight(main, wt, notes, **conf):
+    """An open-weight instance's version 2 (single-idea) or 1 (zero-shot)."""
+    if conf.get("mode") == "single_idea":
+        _version_1_done(main, wt)
+        _version_2(wt, harness="opencode", base_version=NAME, **conf)
+        stem = f"{NAME}-v2"
+    else:
+        config = json.loads((wt / ".claude/policy_finder.json").read_text())
+        (wt / ".claude/policy_finder.json").write_text(
+            json.dumps({**config, "harness": "opencode", **conf}))
+        stem = NAME
+    (wt / f"configs/managers/rule_based/{stem}.yml").write_text(RULE_TEXT)
+    (wt / f"notes/policy_finder/{stem}.md").parent.mkdir(parents=True, exist_ok=True)
+    (wt / f"notes/policy_finder/{stem}.md").write_text(notes.format(stem=stem))
+
+
+@pytest.mark.parametrize("mode, change", [("free", ""), ("single_idea", CHANGE)])
+def test_open_weight_notes_pass(repo, mode, change):
+    main, wt = repo
+    _open_weight(main, wt, OPEN_NOTES.replace("{change}", change), mode=mode)
+    result = check(main)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("mode, notes, reason", [
+    ("free", NOTES_TEXT, "no section '## Findings'"),
+    ("single_idea", OPEN_NOTES.replace("{change}", ""), "no section '## Change'"),
+    ("single_idea", OPEN_NOTES.replace("{change}", "\n## Change\n"),
+     "the section '## Change' is empty"),
+    ("free", OPEN_NOTES.replace("{change}", "").replace("Finding 1.\n", ""),
+     "the section '## Rationale' is empty"),
+])
+def test_open_weight_notes_rejected(repo, mode, notes, reason):
+    main, wt = repo
+    _open_weight(main, wt, notes, mode=mode)
+    result = check(main)
+    assert result.returncode == 1
+    assert reason in result.stderr
+
+
+def test_free_instance_needs_no_change_section(repo):
+    main, wt = repo
+    _version_1_done(main, wt)
+    _version_2(wt)
+    write_v2(wt)
+    assert check(main).returncode == 0
+
+
+def test_base_version_is_the_best_final(tmp_path):
+    """instance_settings: the earlier version with the highest final pool."""
+    sys.path.insert(0, str(CHECK.parent))
+    import instance_settings
+
+    def final(stem, pool):
+        path = tmp_path / f"plots/simulation/policy_finder/{stem}_sweep/final"
+        path.mkdir(parents=True)
+        points = [{"name": "gp", "pool": pool}, {"name": "other", "pool": 99.0}]
+        (path / "sweep.json").write_text(
+            json.dumps({"best_name": "gp", "points": points})
+        )
+
+    assert instance_settings.base_version(str(tmp_path), "x", 2) == "x"
+    final("x", 60.0)
+    final("x-v2", 64.0)
+    final("x-v4", 64.0)  # x-v3 has no final; a tie goes to the earlier
+    assert instance_settings.base_version(str(tmp_path), "x", 5) == "x-v2"
+    assert instance_settings.base_version(str(tmp_path), "x", 2) == "x"

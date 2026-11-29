@@ -39,10 +39,10 @@ def spawner(tmp_path, monkeypatch):
 
         def do_GET(self):
             if self.path.startswith("/runs/abc/logs"):
-                return self._send(200, {"stdout": "noise\n" + json.dumps(RESULT) + "\n",
-                                        "stderr": ""})
+                stdout = state.get("stdout", "noise\n" + json.dumps(RESULT) + "\n")
+                return self._send(200, {"stdout": stdout, "stderr": ""})
             state["polls"] += 1
-            status = "running" if state["polls"] < 3 else "succeeded"
+            status = "running" if state["polls"] < 3 else state.get("final", "succeeded")
             self._send(200, {"id": "abc", "status": status, "exit_code": 0,
                              "home_host_path": "/h/runs/abc/home"})
 
@@ -90,3 +90,66 @@ def test_slots_are_exclusive(tmp_path):
     with ar.slot(tmp_path, slots=2) as a:
         with ar.slot(tmp_path, slots=2) as b:
             assert {a, b} == {0, 1}
+
+
+def test_the_spawner_runs_claude_only_and_opencode_needs_a_local_server(spawner):
+    with pytest.raises(ar.AgentError, match="Apptainer backend"):
+        ar.start("pf-x", [], "Design your rule.", harness="opencode")
+    assert spawner["posts"] == []
+    command = ar.command("Design your rule.", "opencode", "pf-x", ["notes/policy_finder"])
+    # the runner's own source, run by the container's python, on the prompt
+    assert command[:2] == ["python3", "-c"] and "def summarize" in command[2]
+    assert command[command.index("--key-env") + 1] == "PF_LLM_API_KEY"
+    assert command[command.index("--write-dir") + 1] == "notes/policy_finder"
+    assert not any("openrouter" in part or "usage" in part for part in command[3:])
+    # OpenCode's own timeout, below the container's (opencode_run.py redacts after it)
+    options = ar.runner_options()
+    assert float(options[options.index("--timeout") + 1]) < ar.TIMEOUT
+
+
+def test_opencode_transcripts_are_the_runners_files(spawner, tmp_path):
+    out = tmp_path / "runs/abc/home/opencode"
+    out.mkdir(parents=True)
+    (out / "session.json").write_text("{}")
+    assert ar.transcripts("abc", "opencode") == (str(out), [str(out / "session.json")])
+
+
+def test_scrub_finds_the_key_by_its_hash(spawner, tmp_path):
+    spec = importlib.util.spec_from_file_location("opencode_run", ar.OPENCODE_RUN)
+    oc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(oc)
+    key = "sk-or-v1-" + "cd34" * 16
+    home = tmp_path / "runs/abc/home"
+    (home / "opencode").mkdir(parents=True)
+    (home / ar.KEY_HASH).write_text(json.dumps(oc.key_hash(key)))
+    (home / "opencode/events.jsonl").write_text(f'{{"text": "key={key}"}}\n')
+    copy = tmp_path / "copy.jsonl"
+    copy.write_text(f"Bearer {key} and more\n")
+    data = home / ".local/share/opencode"
+    (data / "log").mkdir(parents=True)
+    (data / "opencode.db").write_text(key)
+    texts, hits = ar.scrub("abc", "opencode", [copy], texts=[f"report {key}"])
+    assert texts == ["report [redacted]"] and len(hits) == 2
+    assert key not in copy.read_text() and "[redacted]" in copy.read_text()
+    assert key not in (home / "opencode/events.jsonl").read_text()
+    assert not (data / "opencode.db").exists()
+
+
+def test_scrub_without_a_hash_says_so(spawner):
+    lines = []
+    ar.scrub("abc", "opencode", [], log=lines.append)
+    assert "not scanned" in lines[0]
+
+
+def test_a_tool_budget_other_than_the_prompts_is_passed_as_an_override(monkeypatch):
+    monkeypatch.delenv("PF_TOOL_BUDGET", raising=False)
+    monkeypatch.delenv("PF_TOOL_WARN", raising=False)
+    options = ar.runner_options()
+    assert options[-4:] == ["--tool-budget", "100", "--tool-warn", "10"]
+    assert "--budget-override" not in options
+    for env in ({"PF_TOOL_BUDGET": "12"}, {"PF_TOOL_WARN": "3"}, {"PF_TOOL_BUDGET": "0"}):
+        for key, value in env.items():
+            monkeypatch.setenv(key, value)
+        assert ar.runner_options()[-1] == "--budget-override"
+        for key in env:
+            monkeypatch.delenv(key)
