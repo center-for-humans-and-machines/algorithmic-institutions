@@ -472,7 +472,13 @@ class Version:
             )
             if result.returncode != 0:
                 out = (result.stdout + result.stderr).splitlines()
+                # the check's FAIL lines, and validate-rule's own reason (its
+                # Invalid: line, or an exception's last line), so the
+                # rejection can be read afterwards
                 reasons = ([line[len("FAIL: "):] for line in out if line.startswith("FAIL: ")]
+                           + [line.strip() for line in out
+                              if re.match(r"(Invalid|[A-Za-z_.]*(Error|Exception)): ",
+                                          line.strip())]
                            or [f"check_instance.sh exited {result.returncode}: "
                                + " / ".join(out[-3:])])
         if reasons:

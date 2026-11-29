@@ -112,3 +112,20 @@ def test_collect_resumes_after_a_kill_while_the_export_is_removed(version, kille
     v.step_collect()  # the resume
     assert not export.exists()
     assert (v.wt / v.rule).exists() and (v.wt / f"notes/policy_finder/{v.stem}.md").exists()
+
+
+def test_a_rule_that_fails_validation_records_validate_rules_reason(version):
+    v, _ = version
+    write(v, NOTES.format(stem=v.stem).encode())
+    (v.exports / v.stem / v.rule).write_text(
+        "params: {}\ncode: |\n  punishment = th.zeros_like(c[..., -1]\n")  # a syntax error
+    reasons = v.accept()
+    assert any("validate-rule" in r for r in reasons)
+    assert any(r.startswith("SyntaxError:") for r in reasons), reasons
+    # a reason validate-rule states itself: six parameters, above the bounds
+    params = "".join(f"  p{i}: {{definition: d, type: float}}\n" for i in range(6))
+    sweep = "".join(f"  p{i}: [0, 1]\n" for i in range(6))
+    (v.exports / v.stem / v.rule).write_text(
+        f"params:\n{params}sweep_config:\n{sweep}code: |\n"
+        "  punishment = th.zeros_like(c[..., -1])\n")
+    assert any(r.startswith("Invalid:") for r in v.accept())
