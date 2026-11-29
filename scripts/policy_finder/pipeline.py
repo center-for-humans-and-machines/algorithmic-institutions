@@ -475,7 +475,11 @@ class Version:
             result = self.sh(
                 "bash", MAIN / "scripts/policy_finder/check_instance.sh", self.name,
                 cwd=MAIN, check=False,
-                env={"PF_RUNS": str(self.pf_runs), "PF_WORKTREE_ROOT": str(self.wt_root)},
+                env={"PF_RUNS": str(self.pf_runs), "PF_WORKTREE_ROOT": str(self.wt_root),
+                     # on DAIS, validate-rule in the sims' image (torch 1.11):
+                     # a rule only the agent's newer torch accepts fails here
+                     **({"PF_VALIDATE_PYTHON": str(MAIN / "infra/dais/sim_python.sh")}
+                        if self.local else {})},
             )
             if result.returncode != 0:
                 out = (result.stdout + result.stderr).splitlines()
