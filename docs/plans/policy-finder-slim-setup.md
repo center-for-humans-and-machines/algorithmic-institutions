@@ -83,11 +83,20 @@ Decisions (Levin, 2026-11-29):
 
 It serves on two nodes with the build the recipe's two-node preset pins and passed its smoke and load stages, but the engine dies under real load with an index error in the model's state code (jobs 1000214 and 1000906; the second with prefix caching off, so that is not the cause; two one-node tests did not reproduce it). 41 one-change versions are scored. Retry when a released vLLM supports it.
 
-## Open points
+## Decided on the plan's open points (Levin, 2026-11-29)
 
-- **Zero-shot size.** How many independent first rules per model and setting: the number of chains (10 or 20), or as many as the one-change mode scores in total. The second makes the comparison budget-matched; the first is the "first attempt" a reader expects. To be decided before the rerun.
-- **Hy4's limits.** The raised output limit (65,536) has not run on a real server.
-- **Run sizes for the rerun.** One size for all four models (chains × changes), given Hy4's and GLM's speed.
+- **Zero-shot size:** as many independent first rules as there are chains. The paper is not about showing that accumulation is more efficient per rule.
+- **The rerun starts with DeepSeek only:** 20 chains of 20 changes, and 20 zero-shot rules, per setting.
+- **Three attempts per version.** An attempt is one agent session for a version; a session that ends without a working rule and notes is followed by a fresh one, up to three. The paper reports, per model, how many versions needed more than one.
+- **The new prompts exist only on the open-weight path.** Opus is not rerun, so the handover definitions under `.claude/agents/` stay exactly as they are: no new headings, no generated files, no model-line change there. The handover path is untouched in code and in prompts.
+- **What later versions read is said in the one-change prompt only;** a zero-shot agent has no later version.
+
+## Still open
+
+- **Hy4's raised output limit** (65,536) has not run on a real server; it is checked when Hy4 follows DeepSeek.
+- **Settled by the small run, not by decision:** whether agents read the separate technical reference, and whether sessions end empty at the tool budget.
+- **To confirm in the code before the rerun:** what a chain does when a version fails for good after three attempts (expected: it carries on from its best version).
+- **After the rerun:** the idea analysis is redone, with the coding instructions kept in the repository.
 
 ## Work packages (after sign-off)
 
@@ -95,7 +104,7 @@ It serves on two nodes with the build the recipe's two-node preset pins and pass
 2. Remove the tail rule, lineage scheduling, the comparable subset, the bar and the cross-fit; remove the slimmed result copies.
 3. Make the handover path byte-identical by default; add the comparing test.
 4. Prune stage and campaign files; one zero-shot and one one-change campaign file per setting, sized by submission.
-5. Short prompts: Levin edits and approves the drafted blocks; the four definition files are generated from them; a small run per model checks them.
+5. Short prompts: Levin approves the drafted blocks; the open-weight path gets its own prompt files assembled from them; the tool budget, the note caps, the new section names in the check, the `policy_finder/` folder and the 0-to-5 parameter limit are built; a small run checks them.
 6. Update PR #262's description and the review page (it shrinks to the remaining delta).
 7. Fable review of the whole change; then a smoke run per model; then the rerun.
 
