@@ -335,3 +335,9 @@ def test_a_session_at_its_time_limit_on_a_down_server_is_not_an_attempt(env, mon
     monkeypatch.setattr(aa, "server_health", lambda: (True, "healthy"))
     record = aa.finish(aa.start("pf-x-v2", [], "p"), log=lambda m: None)
     assert record["status"] == "succeeded"  # judged by what it left
+    # endpoint-looking errors with a healthy server: still judged by its files
+    noisy = json.dumps({"result": "", "is_error": False, "ended_by": "time_limit",
+                        "errors": ['{"name": "APIError", "statusCode": 503}']})
+    fake_apptainer(env, f"echo '{noisy}'")
+    record = aa.finish(aa.start("pf-x-v2", [], "p"), log=lambda m: None)
+    assert record["status"] == "succeeded"
