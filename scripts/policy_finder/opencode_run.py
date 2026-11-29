@@ -101,18 +101,38 @@ LOOP_MIN_STEPS = 3
 
 #: The tool budget's state file in the out folder (the plugin writes it)
 TOOL_BUDGET_STATE = "tool_budget.json"
-#: The tool budget's defaults (Levin, 2026-11-29): the calls a session may
-#: make, the same for every model and mode, and the calls left at the reminder
+#: The tool budget (Levin, 2026-11-29): the calls a session may make, the
+#: same for every model and mode, and the calls left at the reminder. The
+#: open-weight prompt states these numbers (build_prompts.py checks that it
+#: does), so the runner refuses others unless --budget-override is given,
+#: which the summary records (tests, checks). Known and accepted: the plugin
+#: counts calls as OpenCode starts them, so the parallel calls of one step
+#: that pass the budget end the session at once.
 TOOL_BUDGET = 100
 TOOL_WARN = 10
 
 
+#: The prompt's file in the out folder: OpenCode reads it on stdin. OpenCode
+#: 1.19.6's `run` wraps a message argument that holds a space in double
+#: quotes (cli/cmd/run.ts), so a prompt passed as an argument arrived as
+#: `"Design your rule."`, and words passed one by one fail on a number
+#: (yargs makes `2` a number). With no message argument, the message is the
+#: text on stdin as it is.
+PROMPT_FILE = "prompt.txt"
+
+
 def tool_budget_record(path, events_path):
     """The plugin's state (calls counted, reminded at, refused, ended) and the
-    tool calls in the event stream, a check of the plugin's count."""
+    tool calls in the event stream, a check of the plugin's count. The
+    plugin writes its state when it loads, so no state means it did not load
+    (a harness failure: failures). The agent can write the state file (it
+    runs as the same user), so `ended` is believed only when the runner's
+    own event stream shows the budget's calls (`ended_verified`)."""
     try:
         with open(path) as f:
             state = json.load(f)
+        if not isinstance(state, dict):
+            raise ValueError(state)
     except (OSError, ValueError):
         state = {"error": "no state from the tool-budget plugin (not loaded?)"}
     seen = 0
@@ -129,6 +149,8 @@ def tool_budget_record(path, events_path):
         pass
     state["tool_events"] = seen
     state["reached"] = bool(state.get("budget")) and state.get("calls", 0) >= state["budget"]
+    state["ended_verified"] = bool(state.get("ended")) and bool(state.get("budget")) and (
+        seen >= state["budget"])
     return state
 
 
@@ -419,13 +441,19 @@ LIMITS = ("tool_budget", "loop_guard", "time_limit", "context_overflow", "output
 def ended_by(summary, timed_out=False, overflow=None, loop=None):
     """How a session ended: one of LIMITS, `error` (it ended in an error) or
     `finished`. `overflow`: the run's overflow_attempt (a recovered one did
-    not end the session); `loop`: LoopWatch's record of a run it stopped."""
-    if (summary.get("tool_budget") or {}).get("ended"):
+    not end the session); `loop`: LoopWatch's record of a run it stopped.
+    A final error other than an overflow is `error`, also after an earlier
+    overflow, so that an endpoint failure at the end is not taken for a
+    limit (agent_apptainer.endpoint_trouble reads it)."""
+    if (summary.get("tool_budget") or {}).get("ended_verified"):
         return "tool_budget"
     if loop:
         return "loop_guard"
     if timed_out:
         return "time_limit"
+    final = summary.get("final_error")
+    if final and (final.get("name") if isinstance(final, dict) else None) != OVERFLOW:
+        return "error"
     if overflow and not overflow["recovered"]:
         return "context_overflow"
     if summary.get("final_finish") == "length":
@@ -458,6 +486,9 @@ def failures(summary, code, stderr, expected_model, event_error, agent="policy-f
         out.append(f"the agent {agent} did not load: OpenCode fell back to its default")
     if summary.get("agent") and summary["agent"] != agent:
         out.append(f"the session ran agent {summary['agent']}, not {agent}")
+    if (summary.get("tool_budget") or {}).get("error"):
+        out.append("the tool budget's plugin did not load (no state file): the "
+                   "session ran without its budget")
     if not expected_model:
         out.append("the export's OpenCode config names no model")
     elif summary.get("models") != [expected_model]:
@@ -699,6 +730,9 @@ def main(argv=None):
                     "plugin opencode_plugins/tool-budget.js counts and enforces it")
     ap.add_argument("--tool-warn", type=int, default=TOOL_WARN,
                     help="the calls left at which the agent is told to wrap up")
+    ap.add_argument("--budget-override", action="store_true",
+                    help="allow a budget other than the prompt's TOOL_BUDGET and "
+                    "TOOL_WARN (tests, checks; recorded in the summary)")
     ap.add_argument("--loop-limit", type=int, default=LOOP_LIMIT,
                     help="stop the run after this many consecutive tool calls "
                     "failing alike (0: never)")
@@ -706,6 +740,11 @@ def main(argv=None):
                     help="kill every other process after OpenCode (the spawner's "
                     "container only, where all of them are the agent's)")
     args = ap.parse_args(argv)
+    if (args.tool_budget, args.tool_warn) != (TOOL_BUDGET, TOOL_WARN) and not (
+            args.budget_override):
+        ap.error(f"--tool-budget {args.tool_budget} --tool-warn {args.tool_warn}: the "
+                 f"prompt states {TOOL_BUDGET} and {TOOL_WARN}; --budget-override "
+                 "allows others")
     os.makedirs(args.out, exist_ok=True)
     secret = os.environ.get(args.key_env, "")
     if secret:
@@ -714,6 +753,9 @@ def main(argv=None):
                                KEY_HASH), "w") as f:
             json.dump(key_hash(secret), f)
     summary = {"harness": "opencode"}
+    if args.budget_override:
+        summary["tool_budget_override"] = {"budget": args.tool_budget,
+                                           "warn": args.tool_warn}
     info = key_info(args.usage_url, args.key_env)
     before = info and info["usage"]
     summary["key_usage_before"] = before
@@ -747,11 +789,16 @@ def main(argv=None):
         return 3
     events = os.path.join(args.out, "events.jsonl")
     budget_path = os.path.join(args.out, TOOL_BUDGET_STATE)
+    if os.path.lexists(budget_path):
+        os.remove(budget_path)  # only this session's plugin may write it
     code = 1
     try:
         started = time.time()
+        prompt_path = os.path.join(args.out, PROMPT_FILE)
+        with open(prompt_path, "w") as f:
+            f.write(args.prompt)
         with open(events, "w") as out, open(os.path.join(args.out, "stderr.log"),
-                                            "w") as err:
+                                            "w") as err, open(prompt_path) as prompt_in:
             # the model's own output limit, not OpenCode's 32,000-token cap
             opencode_env = dict(os.environ)
             output_limit = configured_output_limit(args.repo)
@@ -767,9 +814,9 @@ def main(argv=None):
             watch = LoopWatch(args.loop_limit)
             code = run_watched(
                 ["opencode", "run", "--agent", "policy-finder", "--format", "json",
-                 "--title", args.title, args.prompt],
-                args.timeout, events, watch, cwd=args.repo, stdout=out, stderr=err,
-                env=opencode_env)
+                 "--title", args.title],
+                args.timeout, events, watch, cwd=args.repo, stdin=prompt_in, stdout=out,
+                stderr=err, env=opencode_env)
         summary["seconds"] = round(time.time() - started)
         summary["tool_loop"] = watch.tripped
         if args.tool_budget > 0:

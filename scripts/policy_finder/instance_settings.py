@@ -9,8 +9,8 @@ commit the version starts from, which check_instance.sh checks the changes
 since), `min_params`, `max_params` (null: no upper bound), `sobol_points` and
 `python` (the interpreter the agent and the check run).
 
-A single-idea instance (`--mode single_idea`) also gets `mode`
-and, from version 2 on, `base_version`: the stem of the earlier version with
+A single-idea instance (`--mode single_idea`, the one-change mode, on the
+open-weight path only) also gets `mode` and, from version 2 on, `base_version`: the stem of the earlier version with
 the highest final result (the GP peak's `pool` in its final `sweep.json`; a
 tie goes to the earlier version; version 1 if none has a final), which the
 version changes one idea of. Its version 1 is the seed rule of
@@ -55,9 +55,8 @@ import json
 import os
 
 
-#: The settings with a single-idea agent (export_instance.MODE_AGENTS; on the
-#: open-weight path, build_prompts.SETTINGS)
-SINGLE_IDEA_SETTINGS = ("exp2", "exp1")
+#: The settings with open-weight prompts (build_prompts.SETTINGS)
+OPEN_WEIGHT_SETTINGS = ("exp2", "exp1")
 #: The open-weight path's parameter limits, which its prompts print
 OPEN_WEIGHT_PARAMS = (0, 5)
 
@@ -155,9 +154,12 @@ def write(args):
     # open-weight prompts read it from the file
     if args.setting != "exp2" or open_weight(instance):
         instance["setting"] = args.setting
-    if open_weight(instance) and args.setting not in SINGLE_IDEA_SETTINGS:
+    if args.mode == "single_idea" and not open_weight(instance):
+        raise SystemExit("--mode single_idea (the one-change mode) runs on the "
+                         "open-weight path only: --harness opencode")
+    if open_weight(instance) and args.setting not in OPEN_WEIGHT_SETTINGS:
         raise SystemExit("--harness opencode has prompts for --setting "
-                         + " and ".join(SINGLE_IDEA_SETTINGS) + " only")
+                         + " and ".join(OPEN_WEIGHT_SETTINGS) + " only")
     if open_weight(instance) and args.mode == "free" and args.version > 1:
         raise SystemExit("--harness opencode: a zero-shot rule (mode free) is a first "
                          "version only")
@@ -167,9 +169,6 @@ def write(args):
                          f"{OPEN_WEIGHT_PARAMS[0]} to {OPEN_WEIGHT_PARAMS[1]}, not "
                          f"{args.min_params} to {args.max_params}")
     if args.mode == "single_idea":
-        if args.setting not in SINGLE_IDEA_SETTINGS:
-            raise SystemExit("--mode single_idea has an agent for --setting "
-                             + " and ".join(SINGLE_IDEA_SETTINGS) + " only")
         instance["mode"] = args.mode
         if args.version > 1:
             instance["base_version"] = base_version(wt, args.name, args.version)

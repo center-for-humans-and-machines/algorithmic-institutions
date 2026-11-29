@@ -104,13 +104,9 @@ def test_the_open_weight_path(wt, monkeypatch):
             write(wt, monkeypatch, *OPEN, *flags)
 
 
-@pytest.mark.parametrize("setting, ok", [("exp2", True), ("exp1", True),
-                                         ("exp2_multi", False), ("exp2_diff", False)])
-def test_single_idea_settings(wt, monkeypatch, setting, ok):
-    flags = ("--mode", "single_idea", "--setting", setting, "--min-params", "0",
-             "--max-params", "0")
-    if ok:
-        assert write(wt, monkeypatch, *flags)["mode"] == "single_idea"
-    else:
-        with pytest.raises(SystemExit, match="exp2 and exp1 only"):
-            write(wt, monkeypatch, *flags)
+def test_single_idea_is_the_open_weight_paths(wt, monkeypatch):
+    """The one-change mode runs on the open-weight path only."""
+    assert write(wt, monkeypatch, *OPEN, "--mode", "single_idea")["mode"] == "single_idea"
+    with pytest.raises(SystemExit, match="open-weight path only"):
+        write(wt, monkeypatch, "--harness", "claude", "--mode", "single_idea",
+              "--min-params", "0", "--max-params", "0")

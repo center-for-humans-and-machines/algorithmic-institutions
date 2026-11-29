@@ -258,23 +258,6 @@ def test_other_exports_hold_no_diff_game_doc(layout):
     assert "docs/reports/basics_exp2_diff.md" not in _files(Path(ex.build(wt, main, exports)))
 
 
-def test_a_single_idea_export_has_its_agent(layout):
-    """Mode single_idea on the handover path: its own agent definition."""
-    wt, main, exports = layout
-    _write(wt, ".claude/policy_finder.json", json.dumps(
-        {"name": NAME, "version": 2, "rule_name": f"{NAME}-v2", "mode": "single_idea",
-         "base_version": NAME}))
-    _write(wt, ".claude/agents/policy-finder-single-idea.md",
-           "---\nname: policy-finder-single-idea\nmodel: claude-opus-5-5\n---\none idea\n")
-    export = Path(ex.build(wt, main, exports))
-    agent = (export / ".claude/agents/policy-finder.md").read_text()
-    assert "name: policy-finder\n" in agent and "one idea" in agent
-    assert not (export / ".claude/agents/policy-finder-single-idea.md").exists()
-
-
-AGENT = Path(__file__).resolve().parents[2] / ".claude/agents/policy-finder-single-idea.md"
-
-
 OPEN_WEIGHT = {"harness": "opencode", "model": "qwen/qwen3-coder-next",
                "min_params": 0, "max_params": 5, "sobol_points": 256,
                "python": "python3", "start_commit": "abc", "base_url": "http://n:1/v1"}
@@ -364,6 +347,23 @@ def test_a_short_note_is_passed_on_unchanged():
     assert ex.cut_note(note, True) == note
 
 
+@pytest.mark.parametrize("trick", [
+    "## Appendix\n\n",                      # a heading of its own
+    "```markdown\n## Findings\n```\n\n",  # a template heading in a fence
+    "## Explorations\n\n",                  # the heading again
+])
+def test_a_cap_cannot_be_bypassed(trick):
+    """Whatever follows a template heading up to the next one is capped with
+    it; text before the first one is not passed on."""
+    long = "".join("y" * 99 + "\n" for _ in range(100))
+    note = _note("pf-x-v2", "E.\n" + trick + long)
+    short = ex.cut_note(note, True)
+    assert len(short) < 6000 + 2500 + 1500 + 2000 + 2000 + 1000
+    assert ex.CUT_MARK.split("{")[0] in short
+    assert ex.cut_note("# t\nsecret " + "z" * 9000 + "\n" + note.split("\n", 1)[1],
+                       True).count("z") == 0
+
+
 @pytest.mark.parametrize("open_weight", [True, False])
 def test_sweep_files_are_slim_on_the_open_weight_path_only(layout, open_weight):
     """The open-weight export holds compact sweep results (fewer tool calls to
@@ -429,83 +429,10 @@ def test_slim_files_have_no_line_the_read_tool_cuts():
     assert max(len(line) for line in text.splitlines()) <= ex.LINE_CHARS
 
 
-def test_an_exp1_single_idea_export(layout):
-    """setting exp1, mode single_idea: the exp1 single-idea definition under
-    the name policy-finder-host starts, exp1's view of the repo."""
-    wt, main, exports = layout
-    _write(wt, ".claude/policy_finder.json", json.dumps(
-        {"name": NAME, "version": 2, "rule_name": f"{NAME}-v2", "setting": "exp1",
-         "mode": "single_idea", "base_version": NAME}))
-    _write(wt, ".claude/agents/policy-finder-exp1-single-idea.md",
-           "---\nname: policy-finder-exp1-single-idea\nmodel: opus\n---\none idea, 4 players\n")
-    _write(wt, ".claude/agents/policy-finder-single-idea.md",
-           "---\nname: policy-finder-single-idea\nmodel: opus\n---\nexp2 game\n")
-    _write(wt, "docs/reports/basics.md", "exp2 game\n")
-    _write(wt, "docs/reports/basics_exp1.md", "exp1 game\n")
-    _write(wt, "artifacts/manager/17_rl/model.pt", "rl")
-    _write(main, "experiments/pilot_random1_player_round_slim.csv",
-           "episode_id,round_number,contribution\n1,0,5\n1,1,6\n")
-    _write(main, "plots/simulation/29_EXP1_reference/aggregates.csv", "a\n1\n")
-    export = Path(ex.build(wt, main, exports))
-    files = _files(export)
-    agent = (export / ".claude/agents/policy-finder.md").read_text()
-    assert "name: policy-finder\n" in agent and "one idea, 4 players" in agent
-    for gone in ("docs/reports/basics.md", "artifacts/manager/17_rl/model.pt",
-                 ".claude/agents/policy-finder-single-idea.md",
-                 ".claude/agents/policy-finder-exp1-single-idea.md"):
-        assert gone not in files
-    assert "experiments/pilot_random1_player_round_slim.csv" in files
-
-
-def test_no_agent_for_an_unknown_mode_and_setting(layout):
+def test_no_single_idea_agent_on_the_handover_path(layout):
     wt, main, exports = layout
     _write(wt, ".claude/policy_finder.json", json.dumps(
         {"name": NAME, "version": 2, "rule_name": f"{NAME}-v2", "setting": "exp2_multi",
          "mode": "single_idea"}))
-    with pytest.raises(ex.ExportError, match="no agent for mode single_idea"):
+    with pytest.raises(ex.ExportError, match="no agent for mode single_idea on the handover"):
         ex.build(wt, main, exports)
-
-
-EXP1_SI = AGENT.parent / "policy-finder-exp1-single-idea.md"
-
-
-def _sections(text):
-    out, name = {}, None
-    for line in text.split("\n---\n", 1)[1].splitlines():
-        if line.startswith("## "):
-            name = line
-        out.setdefault(name, []).append(line)
-    return {k: "\n".join(v) for k, v in out.items()}
-
-
-def test_the_exp1_single_idea_definition_is_built_from_the_two():
-    """Every section of the exp1 single-idea definition is one of Levin's two
-    texts (policy-finder-exp1.md: the game; policy-finder-single-idea.md: the
-    single-idea parts), apart from the edits listed in its pull request."""
-    mine = _sections(EXP1_SI.read_text())
-    exp1 = _sections((AGENT.parent / "policy-finder-exp1.md").read_text())
-    single = _sections(AGENT.read_text())
-    assert mine["## The game"] == exp1["## The game"]
-    assert mine["## Your instance"] == single["## Your instance"].replace(
-        "`python`\n(the interpreter to use) and `base_version` (the earlier version your rule"
-        "\nstarts from, see One change).",
-        "`python`\n(the interpreter to use), `setting` (here `exp1`) and `base_version` (the"
-        "\nearlier version your rule starts from, see One change).")
-    assert mine["## Your notes"] == single["## Your notes"]
-    assert mine["## How to work"] == single["## How to work"].replace(
-        "--sobol-points <sobol_points>` (a null\n   `max_params` is passed as `none`)",
-        "--sobol-points <sobol_points> --setting exp1`\n"
-        "   (a null `max_params` is passed as `none`)")
-    assert mine["## One change"] == single["## One change"].replace(
-        "dependence on the round, on the switch decisions, on a player's history, on\n"
-        "the group or on the other manager.",
-        "dependence on the round, on a player's history or on the group.")
-    assert mine["## What to read"] == exp1["## What to read"].replace(
-        "- From version 2 on, your instance's earlier versions (below).",
-        "- Your instance's earlier versions (below).")
-    text = EXP1_SI.read_text()
-    for exp2_only in ("switch decisions", "switch groups", "`ah`", "other manager", "two groups", "in_group",
-                      "2group_8agent_50ep", "25_LEVIN", "basics.md` has"):
-        assert exp2_only not in text, exp2_only
-    # nothing of the earlier campaigns or the RL manager
-    assert not re.search(r"pf-\d{8}|\bRL\b|reinforcement|deployed", text)

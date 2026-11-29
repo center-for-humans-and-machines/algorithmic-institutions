@@ -15,7 +15,9 @@ For every mode and setting this writes to prompts/built/:
     export_instance.py writes into the agent's folder.
 In the core and the reference, a part between `<!-- only: X -->` and
 `<!-- end -->` is kept only for mode or setting X (the core holds the full,
-one-change prompt and marks what the zero-shot prompt leaves out).
+one-change prompt and marks what the zero-shot prompt leaves out). The build
+fails unless the core states the tool budget the runner enforces
+(opencode_run.TOOL_BUDGET, TOOL_WARN).
 OpenCode's tool names are lower-case, so "the Edit tool" is written "the
 edit tool" (OPENCODE_WORDING). The handover path's definitions under
 .claude/agents/ are not made here.
@@ -31,6 +33,9 @@ import argparse
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from opencode_run import TOOL_BUDGET, TOOL_WARN  # noqa: E402
 
 BLOCKS = Path(__file__).resolve().parent / "prompts"
 BUILT = BLOCKS / "built"
@@ -89,6 +94,10 @@ def body(mode, setting):
             raise BuildError(f"core.md must hold {mark} once")
     text = text.replace("{{setting}}", block(f"setting_{setting}").strip())
     text = text.replace("{{mode}}", block(f"mode_{mode}").strip())
+    # the numbers the runner enforces (opencode_run.TOOL_BUDGET, TOOL_WARN)
+    for stated in (f"You have {TOOL_BUDGET} tool calls", f"when {TOOL_WARN} are left"):
+        if stated not in text:
+            raise BuildError(f"core.md must state the tool budget: {stated!r}")
     return only(text, mode, setting, "core.md")
 
 

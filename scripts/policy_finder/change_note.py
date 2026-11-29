@@ -6,7 +6,8 @@ This checks the first: the mode's required headings
 (scripts/policy_finder/prompts/core.md and mode_one_change.md), each an exact
 line, in order, each followed by some text before the next. Nothing else:
 what a section says (one change, a base version, a paper) is looked at after
-the fact, not here. Other headings may come between.
+the fact, not here. Other headings may come between. Known and accepted: a
+heading with trailing whitespace passes.
 
 The mode: a single-idea instance's version 2 on is one change (Explorations,
 Findings, Change, Rule, Rationale); any other version, a zero-shot rule or

@@ -178,12 +178,6 @@ PER_INSTANCE = (
     "scripts/policy_finder",
 )
 #: What stays of .claude/
-#: The agent definition of an instance whose `mode` is not free, by mode and
-#: setting (instance_settings.py accepts the pairs listed here)
-MODE_AGENTS = {
-    ("single_idea", "exp2"): ".claude/agents/policy-finder-single-idea.md",
-    ("single_idea", "exp1"): ".claude/agents/policy-finder-exp1-single-idea.md",
-}
 CLAUDE_KEEP = ("agents/policy-finder.md", "agents/policy-finder-host.md", "policy_finder.json")
 #: An instance's name, as new_instance.sh and the campaign make them
 INSTANCE_NAME = re.compile(r"pf-\d{8}-\d+")
@@ -559,37 +553,50 @@ def write_agent_dir(export, conf):
 
 
 #: What a later version receives of an earlier version's notes, in characters
-#: per section (Levin, 2026-11-29); a section runs from its heading to the next
-#: `## ` heading. The Rule only from the version built on (RULE_MARK for the
-#: others). Other sections are passed on as they are.
+#: per section (Levin, 2026-11-29). A section runs from the first line that is
+#: its heading to the next such template heading, so other headings, and a
+#: `## ` line in a code fence, stay inside it and are capped with it; a
+#: repeated template heading too. Text before the first template heading but
+#: the title line is not passed on (PREAMBLE_MARK). The Rule only from the
+#: version built on (RULE_MARK for the others).
 NOTE_CAPS = {"## Explorations": 6000, "## Findings": 2500, "## Change": 1500,
              "## Rule": 2000, "## Rationale": 2000}
 CUT_MARK = ("[cut: the next {cut:,} of {total:,} characters of this section are not "
             "shown; the full note is kept]")
 RULE_MARK = "[not passed on: the Rule of a version other than the one you build on]"
-HEADING = re.compile(r"(?m)^## .*$")
+PREAMBLE_MARK = "[not passed on: the text before the first section]"
 
 
 def cut_note(text, base):
     """An earlier version's notes as a later version receives them; `base`:
     whether it is the version built on."""
-    starts = [m.start() for m in HEADING.finditer(text)]
-    out = [text[:starts[0]] if starts else text]
-    for i, start in enumerate(starts):
-        end = starts[i + 1] if i + 1 < len(starts) else len(text)
-        chunk = text[start:end]
-        heading, _, body = chunk.partition("\n")
-        heading = heading.rstrip()
-        content = body.strip("\n")
-        cap = NOTE_CAPS.get(heading)
+    lines = text.splitlines(keepends=True)
+    starts, seen = [], set()
+    for i, line in enumerate(lines):
+        heading = line.rstrip()
+        if heading in NOTE_CAPS and heading not in seen:
+            seen.add(heading)
+            starts.append(i)
+    head = lines[:starts[0]] if starts else lines
+    title = head[0] if head and head[0].startswith("# ") else ""
+    out = [title]
+    if "".join(head[1 if title else 0:]).strip():
+        out.append(f"\n{PREAMBLE_MARK}\n\n" if title else f"{PREAMBLE_MARK}\n\n")
+    elif title:
+        out.append("\n")
+    for k, start in enumerate(starts):
+        end = starts[k + 1] if k + 1 < len(starts) else len(lines)
+        heading = lines[start].rstrip()
+        content = "".join(lines[start + 1:end]).strip("\n")
+        cap = NOTE_CAPS[heading]
         if heading == "## Rule" and not base:
-            chunk = f"{heading}\n\n{RULE_MARK}\n\n"
-        elif cap is not None and len(content) > cap:
+            content = RULE_MARK
+        elif len(content) > cap:
             stop = content.rfind("\n", 0, cap + 1)
             kept = content[:stop if stop > 0 else cap].rstrip("\n")
             mark = CUT_MARK.format(cut=len(content) - len(kept), total=len(content))
-            chunk = f"{heading}\n\n{kept}\n{mark}\n\n"
-        out.append(chunk)
+            content = f"{kept}\n{mark}"
+        out.append(f"{heading}\n\n{content}\n\n")
     return "".join(out).rstrip("\n") + "\n"
 
 
@@ -603,9 +610,9 @@ def cut_notes(export, conf):
         path = os.path.join(export, "notes/policy_finder", f"{stem}.md")
         if not os.path.isfile(path):
             continue
-        text = Path(path).read_text(errors="replace")
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
         short = cut_note(text, stem == base)
-        Path(path).write_text(short)
+        Path(path).write_text(short, encoding="utf-8")
         sizes[os.path.relpath(path, export)] = (len(text), len(short))
     return sizes
 
@@ -681,16 +688,13 @@ def manifest_path(exports, stem):
 
 
 def write_claude_agent(export, wt, conf):
-    """The handover path's agent: the definition of the instance's mode and
-    setting as `.claude/agents/policy-finder.md`, the one policy-finder-host
-    starts."""
+    """The handover path's agent: the definition of the instance's setting as
+    `.claude/agents/policy-finder.md`, the one policy-finder-host starts. Its
+    mode is free (the one-change mode is the open-weight path's)."""
     mode, setting = conf.get("mode", "free"), conf.get("setting", "exp2")
-    if mode == "free":
-        agent_path = SETTINGS[setting]["agent"]
-    elif (mode, setting) in MODE_AGENTS:
-        agent_path = MODE_AGENTS[(mode, setting)]
-    else:
-        raise ExportError(f"no agent for mode {mode} in setting {setting}")
+    if mode != "free":
+        raise ExportError(f"no agent for mode {mode} on the handover path")
+    agent_path = SETTINGS[setting]["agent"]
     agent = os.path.join(export, agent_path)
     target = os.path.join(export, ".claude/agents/policy-finder.md")
     if not os.path.isfile(agent):

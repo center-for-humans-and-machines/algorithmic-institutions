@@ -445,17 +445,6 @@ def test_open_weight_notes_rejected(repo, mode, notes, reason):
     assert reason in result.stderr
 
 
-@pytest.mark.parametrize("change, ok", [("\n## Change\n\nAnything.\n", True), ("", False)])
-def test_claude_single_idea_needs_the_change_heading(repo, change, ok):
-    """The handover-style headings; only the heading of Change is checked."""
-    main, wt = repo
-    _version_1_done(main, wt)
-    _version_2(wt, mode="single_idea", base_version=NAME)
-    write_v2(wt)
-    (wt / f"notes/policy_finder/{NAME}-v2.md").write_text(NOTES_TEXT + change)
-    assert (check(main).returncode == 0) == ok
-
-
 def test_free_instance_needs_no_change_section(repo):
     main, wt = repo
     _version_1_done(main, wt)
