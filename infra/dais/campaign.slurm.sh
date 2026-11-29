@@ -303,26 +303,45 @@ server_report() {
 # failures in a row (2 minutes) it marks the server down and kills every process of the job (kill_job_children.py), so that the running
 # versions stop as lost, resumable, rather than burning their agents' attempts
 # on a dead endpoint; the stage then fails and the job exits non-zero.
+# A stalled server counts as down at once: requests running but neither a
+# prompt nor a generated token counted in WATCH_STALLS checks in a row (vLLM's
+# /metrics, server_progress). /health alone misses it: the API server answers
+# 200 for minutes after its engine died (job 1000214: engine dead at 13:01:33,
+# noticed at 13:07:54).
 SERVER_DOWN="$PF_RUN/server_down"
 WATCH_INTERVAL="${WATCH_INTERVAL:-30}"
 WATCH_FAILS="${WATCH_FAILS:-4}"
+WATCH_STALLS="${WATCH_STALLS:-2}"
 watch_server() {
-  local bad=0
+  local bad=0 stalled=0 last="" now running
   while sleep "$WATCH_INTERVAL"; do
-    if server_alive && [ "$(curl -s -m 20 -o /dev/null \
+    now=$(curl -s -m 20 -H "@$SERVER_AUTH_HEADER" "${SERVER_URL%/v1}/metrics" 2>/dev/null \
+      | server_progress)
+    running=${now%% *}
+    if (( running > 0 )) && [ "${now#* }" = "${last#* }" ]; then
+      stalled=$(( stalled + 1 ))
+    else
+      stalled=0
+    fi
+    last="$now"
+    if (( stalled >= WATCH_STALLS )); then
+      echo "[$(date +%T)] model server stalled: $running requests running, no prompt" \
+        "or generated token in $(( stalled * WATCH_INTERVAL )) s"
+      bad="$WATCH_FAILS"
+    elif server_alive && [ "$(curl -s -m 20 -o /dev/null \
         -w '%{http_code}' -H "@$SERVER_AUTH_HEADER" "${SERVER_URL%/v1}/health")" = 200 ]; then
       bad=0
     else
       bad=$(( bad + 1 ))
       echo "[$(date +%T)] model server check failed ($bad/$WATCH_FAILS)"
-      if (( bad >= WATCH_FAILS )); then
-        echo "[$(date +%T)] FATAL: the model server is down: stopping every process" \
-          | tee "$SERVER_DOWN"
-        # first the kill (the versions stop as lost), then the report
-        python3 "$PF_HERE/kill_job_children.py" || true
-        server_report
-        return 0
-      fi
+    fi
+    if (( bad >= WATCH_FAILS )); then
+      echo "[$(date +%T)] FATAL: the model server is down: stopping every process" \
+        | tee "$SERVER_DOWN"
+      # first the kill (the versions stop as lost), then the report
+      python3 "$PF_HERE/kill_job_children.py" || true
+      server_report
+      return 0
     fi
   done
 }

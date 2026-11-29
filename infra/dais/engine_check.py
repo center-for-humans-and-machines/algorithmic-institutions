@@ -70,10 +70,43 @@ model, kwargs, argv = sys.argv[1], json.loads(sys.argv[2]), sys.argv[3:]
 args = make_arg_parser(FlexibleArgumentParser()).parse_args(["--model", model, *argv])
 fields = EngineArgs.__dataclass_fields__
 engine = {k: v for k, v in vars(args).items() if k in fields and k != "model"}
-engine.update(kwargs, load_format="dummy", enforce_eager=True)
+engine.update({"load_format": "dummy", "enforce_eager": True})
+engine.update(kwargs)  # a variant may override both (enforce_eager False: graphs)
 llm = LLM(model=model, **engine)
 out = llm.generate(["Hello"], SamplingParams(max_tokens=2))
 print("generated", repr(out[0].outputs[0].text), flush=True)
+
+# ENGINE_LOAD=<rounds>,<sequences>: an agent-like load. Every sequence has a
+# long context (13k to 80k tokens, not block-aligned) and each round extends
+# its previous prompt and output by a few thousand tokens, so prefix-cache
+# hits, chunked prefills and decodes run in the same batches.
+import os, random
+load = os.environ.get("ENGINE_LOAD")
+if load:
+    rounds, n = (int(x) for x in load.split(","))
+    rng = random.Random(0)
+    prompts = [[rng.randrange(1000, 150000)
+                for _ in range(rng.randrange(13000, 80000))] for _ in range(n)]
+    import time
+    for r in range(rounds):
+        t0 = time.time()
+        outs = llm.generate([{"prompt_token_ids": p} for p in prompts],
+                            SamplingParams(max_tokens=rng.randrange(50, 700),
+                                           ignore_eos=True))
+        dt = time.time() - t0
+        prompt = sum(len(p) for p in prompts)
+        cached = sum(o.num_cached_tokens or 0 for o in outs)
+        gen = sum(len(o.outputs[0].token_ids) for o in outs)
+        print(f"load round {r + 1} timing: {dt:.1f} s, prompt {prompt} tokens "
+              f"({cached} cached, {prompt - cached} computed: "
+              f"{(prompt - cached) / dt:.0f} computed prompt tokens/s), "
+              f"{gen} generated", flush=True)
+        for p, o in zip(prompts, outs):
+            p.extend(o.outputs[0].token_ids)
+            extra = rng.randrange(500, 4000)
+            p.extend(rng.randrange(1000, 150000) for _ in range(extra))
+        print(f"load round {r + 1}/{rounds}: {n} sequences, contexts up to "
+              f"{max(len(p) for p in prompts)} tokens", flush=True)
 """
 
 
@@ -101,7 +134,8 @@ def main():
         lines = log.read_text().splitlines()
         info = [ln for ln in lines if any(k in ln for k in (
             "block size", "KV cache layout", "Padding mamba", "kv lcm block",
-            "GPU KV cache size", "generated"))]
+            "GPU KV cache size", "generated", "load round", "Assertion",
+            "device-side assert"))]
         for ln in info[-6:]:
             print("   ", ln[-230:])
         if rc == 0:
