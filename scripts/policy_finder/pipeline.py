@@ -140,15 +140,6 @@ def rule_code_error(logs, stem):
     return last
 
 
-#: The tail rule's marker (campaign.py stop_when_finished): beside the state,
-#: written by the campaign to stop a version before or in its agent step
-TAIL_CUT = "{stem}.tail_cut"
-
-
-class TailCut(Exception):
-    """The campaign's tail rule stopped this version (not a failure)."""
-
-
 class Failed(Exception):
     pass
 
@@ -259,7 +250,7 @@ class Version:
             self.log("another pipeline runs this version: waiting for it")
             fcntl.lockf(self._lock, fcntl.LOCK_EX)
             self.state = json.loads(self.state_path.read_text())
-        if self.state["status"] in ("scored", "failed", "stopped_tail"):
+        if self.state["status"] in ("scored", "failed"):
             self.log(f"already {self.state['status']}")
             return self.state
         return self._run(prompt)
@@ -293,11 +284,6 @@ class Version:
             self.state["status"] = "failed"
             self.state["error"] = str(e)[-6000:]
             self.log(f"FAILED: {e}")
-        except TailCut as e:
-            # the campaign's tail rule: neither a failure nor an expiry
-            self.state["status"] = "stopped_tail"
-            self.state["error"] = str(e)
-            self.log(f"STOPPED by the tail rule: {e}")
         except agent_runner.BudgetError as e:
             # the OpenRouter cap, not the version: the campaign stops here
             self.state["status"] = "stopped"
@@ -323,16 +309,7 @@ class Version:
             except Exception as e:  # noqa: BLE001 - only disk space is at stake
                 self.log(f"snapshot {sha[:12]} not removed: {e}")
 
-    def tail_cut(self):
-        """Stop here when the campaign's tail rule cut this version (checked
-        before the export and before each agent run: a run the campaign
-        stopped is recorded, its transcripts kept and redacted, first)."""
-        marker = self.wt_root / TAIL_CUT.format(stem=self.stem)
-        if marker.exists():
-            raise TailCut(marker.read_text().strip() or "cut by the tail rule")
-
     def step_export(self):
-        self.tail_cut()
         if self.seeded:
             notes = self.wt / f"notes/policy_finder/{self.stem}.md"
             for path in (self.wt / self.rule, notes):
@@ -356,8 +333,6 @@ class Version:
         write_dirs = export_instance.write_dirs(self.name, self.stem)
         attempts = self.data.setdefault("agent_runs", [])
         while len(attempts) < AGENT_ATTEMPTS:
-            if not self.data.get("agent_current"):
-                self.tail_cut()
             if (self.harness != "claude" and attempts and not self.data.get("agent_current")
                     and not attempts[-1].get("rejected")):
                 # bounded back-off after a failed session (a rate limit, say)
@@ -367,8 +342,6 @@ class Version:
                 if run_id:
                     self.log(f"attaching to agent run {run_id}")
                 else:
-                    # again: the back-off and the wait for a slot may outlast a cut
-                    self.tail_cut()
                     # a fresh copy for every run after the first: an earlier
                     # run (failed, expired, lost, on a failing endpoint, or one
                     # whose start failed after its worker was launched) may
@@ -394,9 +367,6 @@ class Version:
                     self.log(f"agent run {run_id} started")
                 try:
                     record = agent_runner.finish(run_id, log=self.log, harness=self.harness)
-                    if (self.wt_root / TAIL_CUT.format(stem=self.stem)).exists():
-                        # stopped by the campaign's tail rule, not the model's failure
-                        record["tail_cut"] = True
                 except agent_runner.BudgetError:
                     # not started: a resume starts a new run once there is budget
                     self.data.pop("agent_current", None)
@@ -480,7 +450,6 @@ class Version:
             if ok:
                 (self.wt_root / f"{self.stem}.report.md").write_text(report + "\n")
                 return
-        self.tail_cut()  # a last attempt the tail rule stopped is no failure
         raise Failed(f"the agent failed {AGENT_ATTEMPTS} times: {attempts[-1]}")
 
     def accept(self):
@@ -818,8 +787,7 @@ class Version:
 
     def step_fit(self):
         """Merge the parts, fit, commit; the parts are removed only after the
-        commit, so a fit cut short (a job killed, a resume with another
-        scheduling) runs again from them. Parts missing on a resume (removed
+        commit, so a fit cut short (a job killed) runs again from them. Parts missing on a resume (removed
         by an older pipeline before its fit was done) are fetched or rerun,
         as sweep_fetch does."""
         parts = self.parts()

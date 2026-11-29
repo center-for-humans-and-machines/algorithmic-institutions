@@ -58,8 +58,8 @@ REASONING_PARSER=hy_v4
 # The README's rule that the campaigns' parallel add up to at most the slots
 # is deliberately not kept for this model: the real campaigns keep parallel
 # 12 each (single-idea 20 each) over the slots, first come first served, so
-# that when the tail rule ends one campaign early the other takes its slots;
-# the slots only queue versions.
+# that when one campaign ends early the other takes its slots; the slots only
+# queue versions.
 MODEL_VLLM_ARGS=""
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-294912}"
 MOE_BACKEND=auto

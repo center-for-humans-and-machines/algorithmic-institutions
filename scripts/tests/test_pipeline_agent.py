@@ -249,34 +249,6 @@ def test_sims_failing_in_the_rules_own_code():
     assert pl.rule_code_error([], stem) is None
 
 
-def test_the_tail_rule_stops_the_version_and_tags_its_run(version, monkeypatch):
-    marker = version.wt_root / pl.TAIL_CUT.format(stem=version.stem)
-    started = []
-
-    def finish(run_id, log=print, harness="claude"):
-        marker.write_text("cut by the tail rule\n")  # the campaign cut it meanwhile
-        return {"status": "failed", "report": "", "result": {}, "models": ["openrouter/q/c"]}
-    monkeypatch.setattr(pl.agent_runner, "start", lambda *a, **k: started.append(1) or "r1")
-    monkeypatch.setattr(pl.agent_runner, "finish", finish)
-    with pytest.raises(pl.TailCut):
-        version.step_agent()
-    assert len(started) == 1  # no second attempt
-    assert version.data["agent_runs"][0]["tail_cut"] is True
-
-
-def test_a_cut_while_waiting_for_a_slot_starts_no_run(version, monkeypatch):
-    marker = version.wt_root / pl.TAIL_CUT.format(stem=version.stem)
-
-    @contextlib.contextmanager
-    def slot(locks):  # the cut arrives while the version waits for a slot
-        marker.write_text("cut by the tail rule\n")
-        yield 0
-    monkeypatch.setattr(pl.agent_runner, "slot", slot)
-    monkeypatch.setattr(pl.agent_runner, "start", lambda *a, **k: pytest.fail("started"))
-    with pytest.raises(pl.TailCut):
-        version.step_agent()
-
-
 def test_a_fit_cut_short_reruns_its_missing_sweep_parts(tmp_path, monkeypatch):
     # pfsi1-exp1-dsv41-high-13-v11 (job 994603 cancelled in its fit, at
     # 20:39): its state says the sweep was fetched, but its parts are gone

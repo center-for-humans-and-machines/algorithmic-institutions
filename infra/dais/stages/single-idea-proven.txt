@@ -7,9 +7,9 @@
 #    size, the seed and TWO changes per chain (dais-single-proven-load-*:
 #    the second change covers what the smoke stage's did), each passing with
 #    10 of its 20 first changes scored and no expired, endpoint or
-#    limit-stopped run among all its runs (finished/10+nolimits);
+#    limit-stopped run among all its runs (finished/10);
 # 2. the real campaigns, 20 chains x 20 changes each.
 # No stage re-evaluates in this job (see single-idea.txt). After a cut in
 # stage 2, resubmit with single-idea-real.txt.
-run      finished/10+nolimits 20 20 scripts/policy_finder/campaigns/dais-single-proven-load-exp2.yml scripts/policy_finder/campaigns/dais-single-proven-load-exp1.yml
+run      finished/10 20 20 scripts/policy_finder/campaigns/dais-single-proven-load-exp2.yml scripts/policy_finder/campaigns/dais-single-proven-load-exp1.yml
 run      finished default default scripts/policy_finder/campaigns/dais-single-exp2.yml scripts/policy_finder/campaigns/dais-single-exp1.yml

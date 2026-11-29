@@ -57,31 +57,3 @@ def test_hy4_sampling_and_compaction(monkeypatch):
     assert 294912 - conf["compaction"]["reserved"] == 163840
 
 
-STAGE_FILES = sorted((ROOT / "infra/dais/stages").glob("node-hy4h-*.txt"))
-
-
-@pytest.mark.parametrize("path", STAGE_FILES, ids=lambda p: p.name)
-def test_hy4_stages_run_its_campaigns_at_effort_high(path):
-    files = [f.split(":")[0] for line in path.read_text().splitlines()
-             if line.startswith("run ") for f in line.split()[4:]]
-    assert files
-    prefixes = set()
-    for f in files:
-        camp = yaml.safe_load((ROOT / f).read_text())
-        assert camp["model"] == "tencent/Hy4-FP8" and camp["reasoning_effort"] == "high"
-        assert camp["base_url"] == "{env:PF_LLM_BASE_URL}"
-        assert re.fullmatch(r"pfhy4h\S+", camp["prefix"])
-        prefixes.add(camp["prefix"])
-    assert len(prefixes) == len(set(files))  # every campaign its own prefix
-
-
-def test_hy4_real_campaigns_run_by_lineages_within_the_slots():
-    path = ROOT / "infra/dais/stages/node-hy4h-real.txt"
-    run = next(line for line in path.read_text().splitlines() if line.startswith("run "))
-    camps = [yaml.safe_load((ROOT / f.split(":")[0]).read_text())
-             for f in run.split()[4:]]
-    assert all(c["scheduling"] == "lineages" and c["stop_when_finished"] == 0.75
-               for c in camps)
-    # each may use all of the job's agent slots (4, hy4-fp8.sh), which cap
-    # the total, first come first served: one ending early frees them
-    assert all(c["parallel"] >= 4 for c in camps)

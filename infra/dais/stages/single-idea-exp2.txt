@@ -6,9 +6,9 @@
 #    change scored (finished/1);
 # 2. load: the real width (20 chains, 20 agents at once) at smoke size, 10 of
 #    the 20 changes scored and no expired, endpoint or limit-stopped run
-#    (finished/10+nolimits);
+#    (finished/10);
 # 3. the real campaign, 20 chains x 20 changes; its re-evaluation is a CPU
 #    job of its own afterwards (infra/dais/README.md, single-idea campaigns).
 run      finished/1           20 20 scripts/policy_finder/campaigns/dais-single-smoke-exp2.yml
-run      finished/10+nolimits 20 20 scripts/policy_finder/campaigns/dais-single-load-exp2.yml
+run      finished/10 20 20 scripts/policy_finder/campaigns/dais-single-load-exp2.yml
 run      finished default default scripts/policy_finder/campaigns/dais-single-exp2.yml

@@ -176,12 +176,19 @@ def test_reevaluate_curve_selects_on_recorded_scores():
     # common seeds: slice j of each version shares a large game effect
     slices = {"a": [(60.0, 1), (70.0, 1), (74.0, 1)],
               "a-v3": [(62.5, 1), (71.5, 1), (76.0, 1)]}
+    for r in rows:
+        r["lineage"] = r["stem"].split("-")[0]
     points = rv.curve(rows, slices)
     assert [p["best_so_far"] for p in points] == ["a", "a", "a-v3"]
-    gain = rv.improvement(points)
-    assert gain["improvement"] == pytest.approx(2.0) and gain["bar_70"] == pytest.approx(1.4)
+    assert points[-1]["gain_vs_first"] == pytest.approx(2.0)
     # paired: the se of the differences (2.5, 1.5, 2.0), not of the scores
-    assert gain["improvement_se"] == pytest.approx(0.5 / 3 ** 0.5)
+    assert points[-1]["gain_se"] == pytest.approx(0.5 / 3 ** 0.5)
+    # the campaign's result: the rule its search selected, at its re-evaluation
+    assert rv.selected(rows, points) == {
+        "stem": "a-v3", "generation": 3, "lineage": "a", "recorded": 71.0,
+        "recorded_se": 1, "reevaluated": 70.0, "reevaluated_se": 0.4}
+    assert "selected: a-v3, re-evaluated 70.00 +- 0.40" in rv.report(
+        points, rv.selected(rows, points))
 
 
 @pytest.mark.parametrize("points", [11, 151, 230, 255])
@@ -301,22 +308,6 @@ def test_cleanup_drops_entries_of_gone_slurm_jobs(repo, monkeypatch):
     assert lc.cleanup(sha) and not (other / "local-8").exists()
 
 
-def test_reevaluate_robust_improvements():
-    rows = [{"generation": 1, "stem": s, "recorded": r} for s, r in
-            (("a", 70.5), ("b", 70.3))] + [{"generation": 2, "stem": "c", "recorded": 73.0}]
-    games = [0.0, 4.0, -2.0, 1.0, 3.0, -1.0]  # shared by all rules, slice by slice
-    slices = {"a": [(69.8 + g, 1) for g in games], "b": [(70.1 + g, 1) for g in games],
-              "c": [(73.4 + g + 0.1 * (-1) ** j, 1) for j, g in enumerate(games)]}
-    robust = rv.robust(rows, slices)
-    assert robust["runner_up"]["first"] == "b"
-    assert robust["runner_up"]["improvement"] == pytest.approx(3.3)
-    assert robust["in_sample"]["first"] == "b"  # chosen by re-evaluated score
-    assert robust["cross_fit"]["improvement"] == pytest.approx(3.3)
-    assert robust["cross_fit"]["agree"] and len(robust["cross_fit"]["halves"]) == 2
-    lo, hi = robust["runner_up"]["ci95"]
-    assert lo < 3.3 < hi
-
-
 def test_reevaluate_plays_other_code_and_needs_its_branches(tmp_path, monkeypatch):
     main = tmp_path / "m"
     (main / "src/aimanager").mkdir(parents=True)
@@ -371,38 +362,6 @@ def test_squeue_is_asked_once_per_slurm_job(repo, monkeypatch):
 
     monkeypatch.setattr(lc, "_slurm_job_gone", counted)
     assert not lc.cleanup(sha) and calls == ["77"]
-
-
-def test_reevaluate_cross_fit_halves_that_disagree():
-    rows = [{"generation": 1, "stem": "a", "recorded": 70.0},
-            {"generation": 1, "stem": "b", "recorded": 69.0},
-            {"generation": 2, "stem": "c", "recorded": 73.0}]
-    # a leads on even slices, b on odd ones
-    slices = {"a": [(70.0, 1), (68.0, 1)] * 3, "b": [(69.0, 1), (69.5, 1)] * 3,
-              "c": [(73.0, 1), (73.1, 1)] * 3}
-    cross = rv.robust(rows, slices)["cross_fit"]
-    assert not cross["agree"] and cross["se"] is None
-    firsts = {h["selected_on"]: h["first"] for h in cross["halves"]}
-    assert firsts == {"even": "a", "odd": "b"}
-    lo, hi = cross["ci95"]
-    assert lo <= min(h["improvement"] for h in cross["halves"])
-    assert hi >= max(h["improvement"] for h in cross["halves"])
-    assert "different rules" in rv.report([], {"improvement": 1.0, "improvement_se": 0.1,
-                                               "bar_70": 0.7, "robust": {"cross_fit": cross}})
-
-
-def test_reevaluate_without_a_first_generation_final():
-    rows = [{"generation": 1, "stem": "a", "recorded": None, "recorded_se": None,
-             "reevaluated": None, "reevaluated_se": None},
-            {"generation": 2, "stem": "b", "recorded": 71.0, "recorded_se": 1,
-             "reevaluated": 70.0, "reevaluated_se": 0.3}]
-    slices = {"b": [(70.0, 1)] * 4}
-    points = rv.curve(rows, slices)
-    summary = rv.with_ci(rv.improvement(points), 4)
-    assert summary["improvement"] is None and "no improvement defined" in summary["note"]
-    summary["robust"] = rv.robust(rows, slices)
-    assert "undefined" in summary["robust"]
-    assert "no improvement defined" in rv.report(points, summary)
 
 
 def test_a_worker_ended_with_its_slurm_job_is_lost(repo):
@@ -523,26 +482,3 @@ def test_reevaluate_refuses_slices_of_another_seed(tmp_path, monkeypatch):
     monkeypatch.setattr(rv, "git", lambda *a, **k: "othersha")
     with pytest.raises(SystemExit, match="commit"):
         rv.check_resume(args, out, 15)
-
-
-def test_reevaluate_reports_lineages_of_different_length_and_the_tail_rule():
-    # lineage b was cut by the tail rule at generation 2, c never iterated
-    def row(lineage, g, rec):
-        return {"generation": g, "lineage": lineage, "stem": f"{lineage}-v{g}",
-                "status": "scored" if rec is not None else "no final", "recorded": rec,
-                "recorded_se": 1.0, "reevaluated": rec, "reevaluated_se": 0.3}
-    rows = [row("a", 1, 60.0), row("b", 1, 62.0), row("a", 2, 63.0), row("b", 2, None),
-            row("a", 3, 64.0)]
-    slices = {r["stem"]: [(r["recorded"] + d, 1.0) for d in (-1, 0, 1, 0)]
-              for r in rows if r["recorded"] is not None}
-    points = rv.curve(rows, slices)
-    assert [p["lineages_reached"] for p in points] == [2, 2, 1]
-    notes = rv.tail_notes(["a", "b"], {"b": 2}, points, rows)
-    assert notes == {"cut_lineages": {"b": 2}}
-    assert [p["lineages_cut_here"] for p in points] == [0, 1, 0]
-    only_b = [r for r in rows if r["lineage"] == "b"]
-    notes = rv.tail_notes(["b"], {"b": 2}, rv.curve(only_b, slices), only_b)
-    assert notes["tail_note"].endswith("covers generations up to 1")
-    assert "cut by the tail rule" in rv.report(points, {
-        "improvement": 1.0, "improvement_se": 0.1, "bar_70": 0.7, "robust": {},
-        "tail_note": "every lineage of this result was cut by the tail rule"})

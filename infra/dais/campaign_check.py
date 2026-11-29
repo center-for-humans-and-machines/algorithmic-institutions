@@ -82,28 +82,15 @@ def main():
                     help="no agent run may have failed on the model server")
     ap.add_argument("--json-out", help="write the limit report here as JSON")
     args = ap.parse_args()
-    # the tail rule's cut (campaign.py stop_when_finished) ends a lineage
-    # without failing it
-    ok_status = ("scored",) if args.expect == "scored" else (
-        "scored", "failed", "stopped_tail")
+    ok_status = ("scored",) if args.expect == "scored" else ("scored", "failed")
     pf_runs = Path(os.environ["PF_RUNS"])
     wt_root = Path(os.environ.get("PF_WORKTREE_ROOT") or pf_runs / "worktrees")
     bad = []
-    scheduling, tail = None, None
     if args.mode == "campaign":
         import campaign
 
         c = campaign.Campaign(args.target, pf_runs)
         gens = c.state.get("generations", [])
-        scheduling = c.state.get("scheduling") or "generations"
-        print(f"scheduling {scheduling}")
-        tail = c.state.get("tail")
-        if tail:
-            print(f"ended by the tail rule (stop_when_finished {tail['stop_when_finished']})"
-                  f" at {tail['fired']}; per lineage, versions completed and cut: "
-                  + ", ".join(f"{n} {x['completed']}"
-                              + (f" cut at {x['cut_at']}" if x.get("cut_at") else "")
-                              for n, x in (tail.get("lineages") or {}).items()))
         want = 1 + c.settings["generations"]
         if len(gens) < want or not all(g.get("finished") for g in gens[:want]):
             bad.append(f"{sum(bool(g.get('finished')) for g in gens)} of {want}"
@@ -120,7 +107,7 @@ def main():
         first = set(members)
     seconds, first_scored, expired, endpoint, lost, rejected = [], 0, [], [], 0, []
     time_stops, output_stops, limits_seen = [], [], set()
-    loop_stops, efforts, rule_code, tail_cut_runs = [], set(), [], []
+    loop_stops, efforts, rule_code = [], set(), []
     overflows, overflows_recovered, limit_hit, length_cut = 0, 0, 0, 0
     for name, version in members:
         stem = name if version == 1 else f"{name}-v{version}"
@@ -137,10 +124,6 @@ def main():
                      for r in data.get("agent_runs") or []
                      if r.get("rejected") or r.get("note_rejected")]
         for r in data.get("agent_runs") or []:
-            if r.get("tail_cut"):
-                # stopped by the campaign's tail rule: in no per-run count
-                tail_cut_runs.append(f"{stem} {r.get('run_id')}")
-                continue
             if (r.get("result") or {}).get("seconds") is not None:
                 seconds.append(r["result"]["seconds"])
             if "reasoning_effort" in r:
@@ -204,15 +187,12 @@ def main():
           + (", ".join(sorted(str(e) for e in efforts)) or "not recorded"))
     print(f"versions whose rule's code failed in the sims (the agent's): "
           f"{len(rule_code)} {rule_code}")
-    print(f"agent runs stopped by the tail rule (left out of the counts above and "
-          f"below): {len(tail_cut_runs)} {tail_cut_runs}")
     print(f"runs stopped in a loop of failing tool calls: {len(loop_stops)} {loop_stops}")
     if args.json_out:
         Path(args.json_out).write_text(json.dumps(
             {"time_limit_stops": time_stops, "output_limit_stops": output_stops,
              "tool_loop_stops": loop_stops,
              "rule_code_failures": rule_code,
-             "scheduling": scheduling, "tail": tail, "tail_cut_runs": tail_cut_runs,
              "reasoning_efforts": sorted(efforts, key=str),
              "agent_run_seconds": durations}, indent=1) + "\n")
     print(f"first generation: {first_scored} of {len(first)} scored; expired runs: "

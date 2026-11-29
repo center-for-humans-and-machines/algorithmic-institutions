@@ -183,7 +183,7 @@ def test_a_version_run_ahead_is_adopted(tmp_path, monkeypatch):
 
 
 def test_harness_opencode_reaches_new_instance(tmp_path, monkeypatch):
-    campaign, fake = make(tmp_path, monkeypatch, harness="opencode",
+    campaign, fake = make(tmp_path, monkeypatch, harness="opencode", generations=0,
                           model="qwen/qwen3-coder-next", providers=["parasail/bf16"])
     command = [str(a) for a in campaign.start_command("pf-20990101-1", 1)]
     i = command.index("--harness")
@@ -210,7 +210,8 @@ def test_harness_settings_are_validated(tmp_path, monkeypatch, settings, match):
 def test_a_budget_stop_ends_the_campaign(tmp_path, monkeypatch):
     campaign, fake = make(tmp_path, monkeypatch,
                           outcomes={"pf-20990101-1": [("stopped",)]},
-                          harness="opencode", model="q/c", openrouter_max_usage=21.3)
+                          harness="opencode", model="q/c", openrouter_max_usage=21.3,
+                          generations=0)
     assert campaign.env()["PF_OPENROUTER_MAX_USAGE"] == "21.3"
     with pytest.raises(cm.CampaignError, match="stopped"):
         campaign.run_version("pf-20990101-1", 1)
@@ -221,7 +222,8 @@ def test_a_budget_stop_ends_the_campaign(tmp_path, monkeypatch):
 
 
 def test_an_opencode_summary_shows_tokens_and_catalogue_cost(tmp_path, monkeypatch):
-    campaign, fake = make(tmp_path, monkeypatch, harness="opencode", model="q/c")
+    campaign, fake = make(tmp_path, monkeypatch, harness="opencode", model="q/c",
+                          generations=0)
     campaign.state["generations"] = [{"index": 1, "members": [
         {"name": "pf-20990101-1", "version": 1}]}]
     fake(["new_instance.sh", "pf-20990101-1"], None)
@@ -239,7 +241,7 @@ def test_prefix_and_model_from_the_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("PF_LLM_MODEL", "deepseek-ai/DeepSeek-V4.1-Flash-1017")
     campaign, fake = make(tmp_path, monkeypatch, prefix="pfsi-exp2-{env:PF_MODEL_TAG}",
                           harness="opencode", model="{env:PF_LLM_MODEL}",
-                          base_url="{env:PF_LLM_BASE_URL}")
+                          base_url="{env:PF_LLM_BASE_URL}", mode="single_idea")
     assert campaign.lineages()[0] == "pfsi-exp2-dsv41-1"
     command = [str(a) for a in campaign.start_command("pfsi-exp2-dsv41-1", 1)]
     assert "deepseek-ai/DeepSeek-V4.1-Flash-1017" in command
@@ -285,13 +287,13 @@ def test_a_state_of_another_prefix_or_without_an_effort_is_refused(tmp_path, mon
         campaign.check_effort()
 
 
-# -- scheduling lineages: no barrier without pruning ---------------------------
+# -- single-idea mode: each lineage on its own ----------------------------------
 
-def unpruned(tmp_path, monkeypatch, scheduling, slow=None, outcomes=None, pools=None):
-    """4 lineages, 3 generations after the first, no pruning; `slow`: the
+def chains(tmp_path, monkeypatch, slow=None, outcomes=None, pools=None):
+    """4 single-idea lineages, 3 versions after the first; `slow`: the
     lineage whose versions take longer (make() stubs time.sleep)."""
     campaign, fake = make(tmp_path, monkeypatch, outcomes=outcomes, pools=pools, n_fresh=4,
-                          top_k=4, generations=3, parallel=4, scheduling=scheduling)
+                          top_k=4, generations=3, parallel=4, mode="single_idea")
     run = fake.__call__
     starts = []
 
@@ -306,37 +308,48 @@ def unpruned(tmp_path, monkeypatch, scheduling, slow=None, outcomes=None, pools=
 
 
 def test_lineages_do_not_wait_for_each_other(tmp_path, monkeypatch):
-    campaign, _, starts = unpruned(tmp_path, monkeypatch, "lineages", slow="pf-20990101-1")
+    campaign, _, starts = chains(tmp_path, monkeypatch, slow="pf-20990101-1")
     campaign.run()
     # the fast lineages finished all 4 versions before the slow one's second
     assert starts.index("pf-20990101-2-v4") < starts.index("pf-20990101-1-v2")
-    assert campaign.state["scheduling"] == "lineages"
     assert all(g.get("finished") for g in campaign.state["generations"])
-    assert "scheduling: lineages" in (campaign.dir / "test-campaign.summary.md").read_text()
+    assert [sorted(g) for g in stems(campaign)][3] == sorted(
+        f"pf-20990101-{i}-v4" for i in range(1, 5))
 
 
-def test_both_schedulings_run_the_same_versions(tmp_path, monkeypatch):
-    pools = {"pf-20990101-2": 70, "pf-20990101-3-v2": 72, "pf-20990101-1-v3": 50}
-    results = {}
-    for scheduling in ("generations", "lineages"):
-        campaign, _, _ = unpruned(tmp_path / scheduling, monkeypatch, scheduling,
-                                  pools=pools)
-        campaign.run()
-        results[scheduling] = (
-            [sorted(g) for g in stems(campaign)],
-            {r["stem"]: (r["status"], r["pool"]) for r in campaign.rows()})
-    assert results["generations"] == results["lineages"]
-    assert results["lineages"][0][3] == sorted(f"pf-20990101-{i}-v4" for i in range(1, 5))
+def test_a_failed_change_leaves_the_chain_on_its_best_version(tmp_path, monkeypatch):
+    # version 2 fails for good (its attempts used up): the chain goes on, the
+    # next version built with --after-failure (new_instance.sh then takes the
+    # best earlier version with a final run: instance_settings.base_version)
+    campaign, fake, _ = chains(tmp_path, monkeypatch,
+                               outcomes={"pf-20990101-1-v2": [("failed",)]})
+    campaign.run()
+    iterate = [c for c in fake.commands if c[1:3] == ["--iterate-on", "pf-20990101-1"]]
+    assert len(iterate) == 3
+    assert "--after-failure" not in iterate[0] and "--after-failure" in iterate[1]
+    rows = {r["stem"]: r["status"] for r in campaign.rows()}
+    assert rows["pf-20990101-1-v2"] == "failed" and rows["pf-20990101-1-v4"] == "scored"
+    import instance_settings
+
+    wt = tmp_path / "wt"
+    final = "plots/simulation/policy_finder/{}_sweep/final/sweep.json"
+    for stem, pool in (("pf-20990101-1", 50.0), ("pf-20990101-1-v3", 49.0)):
+        path = wt / final.format(stem)
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"best_name": "p", "points": [{"name": "p",
+                                                                   "pool": pool}]}))
+    # v2 failed (no final): v4 is built on the seed, the best with a final
+    assert instance_settings.base_version(str(wt), "pf-20990101-1", 4) == "pf-20990101-1"
 
 
 def test_a_resume_continues_each_lineage_where_it_was(tmp_path, monkeypatch):
     # lineage 3's second version fails to start: the campaign stops with the
     # lineages at different versions
     outcomes = {"pf-20990101-3-v2": [("crash",), ("scored", 61.0)]}
-    campaign, fake, _ = unpruned(tmp_path, monkeypatch, "lineages", outcomes=outcomes)
+    campaign, fake, _ = chains(tmp_path, monkeypatch, outcomes=outcomes)
     with pytest.raises(cm.CampaignError, match="pf-20990101-3-v2: start failed"):
         campaign.run()
-    campaign, fake, starts = unpruned(tmp_path, monkeypatch, "lineages", outcomes=outcomes)
+    campaign, fake, starts = chains(tmp_path, monkeypatch, outcomes=outcomes)
     campaign.run()
     assert all(g.get("finished") for g in campaign.state["generations"])
     assert len(campaign.state["generations"]) == 4
@@ -346,154 +359,16 @@ def test_a_resume_continues_each_lineage_where_it_was(tmp_path, monkeypatch):
     assert len(ran) == len(starts)
 
 
-def test_scheduling_lineages_needs_no_pruning_and_stays(tmp_path, monkeypatch):
-    with pytest.raises(cm.CampaignError, match="needs no pruning"):
-        make(tmp_path / "a", monkeypatch, scheduling="lineages")  # top_k 2 < n_fresh 4
-    campaign, _ = make(tmp_path / "b", monkeypatch)
+def test_removed_settings_and_open_weight_free_mode_are_refused(tmp_path, monkeypatch):
+    for key, value in (("scheduling", "lineages"), ("stop_when_finished", 0.75)):
+        with pytest.raises(cm.CampaignError, match="no longer a setting"):
+            make(tmp_path / key, monkeypatch, **{key: value})
+    opencode = {"harness": "opencode", "model": "m/m"}
+    with pytest.raises(cm.CampaignError, match="zero-shot only"):
+        make(tmp_path / "free", monkeypatch, **opencode)  # generations 2
+    campaign, fake = make(tmp_path / "zero", monkeypatch, generations=0, **opencode)
     campaign.run()
-    assert campaign.state["scheduling"] == "generations"
-    with pytest.raises(cm.CampaignError, match="ran pruned generations"):
-        make(tmp_path / "b", monkeypatch, top_k=4, scheduling="lineages")[0].run()
-
-
-def test_a_resume_may_switch_to_lineages_and_add_the_rule(tmp_path, monkeypatch):
-    # an unpruned campaign started under generations, cut after generation 2
-    campaign, fake, _ = unpruned(tmp_path, monkeypatch, "generations")
-    calls = []
-
-    def cut():  # the job ends after generation 2
-        calls.append(1)
-        if len(calls) == 2:
-            raise KeyboardInterrupt
-    campaign.summarize = cut
-    with pytest.raises(KeyboardInterrupt):
-        campaign.run()
-    campaign, fake, _ = unpruned(tmp_path, monkeypatch, "lineages")
-    campaign.settings["stop_when_finished"] = 1.0
-    campaign.run()
-    changes = [(c["setting"], c["from"], c["to"]) for c in campaign.state["setting_changes"]]
-    assert changes == [("scheduling", "generations", "lineages"),
-                       ("stop_when_finished", None, 1.0)]
-    assert len(stems(campaign)) == 4 and all(len(g) == 4 for g in stems(campaign))
-    assert all(len([c for c in fake.commands if c[1:2] == [f"pf-20990101-{i}"]]) == 0
-               for i in range(1, 5))  # nothing of the first run ran again
-
-
-def test_lineages_back_to_generations_only_at_one_version(tmp_path, monkeypatch):
-    outcomes = {"pf-20990101-3-v2": [("crash",), ("scored", 61.0)]}
-    # lineage 3 slow: the others are ahead when its second version crashes
-    campaign, _, _ = unpruned(tmp_path, monkeypatch, "lineages", outcomes=outcomes,
-                              slow="pf-20990101-3")
-    with pytest.raises(cm.CampaignError):
-        campaign.run()
-    versions = {(campaign.conf(n) or {}).get("version") for n in campaign.lineages()}
-    assert len(versions) > 1
-    campaign, _, _ = unpruned(tmp_path, monkeypatch, "generations", outcomes=outcomes)
-    with pytest.raises(cm.CampaignError, match="cannot resume under generations"):
-        campaign.run()
-
-
-# -- the tail rule (stop_when_finished) ------------------------------------------
-
-def tailed(tmp_path, monkeypatch, slow=("pf-20990101-3", "pf-20990101-4"), wait=1.0,
-           **settings):
-    """4 lineages, 3 versions each, stop_when_finished 0.5; the `slow`
-    lineages' versions sit in their agent step until the campaign's marker
-    cuts them (as pipeline.py does: stopped_tail) or `wait` seconds pass."""
-    settings = {"stop_when_finished": 0.5, **settings}
-    campaign, fake = make(tmp_path, monkeypatch, n_fresh=4, top_k=4, generations=2,
-                          parallel=4, scheduling="lineages", **settings)
-    run = fake.__call__
-
-    def execute(args, out):
-        stem = Path(out).name.replace(".campaign.out", "")
-        name = next((n for n in slow if stem == n or stem.startswith(n + "-v")), None)
-        if name:
-            version = 1 if stem == name else int(stem.rsplit("-v", 1)[1])
-            conf = campaign.wt_root / name / ".claude/policy_finder.json"
-            conf.parent.mkdir(parents=True, exist_ok=True)
-            conf.write_text(json.dumps({"name": name, "version": version, "rule_name": stem}))
-            state_path = campaign.wt_root / f"{stem}.state.json"
-            state_path.write_text(json.dumps({"status": "running", "done": ["export"],
-                                              "data": {}}))
-            marker = campaign.wt_root / f"{stem}.tail_cut"
-            for _ in range(int(wait / 0.05)):
-                if marker.exists():
-                    state_path.write_text(json.dumps({
-                        "status": "stopped_tail", "done": ["export"],
-                        "error": marker.read_text().strip(), "data": {}}))
-                    return 1
-                threading.Event().wait(0.05)
-            # not cut: the fake pipeline runs the version from its start
-            if version == 1:
-                conf.unlink()
-            else:
-                conf.write_text(json.dumps({"name": name, "version": version - 1,
-                                            "rule_name": cm.stem_of(name, version - 1)}))
-        return run(args, out)
-    monkeypatch.setattr(campaign, "execute", execute)
-    return campaign, fake
-
-
-def test_the_tail_rule_cuts_at_its_threshold(tmp_path, monkeypatch):
-    campaign, _ = tailed(tmp_path, monkeypatch)
-    campaign.run()
-    tail = campaign.state["tail"]
-    log = (campaign.dir / "test-campaign.log").read_text()
-    # not before the second lineage finished every generation
-    fired = log.index("tail rule:")
-    assert log.index("pf-20990101-1-v3: scored") < fired
-    assert log.index("pf-20990101-2-v3: scored") < fired
-    assert tail["finished_lineages"] == ["pf-20990101-1", "pf-20990101-2"]
-    assert tail["lineages"] == {
-        "pf-20990101-1": {"completed": 3, "cut_at": None},
-        "pf-20990101-2": {"completed": 3, "cut_at": None},
-        "pf-20990101-3": {"completed": 0, "cut_at": 1},
-        "pf-20990101-4": {"completed": 0, "cut_at": 1}}
-    assert sorted(tail["not_started"]) == ["pf-20990101-3-v2", "pf-20990101-3-v3",
-                                           "pf-20990101-4-v2", "pf-20990101-4-v3"]
-    # the generations keep what ran, every one finished
-    assert stems(campaign)[1] == ["pf-20990101-1-v2", "pf-20990101-2-v2"]
-    assert all(g.get("finished") for g in campaign.state["generations"])
-    statuses = {r["stem"]: r["status"] for r in campaign.rows()}
-    assert statuses["pf-20990101-3"] == statuses["pf-20990101-4"] == "stopped_tail"
-    assert "ended by the tail rule" in (campaign.dir / "test-campaign.summary.md").read_text()
-
-
-def test_the_tail_rule_is_remembered_on_resume(tmp_path, monkeypatch):
-    # a job killed after the rule fired, before it marked anything: the slow
-    # lineages' first versions are still running in their agent step
-    campaign, _ = tailed(tmp_path, monkeypatch)
-    monkeypatch.setattr(campaign, "stop_cut_agents", lambda total: 1 / 0)
-    with pytest.raises(ZeroDivisionError):
-        campaign.run()
-    for n in (3, 4):  # their pipelines died with the job
-        (campaign.wt_root / f"pf-20990101-{n}.state.json").write_text(json.dumps(
-            {"status": "running", "done": ["export"], "data": {}}))
-    assert "tail" in json.loads(campaign.state_path.read_text())
-    campaign, fake = tailed(tmp_path, monkeypatch)
-    campaign.run()
-    # the cut lineages resumed only into their cut, the finished ones not at all
-    assert [c for c in fake.commands] == []
-    assert campaign.state["tail"]["lineages"]["pf-20990101-3"]["cut_at"] == 1
-    assert all(g.get("finished") for g in campaign.state["generations"])
-
-
-def test_the_tail_rule_is_off_by_default_and_needs_lineages(tmp_path, monkeypatch):
-    campaign, _ = tailed(tmp_path / "off", monkeypatch, stop_when_finished=None, wait=0.2)
-    campaign.run()
-    assert "tail" not in campaign.state
-    assert len(stems(campaign)) == 3 and all(len(g) == 4 for g in stems(campaign))
-    with pytest.raises(cm.CampaignError, match="needs scheduling lineages"):
-        make(tmp_path / "gen", monkeypatch, stop_when_finished=0.75)
-
-
-def test_a_fresh_campaign_refuses_leftover_tail_markers(tmp_path, monkeypatch):
-    campaign, _ = tailed(tmp_path, monkeypatch)
-    campaign.wt_root.mkdir(parents=True, exist_ok=True)
-    (campaign.wt_root / "pf-20990101-2-v3.tail_cut").write_text("old\n")
-    with pytest.raises(cm.CampaignError, match="leftover tail-rule markers"):
-        campaign.run()
+    assert stems(campaign) == [[f"pf-20990101-{i}" for i in range(1, 5)]]
 
 
 def test_the_single_idea_size_is_a_submissions(tmp_path, monkeypatch):
@@ -519,11 +394,11 @@ def test_the_single_idea_size_is_a_submissions(tmp_path, monkeypatch):
 
 
 def test_a_started_campaign_keeps_its_size(tmp_path, monkeypatch):
-    campaign, _ = make(tmp_path, monkeypatch, top_k=4, scheduling="lineages")
+    campaign, _ = make(tmp_path, monkeypatch, top_k=4, mode="single_idea")
     campaign.run()
     assert campaign.state["size"] == {"lineages": 4, "generations": 2}
     with pytest.raises(cm.CampaignError, match="ran with 4 lineages and 2 generations"):
-        make(tmp_path, monkeypatch, top_k=4, scheduling="lineages", generations=3)[0].run()
+        make(tmp_path, monkeypatch, top_k=4, mode="single_idea", generations=3)[0].run()
 
 
 def test_the_single_idea_files_require_high_on_a_model_with_efforts(tmp_path, monkeypatch):

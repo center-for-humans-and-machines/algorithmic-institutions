@@ -392,8 +392,6 @@ campaign_stage() {
               | head -n 1) || setting=""
     [ -n "$setting" ] && [ -f "$PF_HERE/references/$setting.yml" ] \
       && refs=(--references "$PF_HERE/references/$setting.yml")
-    # a single-idea campaign: all lineages, the gain over the seed
-    grep -q '^mode: *single_idea' "$file" && refs+=(--single-idea)
     echo "[$(date +%T)] campaign $name: re-evaluation in $slices slices into $out" \
       "${refs[*]}"
     driver "$PF_PYTHON" "$PF_HERE/reevaluate.py" "$PF_RUNS/campaign/$name.json" \
