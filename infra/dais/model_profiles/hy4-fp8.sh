@@ -40,8 +40,9 @@ REASONING_PARSER=hy_v4
 # answer still fits the served context. Raised on 2026-11-29 from 262,144
 # and 32,768: in the first real runs every failed agent attempt (23 of 138
 # in pf_runs_hy4h, 71 of 132 in pf_runs_single_hy4_c5x10) was one step cut
-# at 32,768 tokens, all of them reasoning (zero answer tokens), and not a
-# loop (the cut reasoning compresses like prose, 99% distinct lines). The
+# at 32,768 tokens, all of them reasoning (zero answer tokens), with no
+# verbatim repetition (the cut reasoning compresses like prose, 99% distinct
+# lines; paraphrased circling is not excluded). The
 # model card states no output limit; the model takes 1,048,576 positions;
 # the KV cache (504,256 tokens) holds a 294,912-token sequence. Whether
 # 65,536 is enough is not known: the cut steps were stopped at 32,768.
