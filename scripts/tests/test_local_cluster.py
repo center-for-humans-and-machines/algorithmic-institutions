@@ -390,7 +390,7 @@ def test_reevaluate_resumes_from_finished_slices(tmp_path, monkeypatch):
              "managers": {"ah": {}, "r_gp": {"params": {"a": 1}}},
              "pairings": [{"name": "x", "group_0": "r_gp", "group_1": "ah"}]}
     out = tmp_path / "out"
-    done = out / "slices" / "r_r00"
+    done = out / "slices" / "r_r01"  # slice 1 finished, slice 0 not
     done.mkdir(parents=True)
     (done / "sweep.json").write_text(json.dumps(
         {"points": [{"name": "r_gp", "pool": 70.0, "pool_se": 1.0}]}))
@@ -414,9 +414,9 @@ def test_reevaluate_resumes_from_finished_slices(tmp_path, monkeypatch):
     args = types.SimpleNamespace(seed=100000, code=None, references_only=False,
                                  resume=True)
     results, refs = rv.run_slices(args, {"r": ("commit", final, "r_gp")}, 2, out, {}, {})
-    assert len(submitted) == 1 and submitted[0]["seed"] == 100000 + rv.batches(
-        rv.gp_config(final, "r_gp", 100000, "x"))  # slice 1's seed, as from scratch
-    assert sorted(results["r"]) == [(70.0, 1.0), (72.0, 1.0)]
+    assert len(submitted) == 1 and submitted[0]["seed"] == 100000  # slice 0's seed
+    # by slice: slice 0 (run now) first, slice 1 (finished before) second
+    assert results["r"] == [(72.0, 1.0), (70.0, 1.0)]
 
 
 def _fake_pool(monkeypatch, tmp_path, submitted):
