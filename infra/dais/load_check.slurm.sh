@@ -17,6 +17,7 @@
 # (tab-separated; '#' starts a comment), with the profile's `vllm serve`
 # arguments, tensor parallel 1 and, with ENGINE_HEADS, that many heads (set
 # it to the per-GPU count of the real tensor parallel size: Kimi 96 / 8 = 12).
+# ENGINE_LAYERS: the cut model's layers (default 4).
 #
 #SBATCH -J pf_loadcheck
 #SBATCH --account=mpib_inst
@@ -59,5 +60,6 @@ if [ -n "${ENGINE_VARIANTS:-}" ]; then
   "${CONTAINER_ARGV[@]}" --bind "$PF_HERE:/opt/dais:ro" --bind "$PF_RUN" \
     --env CUDA_VISIBLE_DEVICES="$CUDA_VISIBLE_DEVICES" \
     "$VLLM_SIF" python3 /opt/dais/engine_check.py "$snapshot" "$PF_RUN/engine" \
-    ${ENGINE_HEADS:+--heads "$ENGINE_HEADS"} "${variants[@]}" -- "${VLLM_ARGV[@]:3}"
+    ${ENGINE_HEADS:+--heads "$ENGINE_HEADS"} ${ENGINE_LAYERS:+--layers "$ENGINE_LAYERS"} \
+    "${variants[@]}" -- "${VLLM_ARGV[@]:3}"
 fi
