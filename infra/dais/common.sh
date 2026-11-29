@@ -645,30 +645,3 @@ simulate() {
   rm -f "$timing"
   return "$rc"
 }
-
-# make_sweep_parts <n parts>: a real sweep, split by the repo's own
-# mechanism. Copies the checkout's code, configs and model files to
-# $PF_RUN/tree, adds the rule SWEEP_RULE (default: pf-20261104-1's, a real
-# 5-parameter rule from the Opus reference run) and runs
-# `generate_sim_config.py --n-parts N` there (256 Sobol points x 500 episodes,
-# the defaults). Sets PF_REPO to the copy, for the sims that follow.
-make_sweep_parts() {
-  local n="$1" rule="${SWEEP_RULE:-$PF_SCRATCH/ref-pf-20261104-1/configs/managers/rule_based/pf-20261104-1.yml}"
-  local tree="$PF_RUN/tree"
-  mkdir -p "$tree" "$PF_RUN/cfg" "$PF_RUN/out"
-  cp -r "$PF_REPO"/{src,scripts,configs,artifacts} "$tree/"
-  cp "$rule" "$tree/configs/managers/rule_based/bench_rule.yml"
-  PF_REPO="$tree"
-  REPO_MODE=rw in_sim_image python scripts/policy_finder/generate_sim_config.py \
-    --config configs/managers/rule_based/bench_rule.yml --max-params none --n-parts "$n"
-}
-
-# part_config <k> <n parts> <label>: part k's config with its output in
-# $PF_RUN/out/<label>; prints the config's path.
-part_config() {
-  local k="$1" n="$2" label="$3" src
-  src="configs/simulation/policy_finder/bench_rule_sweep_p${k}of${n}.yml"
-  in_sim_image python /opt/dais/sim_variant.py config "$src" \
-    "$PF_RUN/cfg/$label.yml" --output-dir "$PF_RUN/out/$label" >&2
-  echo "$PF_RUN/cfg/$label.yml"
-}
