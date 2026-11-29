@@ -9,7 +9,6 @@ setting: exp1
 mode: free
 n_fresh: "{env:PF_CHAINS:-20}"
 generations: 0
-top_k: "{env:PF_CHAINS:-20}"
 reasoning_effort: high
 sobol_points: 256
 parallel: "{env:PF_CHAINS:-20}"

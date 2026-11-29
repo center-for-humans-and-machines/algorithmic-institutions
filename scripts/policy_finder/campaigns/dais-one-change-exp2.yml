@@ -13,7 +13,6 @@ setting: exp2
 mode: single_idea
 n_fresh: "{env:PF_CHAINS:-20}"
 generations: "{env:PF_CHANGES:-20}"
-top_k: "{env:PF_CHAINS:-20}"
 # required for a model that has efforts; a model without any (Qwen3-Coder-
 # Next, debugging only) runs the file as it is
 reasoning_effort: high

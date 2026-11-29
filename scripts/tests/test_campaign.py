@@ -390,8 +390,8 @@ def test_the_rerun_files_are_sized_by_the_submission(tmp_path, monkeypatch):
         monkeypatch.delenv(var, raising=False)
     c = cm.Campaign(real, pf_runs=tmp_path / "a")
     s = c.settings
-    assert (s["prefix"], s["n_fresh"], s["top_k"], s["parallel"], s["generations"]) == (
-        "pfoc-exp1-glm-5-3", 20, 20, 20, 20)  # the default: 20 x 20
+    assert (s["prefix"], s["n_fresh"], s["parallel"], s["generations"]) == (
+        "pfoc-exp1-glm-5-3", 20, 20, 20)  # the default: 20 x 20 (top_k: not read)
     assert (s["mode"], s["reasoning_effort"], s["sobol_points"]) == ("single_idea", "high", 256)
     zero = cm.Campaign(campaigns / "dais-zero-shot-exp2.yml", pf_runs=tmp_path / "z").settings
     assert (zero["prefix"], zero["mode"], zero["n_fresh"], zero["generations"],
@@ -401,8 +401,8 @@ def test_the_rerun_files_are_sized_by_the_submission(tmp_path, monkeypatch):
     monkeypatch.setenv("PF_SIZE_TAG", "-c10x10")  # campaign.slurm.sh's
     c = cm.Campaign(real, pf_runs=tmp_path / "b")
     s = c.settings
-    assert (s["prefix"], s["n_fresh"], s["top_k"], s["parallel"], s["generations"]) == (
-        "pfoc-exp1-glm-5-3-c10x10", 10, 10, 10, 10)
+    assert (s["prefix"], s["n_fresh"], s["parallel"], s["generations"]) == (
+        "pfoc-exp1-glm-5-3-c10x10", 10, 10, 10)
     monkeypatch.setenv("PF_RUN_TAG", "-r2")  # campaign.slurm.sh's, from RUN_TAG=r2
     assert cm.Campaign(real, pf_runs=tmp_path / "r").settings["prefix"] == (
         "pfoc-exp1-glm-5-3-c10x10-r2")

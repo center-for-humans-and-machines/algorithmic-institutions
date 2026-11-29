@@ -497,10 +497,6 @@ class Campaign:
                 self.log(f"{stem}: resuming")
             else:
                 self.log(f"{stem}: starting")
-            # a check's slow lineages: PF_CAMPAIGN_SLOW=<lineage>=<s>[,...]
-            for slow in filter(None, os.environ.get("PF_CAMPAIGN_SLOW", "").split(",")):
-                if slow.partition("=")[0] == name:
-                    time.sleep(float(slow.partition("=")[2]))
             code = self.execute(self.start_command(name, version), out)
             ran = True
             after = self.version_state(name, version)
