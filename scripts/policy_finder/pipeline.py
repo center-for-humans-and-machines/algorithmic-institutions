@@ -87,12 +87,14 @@ OPPONENTS = "configs/simulation/opponents/{}.yml"
 MAX_JOB_EPISODES = 125000
 OUT_DIR = "plots/simulation/policy_finder"
 CONFIG_DIR = "configs/simulation/policy_finder"
-#: Agent attempts per version, for every harness. An attempt is one agent
+#: Agent attempts per version with harness opencode. An attempt is one agent
 #: session; it fails unless it left a rule and notes that pass the acceptance
 #: check (Version.accept). Not attempts: a run lost with the job that ran it,
 #: a run on a failing model server (agent_runner.EndpointError), and with
 #: harness claude a run that hit the plan's limit (usage.py)
 AGENT_ATTEMPTS = 3
+#: Harness claude: the handover's count (commit 324293f1)
+CLAUDE_ATTEMPTS = 2
 #: Harness opencode: the wait before the next attempt after a session that
 #: itself failed (seconds, times the attempts so far; a rate limit, say)
 OPENCODE_RETRY_WAIT = int(os.environ.get("PF_AGENT_RETRY_WAIT", "120"))
@@ -336,7 +338,8 @@ class Version:
             return
         write_dirs = export_instance.write_dirs(self.name, self.stem)
         attempts = self.data.setdefault("agent_runs", [])
-        while len(attempts) < AGENT_ATTEMPTS:
+        limit = CLAUDE_ATTEMPTS if self.harness == "claude" else AGENT_ATTEMPTS
+        while len(attempts) < limit:
             if (self.harness != "claude" and attempts and not self.data.get("agent_current")
                     and not attempts[-1].get("rejected")):
                 # bounded back-off after a failed session (a rate limit, say)
@@ -399,7 +402,7 @@ class Version:
                 self.data.pop("agent_current", None)
                 self.save()
                 self.log(f"agent run {run_id} lost (its job ended); starting a new one")
-                if len(lost) > AGENT_ATTEMPTS:
+                if len(lost) > limit:
                     raise Failed(f"{len(lost)} agent runs lost: {record.get('error')}")
                 continue
             rule_written = (self.exports / self.stem / self.rule).exists()
@@ -458,7 +461,7 @@ class Version:
             if ok:
                 (self.wt_root / f"{self.stem}.report.md").write_text(report + "\n")
                 return
-        raise Failed(f"the agent failed {AGENT_ATTEMPTS} times: {attempts[-1]}")
+        raise Failed(f"the agent failed {limit} times: {attempts[-1]}")
 
     def accept(self):
         """The acceptance check on an attempt's files, before they count: the
