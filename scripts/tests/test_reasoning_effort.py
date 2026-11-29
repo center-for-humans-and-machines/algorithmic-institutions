@@ -82,3 +82,23 @@ def test_hy4_efforts_are_its_chat_templates(effort, shown):
 def test_hy4_takes_no_other_effort(effort):
     code, _, err = resolve(effort, profile=HY4)
     assert code == 2 and "FATAL: reasoning effort" in err
+
+
+KIMI = DAIS / "model_profiles/kimi-k3.1-pro.sh"
+
+
+@pytest.mark.parametrize("effort, shown", [(None, "max"), ("high", "high"),
+                                           ("medium", "medium"), ("low", "low")])
+def test_kimi_efforts_are_its_encoders(effort, shown):
+    # vLLM's kimi_k3 renderer passes the effort on as thinking_effort, which the
+    # encoder writes into the prompt
+    code, (resolved, args, check), _ = resolve(effort, profile=KIMI)
+    assert code == 0 and resolved == shown and check == f"thinking_effort={shown}"
+    assert args.endswith('--default-chat-template-kwargs {"reasoning_effort":"%s"}' % shown)
+    assert args.count("--default-chat-template-kwargs") == 1  # not in the profile's own
+
+
+@pytest.mark.parametrize("effort", ["xhigh", "50", "none"])
+def test_kimi_takes_no_other_effort(effort):
+    code, _, err = resolve(effort, profile=KIMI)
+    assert code == 2 and "FATAL: reasoning effort" in err

@@ -38,7 +38,8 @@ REASONING_PARSER=hy_v4
 # compacts at 262,144 - 32,768 - 65,536 = 163,840 (job 995184's smoke
 # sessions peaked at 120k-133k and each compacted once under the earlier
 # 65,536, two at the compaction point 131,072).
-# Agent slots: 4 (PF_AGENT_SLOTS=4, AGENT_CORES=4), measured, in both steps.
+# Agent slots: 4 (PF_AGENT_SLOTS=4, AGENT_CORES=4), measured, in both steps
+# (step 2: 5 chains x 10 changes per experiment, PF_CHAINS=5).
 # The cache holds about 10 sessions of 50k tokens, but with 10 agents the
 # server thrashed (the first real-stage job: 4 requests running and 4-6
 # waiting, the cache 70-89% full, 41-95 generated tokens/s, no version done

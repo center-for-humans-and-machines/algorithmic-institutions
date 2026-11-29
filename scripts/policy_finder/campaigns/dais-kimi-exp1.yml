@@ -2,12 +2,19 @@
 # across two B200 nodes (infra/dais/model_profiles/kimi-k3.1-pro.sh): the
 # same campaign as dais-qwen-exp1.yml, dais-dsv41-exp1.yml and the Opus
 # reference but for the model and the prefix.
-prefix: pfkm-exp1-20261128
+# Brought to the current design (2026-11-29, before any run): reasoning
+# effort high, required (REASONING_EFFORT=high in the job), and in the
+# prefix (pfkmh); no pruning, each lineage on its own (scheduling lineages),
+# and the tail rule at 0.75.
+prefix: pfkmh-exp1-20261128
+reasoning_effort: high
 setting: exp1
 mode: free
 n_fresh: 12
 generations: 6
-top_k: 4
+top_k: 12
+scheduling: lineages
+stop_when_finished: 0.75
 min_params: 1
 max_params: 5
 sobol_points: 256

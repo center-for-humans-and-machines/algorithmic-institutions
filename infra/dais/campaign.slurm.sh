@@ -264,6 +264,9 @@ CUDA_VISIBLE_DEVICES="$SERVER_DEVICES" \
 echo "model $MODEL@$MODEL_REV${MODEL_PROFILE:+ (profile $MODEL_PROFILE)}, image $VLLM_SIF"
 # the reasoning effort in force (common.sh), in every agent run's record
 export PF_REASONING_EFFORT="${REASONING_EFFORT:-}"
+# the efforts the model has (empty: none, as Qwen3-Coder-Next): a campaign
+# file that requires an effort runs on a model without any (campaign.py)
+export PF_MODEL_EFFORTS="${REASONING_EFFORT_LEVELS:-}"
 echo "reasoning effort ${REASONING_EFFORT:-none (the model has none)}${REASONING_EFFORT:+ (prompt: $PROMPT_MUST_CONTAIN)}"
 wait_ready "${READY_TIMEOUT:-1800}" || { tail -50 "$PF_RUN/vllm.log"; exit 1; }
 export PF_LLM_BASE_URL="$SERVER_URL" PF_LLM_API_KEY_FILE="$SERVER_KEY_FILE"

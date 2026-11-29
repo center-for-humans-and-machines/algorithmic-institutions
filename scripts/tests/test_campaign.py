@@ -520,3 +520,22 @@ def test_a_started_campaign_keeps_its_size(tmp_path, monkeypatch):
     assert campaign.state["size"] == {"lineages": 4, "generations": 2}
     with pytest.raises(cm.CampaignError, match="ran with 4 lineages and 2 generations"):
         make(tmp_path, monkeypatch, top_k=4, scheduling="lineages", generations=3)[0].run()
+
+
+def test_the_single_idea_files_require_high_on_a_model_with_efforts(tmp_path, monkeypatch):
+    real = Path(__file__).resolve().parents[1] / "policy_finder/campaigns/dais-single-exp2.yml"
+    monkeypatch.setenv("PF_MODEL_TAG", "m")
+    monkeypatch.setenv("PF_LLM_MODEL", "m/m")
+    # a model with efforts whose job forgot REASONING_EFFORT: refused
+    monkeypatch.setenv("PF_MODEL_EFFORTS", "low=Low high=High max=Max")
+    monkeypatch.setenv("PF_REASONING_EFFORT", "max")
+    with pytest.raises(cm.CampaignError, match="reasoning_effort high"):
+        cm.Campaign(real, pf_runs=tmp_path / "a").check_effort()
+    monkeypatch.setenv("PF_REASONING_EFFORT", "high")
+    cm.Campaign(real, pf_runs=tmp_path / "b").check_effort()
+    # Qwen3-Coder-Next has none: it runs the same file
+    monkeypatch.setenv("PF_MODEL_EFFORTS", "")
+    monkeypatch.setenv("PF_REASONING_EFFORT", "")
+    c = cm.Campaign(real, pf_runs=tmp_path / "c")
+    c.check_effort()
+    assert c.state["reasoning_effort"] is None

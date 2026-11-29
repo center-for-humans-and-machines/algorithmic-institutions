@@ -74,9 +74,9 @@ sbatch -p gpu --qos=g0008 -N 2 --ntasks=2 --ntasks-per-node=1 --gres=gpu:b200:8 
 
 ## The profile and the campaigns
 
-`kimi-k3.1-pro.sh`: the official weights at 80aff651, vLLM 0.34.0, parsers `kimi_k3`, `MAX_MODEL_LEN` 1,048,576, `SERVER_NODES=2`, `SERVER_GPUS=8`, `SERVER_NET_IF=ib0`, `MODEL_VLLM_ARGS` with `--trust-remote-code` (the repository's tokenizer), `--language-model-only`, `--kv-cache-dtype fp8`, `--mamba-ssm-cache-dtype float32`, `--max-num-seqs 32` and the maximum reasoning effort as the server's default (`--default-chat-template-kwargs {"reasoning_effort":"max"}`, as DeepSeek's profile does), checked on the running server with `PROMPT_MUST_CONTAIN="thinking_effort=max"`; `VLLM_ENGINE_READY_TIMEOUT_S=5400` and `READY_TIMEOUT=5400`. `export_instance.LOCAL_MODELS`: temperature 1.0, top_p 0.95, context 1,048,576, output 131,072 (the card states no output limit).
+`kimi-k3.1-pro.sh`: the official weights at 80aff651, vLLM 0.34.0, parsers `kimi_k3`, `MAX_MODEL_LEN` 1,048,576, `SERVER_NODES=2`, `SERVER_GPUS=8`, `SERVER_NET_IF=ib0`, `MODEL_VLLM_ARGS` with `--trust-remote-code` (the repository's tokenizer), `--language-model-only`, `--kv-cache-dtype fp8`, `--mamba-ssm-cache-dtype float32`, `--max-num-seqs 32` and its reasoning efforts declared as every profile's are (`REASONING_EFFORT_*`, `infra/dais/reasoning_effort.sh`): low, medium, high and max, the values vLLM v0.34.0's `kimi_k3` renderer accepts for K3.1 (`_K31_THINKING_EFFORTS`, verified), each rendered by the encoder as `thinking_effort=<effort>` and checked on the running server; the profile's default is max, the campaigns run at high (`REASONING_EFFORT=high`, required by the campaign files, Levin's rule of 2026-11-28); `VLLM_ENGINE_READY_TIMEOUT_S=5400` and `READY_TIMEOUT=5400`. `export_instance.LOCAL_MODELS`: temperature 1.0, top_p 0.95, context 1,048,576, output 131,072 (the card states no output limit).
 
-Campaigns (DeepSeek's sizes, new prefixes): `dais-kimi-smoke-exp2.yml` (`pfkms2-20261128`), `dais-kimi-exp2.yml` (`pfkm-exp2-20261128`), `dais-kimi-exp1.yml` (`pfkm-exp1-20261128`); stages `infra/dais/stages/node-kimi-2node.txt`: the smoke campaign, then both real campaigns at once on the one server, re-evaluated in 15 and 45 slices.
+Campaigns (DeepSeek's sizes, effort high, required and in the prefix; the real ones without pruning, `scheduling: lineages`, `stop_when_finished: 0.75`, as of 2026-11-29): `dais-kimi-smoke-exp2.yml` (`pfkmhs2-20261128`), `dais-kimi-exp2.yml` (`pfkmh-exp2-20261128`), `dais-kimi-exp1.yml` (`pfkmh-exp1-20261128`); stages `infra/dais/stages/node-kimi-2node.txt`: the smoke campaign, then both real campaigns at once on the one server, re-evaluated in 15 and 45 slices.
 
 ## Disk
 
@@ -92,14 +92,14 @@ nohup setsid bash infra/dais/download_model.sh moonshotai/Kimi-K3.1-Pro 80aff651
 
 ## The runs
 
-All in partition `gpu` (two full nodes), from a checkout with this branch, `PF_SCRATCH` the default `policy-finder-agents`. Both passed `sbatch --test-only` on 2026-11-28 (daisg[202-203]).
+All in partition `gpu` (two full nodes), from a checkout with this branch, `PF_SCRATCH` the default `policy-finder-agents`. Both passed `sbatch --test-only` on 2026-11-28 (daisg[202-203]), before `REASONING_EFFORT=high` was added to them.
 
 A serving proof first (about an hour; the model loads, `/health`, the prompt check, a chat and the tool calls):
 
 ```
 sbatch -p gpu --qos=g0008 -N 2 --ntasks=2 --ntasks-per-node=1 --gres=gpu:b200:8 --exclusive --mem=0 -c 96 \
   --time=02:00:00 -o /dais/fs/scratch/levinb/policy-finder-agents/logs/%x.%j.out \
-  --export=MODEL_PROFILE=kimi-k3.1-pro,PF_SCRATCH=/dais/fs/scratch/levinb/policy-finder-agents,MODE=probe \
+  --export=MODEL_PROFILE=kimi-k3.1-pro,REASONING_EFFORT=high,PF_SCRATCH=/dais/fs/scratch/levinb/policy-finder-agents,MODE=probe \
   infra/dais/serve.slurm.sh
 ```
 
@@ -108,7 +108,7 @@ The final run, one job: the smoke campaign, then both real campaigns:
 ```
 sbatch -p gpu --qos=g0008 -N 2 --ntasks=2 --ntasks-per-node=1 --gres=gpu:b200:8 --exclusive --mem=0 -c 96 \
   --time=24:00:00 -o /dais/fs/scratch/levinb/policy-finder-agents/logs/%x.%j.out \
-  --export=MODEL_PROFILE=kimi-k3.1-pro,SERVER_CORES=8,DRIVER_CORES=2,AGENT_CORES=24,PF_AGENT_SLOTS=24 \
+  --export=MODEL_PROFILE=kimi-k3.1-pro,REASONING_EFFORT=high,SERVER_CORES=8,DRIVER_CORES=2,AGENT_CORES=24,PF_AGENT_SLOTS=24 \
   infra/dais/campaign.slurm.sh stages infra/dais/stages/node-kimi-2node.txt
 ```
 
@@ -119,5 +119,5 @@ sbatch -p gpu --qos=g0008 -N 2 --ntasks=2 --ntasks-per-node=1 --gres=gpu:b200:8 
 - Whether vLLM 0.34.0 loads and serves Kimi K3.1 Pro at all, and with PP 2 (the recipe names 0.35; fallback: the `kimi-k31` image, built with `vllm_image.slurm.sh VLLM_TAG=kimi-k31`, and `EXPECT_VLLM_TAG` changed in the profile).
 - NCCL between two nodes over the switch fabric; the worker step on a second exclusive node.
 - Load time (about 780 GB per node from GPFS), memory per GPU, KV cache size, speed.
-- That the rendered prompt carries `thinking_effort=max` (the check runs before any agent starts) and that the `kimi_k3` parser returns proper `tool_calls`.
+- That the rendered prompt carries `thinking_effort=high` (the check runs before any agent starts) and that the `kimi_k3` parser returns proper `tool_calls`.
 - Whether OpenCode hands the model's reasoning back in later turns, which the card requires for multi-turn tool use.

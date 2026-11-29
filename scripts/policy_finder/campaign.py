@@ -219,7 +219,12 @@ class Campaign:
         or effort's state under the same file name is refused)."""
         effort = os.environ.get("PF_REASONING_EFFORT") or None
         wanted = self.settings.get("reasoning_effort")
-        if wanted is not None and str(wanted) != str(effort):
+        # a model without any effort (the job's PF_MODEL_EFFORTS is set and
+        # empty) runs a file that requires one: the shared single-idea files
+        # require high, and Qwen3-Coder-Next has none
+        effortless = "PF_MODEL_EFFORTS" in os.environ and not os.environ["PF_MODEL_EFFORTS"]
+        if wanted is not None and str(wanted) != str(effort) and not (
+                effortless and effort is None):
             raise CampaignError(f"{self.path}: reasoning_effort {wanted}, but the server's "
                                 f"is {effort} (REASONING_EFFORT of the job)")
         prefix = f"{self.settings['prefix']}-"

@@ -28,8 +28,9 @@ REASONING_PARSER=glm47
 # every session at its compaction point: 1.26M tokens are 24 sessions of
 # about 52k live tokens each. Under load vLLM preempts (drops a request's
 # cache and recomputes it later) rather than fails; that is expected, and
-# the campaign job prints the count (vllm:num_preemptions_total). Both steps
-# run 24 agents at once (PF_AGENT_SLOTS=24).
+# the campaign job prints the count (vllm:num_preemptions_total). Step 1 runs
+# 24 agents at once (PF_AGENT_SLOTS=24: 12 lineages x 2 experiments), step 2
+# 20 (10 chains x 2 experiments, PF_CHAINS=10).
 MODEL_VLLM_ARGS=""
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-262144}"
 MOE_BACKEND=auto

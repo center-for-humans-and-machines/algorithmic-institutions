@@ -22,6 +22,11 @@ top_k: "{env:PF_CHAINS:-20}"
 # generation, and once 15 of the 20 chains have made all 20 changes the other
 # 5 are stopped (the tail rule). The smoke and load files keep generations:
 # their gates count a stage's versions, which the tail rule would cut.
+# The effort, required for a model that has efforts (2026-11-29: a forgotten
+# REASONING_EFFORT would run DeepSeek or GLM at their default, max); a model
+# without any (Qwen3-Coder-Next) runs it as before. The running states
+# recorded high.
+reasoning_effort: high
 scheduling: lineages
 # The size is a submission's (2026-11-29, Levin: step 2 of GLM and Hy4 must end
 # overnight): PF_CHAINS chains (n_fresh = top_k = parallel) and PF_CHANGES

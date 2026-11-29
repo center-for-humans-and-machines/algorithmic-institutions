@@ -3,7 +3,9 @@
 # agents on the model served by vLLM across the job's two nodes (model
 # profile kimi-k3.1-pro), sims in the head node's CPU pool. 2 fresh lineages,
 # then the better one iterated once: 3 agent versions, smoke size.
-prefix: pfkms2-20261128
+# Effort high, required, and in the prefix (2026-11-29, before any run).
+prefix: pfkmhs2-20261128
+reasoning_effort: high
 setting: exp2
 mode: free
 n_fresh: 2

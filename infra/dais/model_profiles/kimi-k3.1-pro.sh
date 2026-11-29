@@ -28,13 +28,22 @@ REASONING_PARSER=kimi_k3
 # about 5M tokens
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-1048576}"
 MOE_BACKEND=auto
-# the maximum reasoning effort as the server's default for every chat request
-# (vLLM's kimi_k3 renderer passes it to the chat encoder as thinking_effort,
-# which writes it into the prompt), checked on the running server
-# (PROMPT_MUST_CONTAIN); --trust-remote-code for the repository's tokenizer;
-# text only (no vision encoder); the KDA state in float32 as in the recipe
-MODEL_VLLM_ARGS='--trust-remote-code --language-model-only --kv-cache-dtype fp8 --mamba-ssm-cache-dtype float32 --max-num-seqs 32 --default-chat-template-kwargs {"reasoning_effort":"max"}'
-PROMPT_MUST_CONTAIN="thinking_effort=max"
+# --trust-remote-code for the repository's tokenizer; text only (no vision
+# encoder); the KDA state in float32 as in the recipe
+MODEL_VLLM_ARGS='--trust-remote-code --language-model-only --kv-cache-dtype fp8 --mamba-ssm-cache-dtype float32 --max-num-seqs 32'
+# the reasoning effort (reasoning_effort.sh): a submission's REASONING_EFFORT,
+# by default max, the card's for its results; the campaigns run at high
+# (Levin, 2026-11-28: high for every model). vLLM v0.34.0's kimi_k3 renderer
+# (renderers/kimi_k3.py) passes reasoning_effort to the chat encoder as
+# thinking_effort and accepts, for kimi_k31, low, medium, high and max
+# (_K31_THINKING_EFFORTS; none turns thinking off and is not offered); the
+# repository's encoder writes "Now the system is invoked with
+# `thinking_effort=<effort>`." into the prompt (docs/reports/dais_kimi_k31_pro.md),
+# checked on the running server
+REASONING_EFFORT_DEFAULT=max
+REASONING_EFFORT_LEVELS="low=low medium=medium high=high max=max"
+REASONING_EFFORT_RANGE=""
+REASONING_EFFORT_PROMPT="thinking_effort={budget}"
 # two nodes: TP 8 on each, pipeline parallel over the two; vLLM's own traffic
 # and NCCL's bootstrap over IP on InfiniBand, NCCL's data over InfiniBand
 SERVER_NODES="${SERVER_NODES:-2}"
