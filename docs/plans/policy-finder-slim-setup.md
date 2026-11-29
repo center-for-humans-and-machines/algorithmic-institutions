@@ -58,6 +58,16 @@ About ten changes currently reach a Claude campaign that sets none of the new op
 
 The one-change definitions as run list what an idea could be (what a contribution is compared with, how a shortfall becomes punishment, a cap, a dependence on the round, on the switch decisions, on a player's history, on the group or on the other manager), and the seed note lists dimensions too. The idea categories found by the coding mirror that list almost one to one, so the analysis of 29 November shows how agents searched a suggested space. Decision (Levin, 2026-11-29): the lists are removed; an idea is defined as "one mechanism with one reading" without examples, and the seed note's last sentence no longer names dimensions. Drafts: `docs/drafts/short_prompts/` on branch `policy-finder-short-prompts`. The zero-shot definitions never had the list.
 
+### Free exploration, a bounded report and a tool budget
+
+Decisions (Levin, 2026-11-29):
+
+- **Both modes explore the data freely.** The one-change rule "a paper or at most one analysis, run once" is removed. The modes differ only in the task: write a rule from scratch, or make one change to the base version, reading the chain's earlier notes.
+- **The notes are how the next version learns.** Explorations and key findings stay required sections, and agents are asked to record also what they checked that did not hold.
+- **What is passed to the next version is capped per section:** explorations 6,000 characters, key findings 2,500, hypothesis 3,000; the change block is not cut. A cut section ends with a marker. The full note is kept for analysis, and length is never a reason to reject a version. (Measured on 29 November: median note 15,700 characters.)
+- **A budget of 100 tool calls per session,** the same for both modes and every model, stated in the prompt. The agent is reminded when 10 calls are left. At the limit the session ends and is judged by the two hard facts; a session that has not written a working rule and its notes by then is a failed attempt and is retried like any other. (Measured: one-change sessions used a median of 50 calls, zero-shot sessions 71, 90th percentile 95.) The wall-clock limit stays only as protection against stalls. How the reminder reaches the model inside a running session is being checked.
+- **No `.claude/` folder in the open-weight version:** the agent's instance folder gets a neutral name there (candidate `.policy_finder/`); the handover path keeps `.claude/`.
+
 ## Open points
 
 - **Zero-shot size.** How many independent first rules per model and setting: the number of chains (10 or 20), or as many as the one-change mode scores in total. The second makes the comparison budget-matched; the first is the "first attempt" a reader expects. To be decided before the rerun.
