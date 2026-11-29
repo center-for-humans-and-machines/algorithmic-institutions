@@ -146,6 +146,11 @@ class Failed(Exception):
     pass
 
 
+class AgentRunsLost(Exception):
+    """Agent runs keep ending with the job that ran them: the cluster's
+    trouble, a resumable error (status `error`), not a failed version."""
+
+
 def roots():
     pf_runs = os.environ.get("PF_RUNS")
     wt_root = os.environ.get("PF_WORKTREE_ROOT") or (pf_runs and f"{pf_runs}/worktrees")
@@ -402,8 +407,13 @@ class Version:
                 self.data.pop("agent_current", None)
                 self.save()
                 self.log(f"agent run {run_id} lost (its job ended); starting a new one")
-                if len(lost) > limit:
-                    raise Failed(f"{len(lost)} agent runs lost: {record.get('error')}")
+                # the cluster's trouble, not a verdict: after more lost runs
+                # than attempts in this pipeline run, the version stops as a
+                # resumable error (the campaign retries it, then stops)
+                self._lost_here = getattr(self, "_lost_here", 0) + 1
+                if self._lost_here > limit:
+                    raise AgentRunsLost(f"{self._lost_here} agent runs lost in a row:"
+                                        f" {record.get('error')}")
                 continue
             rule_written = (self.exports / self.stem / self.rule).exists()
             if self.harness == "claude":

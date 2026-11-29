@@ -288,3 +288,14 @@ def test_a_fit_cut_short_reruns_its_missing_sweep_parts(tmp_path, monkeypatch):
     assert merged[0][0] == "merge_sweeps.py" and merged[1][0] == "fit_surrogate.py"
     assert v.data["fit_commit"] == "c0ffee"
     assert not (v.wt_root / f"{stem}.sweep_parts").exists()  # removed after the commit
+
+
+def test_lost_runs_stop_the_version_as_a_resumable_error(version, monkeypatch):
+    monkeypatch.setattr(pl.agent_runner, "start", lambda *a, **k: "r1")
+    monkeypatch.setattr(pl.agent_runner, "finish", lambda *a, **k: {
+        "status": "lost", "report": "", "result": {}, "models": [], "error": "job ended"})
+    monkeypatch.setattr(pl, "STEPS", ("agent",))
+    state = version.run()
+    assert state["status"] == "error" and "agent runs lost in a row" in state["error"]
+    assert len(version.data["lost_runs"]) == pl.AGENT_ATTEMPTS + 1
+    assert version.data["agent_runs"] == []  # none of them an attempt
