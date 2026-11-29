@@ -217,8 +217,13 @@ def runner_options():
         out.append("--require-key-limit")
     # the tool budget (opencode_run.py: default 100 calls, the reminder at 10
     # left; PF_TOOL_BUDGET=0 switches it off)
-    out += ["--tool-budget", os.environ.get("PF_TOOL_BUDGET", "").strip() or "100",
-            "--tool-warn", os.environ.get("PF_TOOL_WARN", "").strip() or "10"]
+    budget = os.environ.get("PF_TOOL_BUDGET", "").strip() or "100"
+    warn = os.environ.get("PF_TOOL_WARN", "").strip() or "10"
+    out += ["--tool-budget", budget, "--tool-warn", warn]
+    if (budget, warn) != ("100", "10"):
+        # the prompt states 100 and 10: the runner refuses other values
+        # unless told they are meant (a test or a check, not the rerun)
+        out.append("--budget-override")
     return out
 
 

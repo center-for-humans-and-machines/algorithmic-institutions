@@ -179,3 +179,17 @@ def test_scrub_without_a_hash_says_so(spawner):
     lines = []
     ar.scrub("abc", "opencode", [], log=lines.append)
     assert "not scanned" in lines[0]
+
+
+def test_a_tool_budget_other_than_the_prompts_is_passed_as_an_override(monkeypatch):
+    monkeypatch.delenv("PF_TOOL_BUDGET", raising=False)
+    monkeypatch.delenv("PF_TOOL_WARN", raising=False)
+    options = ar.runner_options()
+    assert options[-4:] == ["--tool-budget", "100", "--tool-warn", "10"]
+    assert "--budget-override" not in options
+    for env in ({"PF_TOOL_BUDGET": "12"}, {"PF_TOOL_WARN": "3"}, {"PF_TOOL_BUDGET": "0"}):
+        for key, value in env.items():
+            monkeypatch.setenv(key, value)
+        assert ar.runner_options()[-1] == "--budget-override"
+        for key in env:
+            monkeypatch.delenv(key)
