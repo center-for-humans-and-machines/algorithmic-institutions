@@ -40,7 +40,9 @@ Measured on the real caches (read only) of `policy-finder-{agents,glm,hy4,kimi,p
 | HF modules, tiktoken (Kimi profile) | 0.5 MB, 22 MB | the model's remote code, the tokenizer vocabulary | model revision, file hash | none |
 | `~/.config/vllm/usage_stats.json` (home) | kB | hardware and config description for vLLM usage statistics (not sent: offline) | — | not a cache |
 
-Start-up time saved by a warm cache: weights loaded until ready, from each job's own `vllm.log` timestamps. Weight loading itself is not cached here: it depends on the node's page cache, 87 s on a node that had read GLM before against 1,180 s on one that had not.
+Start-up time saved by a warm cache, measured from the log line "Loading weights took" to the API server's "Available routes" line, both by `vllm.log`'s own timestamps. That span covers memory profiling, compilation, KV-cache allocation, CUDA graphs, autotuning and warm-up, so it is shorter than the profiles' "ready minus loading" (for GLM 993477: 1,771 − 1,166 = 605 s, which also counts the start before loading). Weight loading itself is not cached here: it depends on the node's page cache, 87 s on a node that had read GLM before against 1,180 s on one that had not.
+
+The table is indicative only. There is one cold job per model, and nodes and dates were not controlled. Hy4's two "cold" jobs ran one after the other, so its 120 s gain may not come from the cache.
 
 | Model, image | Cold cache (first job) | Warm cache (later jobs, same folder) | Saved per job | Notes |
 |---|---|---|---|---|
@@ -64,7 +66,7 @@ Nothing in the caches is project content: no prompts, no agent output, no port o
 
 | Risk | Assessment |
 |---|---|
-| Two jobs writing at once | Triton writes to a temporary folder and renames it; FlashInfer JIT takes file locks (`.lock` seen); DeepGEMM builds under `deep_gemm/tmp/` and renames. Within a project the cache has been shared by concurrent jobs since 27 November (several full-node and gpudev jobs at once), and no start failure in the logs points to it. The vLLM compile cache and FlashInfer autotune writes were not read line by line (inferred safe from their temp-and-rename pattern) |
+| Two jobs writing at once | Triton writes to a temporary folder and renames it; FlashInfer JIT takes file locks (`.lock` seen); DeepGEMM builds under `deep_gemm/tmp/` and renames. Within a project the cache has been shared by concurrent jobs since 27 November (several full-node and gpudev jobs at once), and no start failure in the logs points to it. vLLM v0.34's compile cache saves through `write_atomic` (`compilation/compiler_interface.py`). v0.25.1's compile cache is a new case: until now every Qwen job had a compile folder of its own (the key was in its hash), so two cold jobs writing the same `torch_compile_cache/<hash>/rank_i_j` at once has never happened and is unproven. Warm the cache with one job before several start together; the seed fetch below makes most starts warm |
 | A job killed mid-write | renames leave either the old state or the new one; a temporary folder may stay behind (harmless, prunable) |
 | Two images or vLLM versions in one folder | keys include versions, and the agents folder has held v0.25.1, v0.34.0 and the nightly side by side without collisions. The design still separates images, so that one image's cache can be deleted without touching another's |
 | Different GPU types | FlashInfer, Triton and DeepGEMM key on the architecture; vLLM's compile key does not show the GPU explicitly (inferred). The design separates by compute capability (`sm90` H200, `sm100` B200) |
@@ -80,20 +82,46 @@ Nothing in the caches is project content: no prompts, no agent output, no port o
 | (c) group-writable shared folder | one folder for everyone | simplest | code from any writer runs in every job (above): no |
 | (d) leave as is, fix only the key | pass the key in a file in every job | removes the secret and makes Qwen's compile cache reusable within a project | each project still compiles once |
 
-What (a) changes, on branch `policy-finder-shared-vllm-cache` (a proposal, not merged):
+What (a) and (b) change, on branch `policy-finder-shared-vllm-cache` (reviewed, merged into `policy-finder-open-weights`; off unless `VLLM_CACHE_SHARED` is set):
 
-- **`common.sh` only, no profile changes.** With `VLLM_CACHE_SHARED` set:
-  - the cache folder is `<dir>/<EXPECT_VLLM_TAG as a file name>/sm<compute capability from nvidia-smi>`, bound at `/vllm-cache`;
-  - `TILELANG_CACHE_DIR` and `CUDA_CACHE_PATH` go there too;
-  - `VLLM_CONFIG_ROOT` is constant and `VLLM_NO_USAGE_STATS=1`;
-  - the API key reaches vLLM through `--config <home>/.vllm_serve.yaml` (mode 600, never on a command line), not through `APPTAINERENV_VLLM_API_KEY`.
-- **Unset (the default):** the command line is byte for byte what it was. The fixture test `test_one_node_is_the_old_command_line` passes, so a resumed job finds its old cache.
-- **Kimi's profile:** it should point `HF_MODULES_CACHE` and `TIKTOKEN_CACHE_DIR` at `$VLLM_CACHE_IN` instead of `$PF_SCRATCH/cache`, or `common.sh` should set both generically. That is a one-line change in that profile, not made here, because the profile is not on this branch.
-- **Stale or corrupt entries:**
-  - a new image tag or GPU type gets a fresh folder by construction;
-  - a start that fails in compilation or autotuning, or a suspected bad entry, is handled by renaming `<tag>/sm<cap>`, and the next job rebuilds it;
-  - the job log prints which folder it used.
-- **Clean-up:** the v0.25.1 compile caches can go (18.8 GB never reused, and they hold old keys): `policy-finder-{agents,pipe,single}/cache/vllm/torch_compile_cache`. They are in Levin's folders and one serves running jobs, so this is left to him.
+- **`common.sh`:**
+  - **Folder:** with `VLLM_CACHE_SHARED` set, the cache folder is `<dir>/<EXPECT_VLLM_TAG as a file name>/sm<compute capability from nvidia-smi>`, bound at `/vllm-cache`.
+  - **Extra caches:** `TILELANG_CACHE_DIR` and `CUDA_CACHE_PATH` go there too; `VLLM_CONFIG_ROOT` is constant and `VLLM_NO_USAGE_STATS=1`.
+  - **Refusals** (`check_vllm_cache`):
+    - an unknown GPU type;
+    - a path that is relative or contains `:`;
+    - a job umask that lets group or others write;
+    - any of the three folder levels not owned by the user, not writable, or writable by others.
+  - **Job log:** names the folder ("vLLM cache: …").
+- **The key:**
+  - **Images that hash it into the compile key** (vLLM before v0.34, i.e. the group's v0.25.1): the key reaches vLLM through `--config <home>/.vllm_serve.yaml` (mode 600, quoted value).
+    - That version logs it in its "non-default args" line, so its `vllm.log` is created mode 600.
+    - The scripts print server logs through `log_tail`, which drops that line.
+  - **v0.34 and later**, which ignore the key in the compile key: it stays in the environment, as without a shared cache.
+  - A test checks, on both paths, that the key is in no file a job writes except `api_key`, `auth_header` and the config file, all mode 600.
+- **Kimi:** its profile puts `HF_MODULES_CACHE` and `TIKTOKEN_CACHE_DIR` under `$PF_SCRATCH/cache`.
+  - That folder is not bound in shared mode, and the profile is sourced before the shared folder is known.
+  - So `common.sh` rewrites `$PF_SCRATCH/cache` to the bound path inside `MODEL_VLLM_ENV` after defaulting it. Unset, that is the identity.
+  - `load_check.slurm.sh` creates and checks the right folder.
+- **The seed (option b):**
+  - **When:** `fetch_vllm_cache` runs once per job on the head, before the server starts, only with `VLLM_CACHE_SHARED` set and outside dry runs.
+  - **What:** `timeout 600 rsync -rlt --safe-links --ignore-existing --chmod=go-w` from `VLLM_CACHE_SEED/<tag>/sm<cap>`. The default seed is `/dais/fs/scratch/levinb/vllm-cache-seed`; empty turns the fetch off.
+  - **Never fatal.**
+  - **Skipped when:** the seed is the user's own folder, it is missing or unreadable, it has files others can write (refused), or another job holds the `mkdir` lock (5 minutes, stale after 15).
+  - **Never:** `--delete`, `--inplace` or `--partial`.
+- **Why the seed is a snapshot, not the owner's live cache:**
+  - Not every library writes its files under a temporary name and renames them.
+  - Triton (`os.replace`), TileLang (`os.replace`), DeepGEMM (a temporary folder) and vLLM v0.34's compile cache (`write_atomic`) do.
+  - FlashInfer's JIT build writes its outputs in place under its lock, and its autotune file and v0.25.1's compile cache were not checked.
+  - A reader copying the live folder could therefore copy a file a running job is writing, and `--ignore-existing` would keep the torn file for good.
+  - So `publish_vllm_cache.sh <live folder>` copies the live folder to `<seed>/<tag>/sm<cap>.new.<pid>` and renames it into place. A fetch sees the old snapshot, the new one, or (between the two renames) none, and then skips.
+  - Publish when no job is using the live folder. That is why the default seed is `vllm-cache-seed`, not the owner's `vllm-cache`.
+- **Reading the seed** needs group read and execute on the path. Levin's scratch folder is `drwxr-x---` with an ACL; whether other users can reach it is not checked.
+- **Unset (the default):** the command line is byte for byte what it was. Six cases were compared by the review, and the fixture test passes on DAIS bash 4.4, so a resumed job finds its old cache.
+- **Stale or corrupt entries:** a new image tag or GPU type gets a fresh folder by construction; a suspected bad entry is handled by renaming `<tag>/sm<cap>`, and the next job rebuilds it, fetching the seed first.
+- **Clean-up done** (Levin's approval): the never-reused v0.25.1 compile entries were deleted.
+  - `pipe` 5,977 MB, `single` 883 MB, `policy-finder` 1,353 MB.
+  - `agents` (about 12 GB) follows when the Hy4 jobs using that folder have ended.
 
 ## Test
 
@@ -122,5 +150,7 @@ The second project reused everything the first compiled. On this model, the star
 ## Not verified
 
 - Whether FlashInfer's file locks hold across two nodes on GPFS.
+- Two cold jobs writing v0.25.1's compile cache at once (above).
+- The fetch and the publication with real users: tested with files in the test suite only.
 - The share of DeepSeek's 260 s warm start that TileLang takes; it is not in the logs.
 - The design's effect on v0.34 models, which already ignore the key: there it moves the cache and adds TileLang. That was tested only through the dry-run command line, not with a server.

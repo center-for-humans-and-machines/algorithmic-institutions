@@ -155,6 +155,24 @@ for e in exp2:15 exp1:45; do x=${e%%:*}; k=${e##*:}
 done
 ```
 
+### The server's start-up cache
+
+The model server's start-up caches live in `$PF_SCRATCH/cache` by default, as before: compiled graphs, Triton, FlashInfer and DeepGEMM kernels, and FlashInfer's autotuning.
+
+**Sharing one cache.** With `VLLM_CACHE_SHARED=/dais/fs/scratch/$USER/vllm-cache` in a job's `--export`, every project of the user shares one folder per vLLM image and GPU type, `<that>/<image tag>/sm<compute capability>`, bound at `/vllm-cache` in the container. TileLang's and the CUDA JIT's caches go there too. The job:
+
+- refuses a folder that is not the user's or that others can write, a umask that lets others write, and an unknown GPU type;
+- names the folder in its log;
+- before the server starts, fetches what the published seed `VLLM_CACHE_SEED` has and the folder lacks (default `/dais/fs/scratch/levinb/vllm-cache-seed`; empty turns it off).
+
+**Publishing a seed.** `publish_vllm_cache.sh <live folder>` writes a snapshot into the seed, never the live folder. Fetching someone's seed runs their compiled code under your account: the same trust as using their image.
+
+**The API key.** On images that hash the key into the compile cache's key (vLLM before v0.34), it reaches vLLM through a mode-600 config file, and the server log is mode 600 and printed without its "non-default args" line.
+
+**Unset.** Nothing changes.
+
+`docs/reports/dais_shared_vllm_cache.md` has the reasons and measurements.
+
 ### Model profiles
 
 A model other than the default Qwen3-Coder-Next is one file, `infra/dais/model_profiles/<name>.sh` (selected with `MODEL_PROFILE=<name>`, sourced by `common.sh`), plus its entry in `export_instance.LOCAL_MODELS` (sampling, output limit). A profile sets: `MODEL`, `MODEL_REV` (weights, downloaded with `download_model.sh`), `VLLM_SIF` and `EXPECT_VLLM_TAG` (another vLLM image, built with `vllm_image.slurm.sh`), `TOOL_PARSER`, `REASONING_PARSER`, `MAX_MODEL_LEN`, `MOE_BACKEND` (`auto`, or a backend), `MODEL_VLLM_ARGS` (further vLLM arguments, such as a KV cache format; every server start gets them, before a submission's `VLLM_EXTRA`), `MODEL_VLLM_ENV` (environment variables for vLLM in the container, such as a longer `VLLM_ENGINE_READY_TIMEOUT_S`), `SERVER_GPUS` (tensor parallel), `SERVER_NODES` and `SERVER_NET_IF` (a server across nodes, below), `READY_TIMEOUT` (seconds until the server must answer), `PROMPT_MUST_CONTAIN` (a text the server's rendered chat prompt must contain, checked when it is ready) and `PROBE_MAX_TOKENS` (the endpoint probe's tokens per request; 8192 by default when the profile names a reasoning parser). The campaign job, the serve job and the agent check take all of them; nothing else in the scripts is model-specific. A model with a reasoning effort declares it, and a submission chooses it with `REASONING_EFFORT` (for example `--export=...,MODEL_PROFILE=deepseek-v4.1-flash-1017,REASONING_EFFORT=high`); without it the job runs at the profile's default, so a job that sets nothing runs as before. The profile sets `REASONING_EFFORT_DEFAULT`, `REASONING_EFFORT_LEVELS` (`"name=budget ..."`: the efforts by name and the number the model's prompt encoder renders for each, read in the encoder of the profile's vLLM image), `REASONING_EFFORT_RANGE` (`"min max"` when the model also takes an integer; empty otherwise) and `REASONING_EFFORT_PROMPT` (the rendered prompt's text for a budget, with `{budget}`), and leaves the effort out of `MODEL_VLLM_ARGS` and `PROMPT_MUST_CONTAIN`: `reasoning_effort.sh` (sourced by `common.sh`) adds the server's default (`--default-chat-template-kwargs {"reasoning_effort":...}`) and the prompt check from the effort in force, and an effort the profile does not declare, or any effort for a model without one, stops the job before the server starts. The job log prints the effort and its prompt text, every agent run's record carries it (`reasoning_effort`, beside its time limits), and `campaign_check.py` prints the efforts of a campaign's runs and writes them to `limits.json`, which lies beside each re-evaluation. All four profiles declare their efforts this way. Pass `REASONING_EFFORT=high` for every model (Levin, 2026-11-28); without it a job runs at the profile's default, which is `max` for DeepSeek, GLM-5.3 and Kimi K3.1 Pro and `high` for Hy4. The real campaign files require `high` (`reasoning_effort: high`), and so do the shared single-idea files for a model that has efforts; a model without any (Qwen3-Coder-Next) runs them as before (`PF_MODEL_EFFORTS`, set by the job, empty). `opencode_run.py` raises OpenCode's own 32,000-token output cap (`OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX`) to the model's output limit, and a step that ends at the output limit (`finish: length`) is a failed attempt (`length_stops`).
