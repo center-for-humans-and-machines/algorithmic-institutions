@@ -35,15 +35,17 @@ def test_failures_of_the_agent_and_of_the_infrastructure():
     assert cc.failure(rule) == ("sweep_fetch", rule["error"], True)
 
 
-def test_limit_stops_are_reported_never_a_verdict(tmp_path, monkeypatch, capsys):
+def test_how_runs_ended_is_reported_never_a_verdict(tmp_path, monkeypatch, capsys):
     import sys
     wt = tmp_path / "worktrees"
     (wt / "pfx-1/.claude").mkdir(parents=True)
     (wt / "pfx-1/.claude/policy_finder.json").write_text(json.dumps({"version": 1}))
     runs = [{"run_id": "apt-1", "status": "expired", "time_limit_s": 5400,
-             "opencode_time_limit_s": 4800, "result": {"seconds": 4800, "timed_out": True}},
-            {"run_id": "apt-2", "status": "failed", "time_limit_s": 5400,
-             "opencode_time_limit_s": 4800, "result": {"seconds": 900, "length_stops": 1}}]
+             "opencode_time_limit_s": 4800, "result": {"seconds": 4800}},
+            {"run_id": "apt-2", "status": "succeeded", "result": {
+                "seconds": 900, "ended_by": "tool_budget"}},
+            {"run_id": "apt-3", "status": "succeeded", "result": {
+                "seconds": 600, "ended_by": "finished"}}]
     (wt / "pfx-1.state.json").write_text(json.dumps({
         "status": "scored", "done": DONE, "data": {"agent_runs": runs}}))
     monkeypatch.setenv("PF_RUNS", str(tmp_path))
@@ -52,10 +54,10 @@ def test_limit_stops_are_reported_never_a_verdict(tmp_path, monkeypatch, capsys)
                                       "scored", "--json-out", str(out)])
     assert cc.main() == 0
     report = json.loads(out.read_text())
-    assert report["time_limit_stops"] == ["pfx-1 apt-1"]
-    assert report["output_limit_stops"] == ["pfx-1 apt-2"]
+    assert report["ended_by"] == {"expired": ["pfx-1 apt-1"], "tool_budget": ["pfx-1 apt-2"],
+                                  "finished": ["pfx-1 apt-3"]}
     assert report["agent_run_seconds"]["limits"][0]["longest_share_of_opencode_limit"] == 1.0
-    assert "OpenCode stopped at 4800 s" in capsys.readouterr().out
+    assert "expired 1, finished 1, tool_budget 1" in capsys.readouterr().out
 
 
 def test_the_single_idea_load_gate_counts_the_agents_generation(tmp_path, monkeypatch,
@@ -89,23 +91,16 @@ def test_the_single_idea_load_gate_counts_the_agents_generation(tmp_path, monkey
         assert "first generation: 1 of 2 scored" in capsys.readouterr().out
 
 
-def test_loop_stops_are_counted_and_endpoint_runs_can_gate(
-        tmp_path, monkeypatch, capsys):
+def test_endpoint_runs_can_gate(tmp_path, monkeypatch):
     import sys
     wt = tmp_path / "worktrees"
     (wt / "pfx-1/.claude").mkdir(parents=True)
     (wt / "pfx-1/.claude/policy_finder.json").write_text(json.dumps({"version": 1}))
-    loop = {"tool": "write", "error": "SchemaError", "repeats": 20}
-    runs = [{"run_id": "apt-1", "status": "failed", "result": {"tool_loop": loop}},
-            {"run_id": "apt-2", "status": "expired", "result": {}},
-            {"run_id": "apt-3", "status": "done", "result": {"seconds": 60}}]
     (wt / "pfx-1.state.json").write_text(json.dumps({
         "status": "scored", "done": DONE, "data": {
-            "agent_runs": runs, "endpoint_runs": [{"run_id": "apt-0"}]}}))
+            "agent_runs": [{"run_id": "apt-1", "status": "succeeded", "result": {}}],
+            "endpoint_runs": [{"run_id": "apt-0"}]}}))
     monkeypatch.setenv("PF_RUNS", str(tmp_path))
-    out = tmp_path / "limits.json"
     monkeypatch.setattr(sys, "argv", ["campaign_check.py", "resume", "pfx-1", "--expect",
-                                      "scored", "--no-endpoint-runs", "--json-out", str(out)])
+                                      "scored", "--no-endpoint-runs"])
     assert cc.main() == 1  # a run on a failing server, in a version that scored
-    assert json.loads(out.read_text())["tool_loop_stops"] == ["pfx-1 apt-1 (20x write)"]
-    assert "runs stopped in a loop of failing tool calls: 1" in capsys.readouterr().out

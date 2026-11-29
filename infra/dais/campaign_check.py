@@ -106,9 +106,7 @@ def main():
         members = [(args.target, conf.get("version", 1))]
         first = set(members)
     seconds, first_scored, expired, endpoint, lost, rejected = [], 0, [], [], 0, []
-    time_stops, output_stops, limits_seen = [], [], set()
-    loop_stops, efforts, rule_code = [], set(), []
-    overflows, overflows_recovered, limit_hit, length_cut = 0, 0, 0, 0
+    limits_seen, efforts, rule_code, ended = set(), set(), [], {}
     for name, version in members:
         stem = name if version == 1 else f"{name}-v{version}"
         path = wt_root / f"{stem}.state.json"
@@ -131,27 +129,14 @@ def main():
             if r.get("time_limit_s"):
                 limits_seen.add((r["time_limit_s"], r.get("opencode_time_limit_s")))
             ran = f"{stem} {r.get('run_id')}"
-            # the limits a session ended at: reported, never a verdict (an
-            # attempt is judged by what it left)
-            if r.get("status") == "expired" or (r.get("result") or {}).get("timed_out"):
-                time_stops.append(ran)
-            if (r.get("result") or {}).get("length_stops"):
-                output_stops.append(ran)
-            # stopped in a loop of failing tool calls (opencode_run LoopWatch)
-            if (r.get("result") or {}).get("tool_loop"):
-                loop = r["result"]["tool_loop"]
-                loop_stops.append(f"{ran} ({loop.get('repeats')}x {loop.get('tool')})")
+            # how the session ended (opencode_run.ended_by: finished, error,
+            # or a limit): reported, never a verdict (an attempt is judged by
+            # what it left); a container killed at the time limit, expired
+            how = (r.get("result") or {}).get("ended_by") or (
+                "expired" if r.get("status") == "expired" else "not recorded")
+            ended.setdefault(how, []).append(ran)
             if r.get("status") == "expired":
-                expired.append(f"{stem} {r.get('run_id')}")
-            res = r.get("result") or {}
-            # attempts the server refused past its context
-            if res.get("overflow"):
-                overflows += 1
-                overflows_recovered += bool(res["overflow"].get("recovered"))
-            # OpenCode stopped at the runner's time limit (--timeout)
-            limit_hit += bool(res.get("timed_out"))
-            # a step that ran out of output tokens
-            length_cut += bool(res.get("length_stops"))
+                expired.append(ran)
         if (name, version) in first and state.get("status") == "scored":
             first_scored += 1
         if state.get("status") == "failed":
@@ -181,25 +166,23 @@ def main():
             durations.setdefault("limits", []).append(
                 {"time_limit_s": limit, "opencode_time_limit_s": oc_limit,
                  "longest_share_of_opencode_limit": share and round(share, 3)})
-    print(f"runs stopped at the time limit: {len(time_stops)} {time_stops}")
-    print(f"runs with a step cut at the output limit: {len(output_stops)} {output_stops}")
+    print("how the agent runs ended: " + (", ".join(
+        f"{how} {len(runs)}" for how, runs in sorted(ended.items())) or "no runs"))
+    for how, runs in sorted(ended.items()):
+        if how not in ("finished", "not recorded"):
+            print(f"  {how}: {runs[:20]}")
     print("reasoning effort of the agent runs: "
           + (", ".join(sorted(str(e) for e in efforts)) or "not recorded"))
     print(f"versions whose rule's code failed in the sims (the agent's): "
           f"{len(rule_code)} {rule_code}")
-    print(f"runs stopped in a loop of failing tool calls: {len(loop_stops)} {loop_stops}")
     if args.json_out:
         Path(args.json_out).write_text(json.dumps(
-            {"time_limit_stops": time_stops, "output_limit_stops": output_stops,
-             "tool_loop_stops": loop_stops,
+            {"ended_by": ended,
              "rule_code_failures": rule_code,
              "reasoning_efforts": sorted(efforts, key=str),
              "agent_run_seconds": durations}, indent=1) + "\n")
     print(f"first generation: {first_scored} of {len(first)} scored; expired runs: "
-          f"{len(expired)}; endpoint runs: {len(endpoint)}; lost runs: {lost}; "
-          f"overflow attempts: {overflows}, of which OpenCode recovered: "
-          f"{overflows_recovered}; runs stopped at the runner's time limit: {limit_hit}; "
-          f"runs with a step cut at the output limit: {length_cut}")
+          f"{len(expired)}; endpoint runs: {len(endpoint)}; lost runs: {lost}")
     print(f"attempts the acceptance check rejected (failed, retried): {len(rejected)}")
     for line in rejected[:20]:
         print(f"  {line}")

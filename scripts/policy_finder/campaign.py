@@ -93,6 +93,10 @@ DEFAULTS = {
 }
 #: A version's terminal statuses
 TERMINAL = ("scored", "failed")
+#: The open-weight path (harness opencode): its settings, and its parameter
+#: bounds, the same for every version (new_instance.sh's defaults there)
+OPEN_WEIGHT_SETTINGS = ("exp1", "exp2")
+OPEN_WEIGHT_PARAMS = {"min_params": 0, "max_params": 5, "iterate_max_params": 5}
 
 
 class CampaignError(Exception):
@@ -177,9 +181,20 @@ class Campaign:
             if key in s:
                 raise CampaignError(f"{path}: {key} is no longer a setting (single-idea "
                                     "lineages run on their own; no tail rule)")
-        if s["harness"] != "claude" and s["mode"] == "free" and s["generations"] != 0:
-            raise CampaignError(f"{path}: free mode with harness {s['harness']} is "
-                                "zero-shot only (generations: 0)")
+        if s["harness"] != "claude":
+            if s["mode"] == "free" and s["generations"] != 0:
+                raise CampaignError(f"{path}: free mode with harness {s['harness']} is "
+                                    "zero-shot only (generations: 0)")
+            if s["setting"] not in OPEN_WEIGHT_SETTINGS:
+                raise CampaignError(f"{path}: the open-weight path runs settings "
+                                    f"{OPEN_WEIGHT_SETTINGS}, not {s['setting']!r}")
+            # every version declares 0 to 5 parameters (new_instance.sh's
+            # bounds there): a file may leave them out or state them
+            given = yaml.safe_load(self.path.read_text())
+            for key, bound in OPEN_WEIGHT_PARAMS.items():
+                if key in given and given[key] != bound:
+                    raise CampaignError(f"{path}: {key} is {bound} on the open-weight "
+                                        f"path, not {given[key]!r}")
 
         self.pf_runs = Path(pf_runs or os.environ.get("PF_RUNS") or "")
         if not str(self.pf_runs) or str(self.pf_runs) == ".":
@@ -334,8 +349,10 @@ class Campaign:
         if current == 0 and version == 1:
             if (self.wt_root / name).exists():
                 raise CampaignError(f"{self.wt_root / name} exists without an instance file")
-            command = [HERE / "new_instance.sh", name, "--min-params", s["min_params"],
-                       "--max-params", s["max_params"], "--sobol-points", s["sobol_points"]]
+            command = [HERE / "new_instance.sh", name]
+            if s["harness"] == "claude":
+                command += ["--min-params", s["min_params"], "--max-params", s["max_params"]]
+            command += ["--sobol-points", s["sobol_points"]]
             if s["setting"] != "exp2":
                 command += ["--setting", s["setting"]]
             if s["mode"] != "free":
@@ -353,7 +370,7 @@ class Campaign:
             previous = self.version_state(name, current) or {}
             if previous.get("status") == "failed":
                 command.append("--after-failure")
-            if s["iterate_max_params"] is not None:
+            if s["iterate_max_params"] is not None and s["harness"] == "claude":
                 command += ["--min-params", 0, "--max-params", s["iterate_max_params"]]
             return command
         raise CampaignError(f"{name} is at version {current}, cannot run version {version}")

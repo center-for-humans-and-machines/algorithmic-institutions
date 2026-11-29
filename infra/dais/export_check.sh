@@ -64,7 +64,7 @@ for setting in "${@:-exp2 exp1}"; do
 c = json.load(open(sys.argv[1]))
 print(c["python"], c["rule_name"], c["min_params"],
       "none" if c["max_params"] is None else c["max_params"], c["sobol_points"])' \
-      "$export_dir/.claude/policy_finder.json")
+      "$export_dir/policy_finder/policy_finder.json")
     # a 5-parameter rule of the reference campaign of the setting (the
     # campaigns' bounds are 1 to 5)
     ref=$([ "$s" = exp1 ] && echo pf-20261105-8-v7 || echo pf-20261104-5-v7)
@@ -82,7 +82,7 @@ print(c["python"], c["rule_name"], c["min_params"],
       echo "  FAILED  in the container: $cmd"; tail -5 "$TMP/validate-$name.log" | sed 's/^/          /'
       fails=$((fails + 1))
     fi
-    echo "  instance file: $(tr -d '\n' < "$export_dir/.claude/policy_finder.json")"
+    echo "  instance file: $(tr -d '\n' < "$export_dir/policy_finder/policy_finder.json")"
     for f in $(cd "$export_dir" && ls plots/simulation/*/per_round*.parquet experiments/*.csv 2>/dev/null); do
       echo "  data    $f $(stat -c %s "$export_dir/$f") bytes"
     done

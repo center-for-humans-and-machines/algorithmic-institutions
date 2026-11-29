@@ -524,7 +524,11 @@ def finish(run_id, log=print, harness="opencode"):
         "network_audit": audit(paths),
         "stderr_tail": stderr[-3000:],
     }
-    if verdict in ("failed", "expired", "error") and endpoint_of_run(run) == "local":
+    # a session that ran into its time limit may have waited on a server that
+    # hung (the campaign job's stall watch catches one with requests running
+    # and no tokens; this catches the rest): judged as a failed run
+    if (verdict in ("failed", "expired", "error") or result.get("ended_by") == "time_limit"
+            ) and endpoint_of_run(run) == "local":
         why = endpoint_trouble(result)
         if why:
             # the job's model server, not the model: not one of the attempts

@@ -25,9 +25,6 @@ reasoning_effort: high
 # changes per chain, 20 and 20 when unset (DeepSeek's step 2, unchanged).
 # Another size carries it in the prefix (PF_SIZE_TAG, -c<chains>x<changes>,
 # infra/dais/campaign.slurm.sh), so it never meets a 20 x 20 run's lineages.
-min_params: 0
-max_params: 0
-iterate_max_params: 4
 sobol_points: 256
 parallel: "{env:PF_CHAINS:-20}"
 error_retries: 3

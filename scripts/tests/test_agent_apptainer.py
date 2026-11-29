@@ -320,3 +320,18 @@ def test_a_live_worker_without_start_time_is_alive(env, tmp_path):
     finally:
         proc.kill()
         proc.wait()
+
+
+def test_a_session_at_its_time_limit_on_a_down_server_is_not_an_attempt(env, monkeypatch):
+    # a session that ran into its time limit arrives as succeeded
+    # (opencode_run.ended_by): it may have waited on a hung server
+    timed = json.dumps({"result": "", "is_error": False, "ended_by": "time_limit"})
+    bindir = fake_apptainer(env, f"echo '{timed}'")
+    monkeypatch.setenv("PATH", f"{bindir}:{os.environ['PATH']}")
+    monkeypatch.setattr(aa, "POLL", 0.2)
+    monkeypatch.setattr(aa, "server_health", lambda: (False, "ReadTimeout"))
+    with pytest.raises(ar.EndpointError, match="server is down"):
+        aa.finish(aa.start("pf-x-v2", [], "p"), log=lambda m: None)
+    monkeypatch.setattr(aa, "server_health", lambda: (True, "healthy"))
+    record = aa.finish(aa.start("pf-x-v2", [], "p"), log=lambda m: None)
+    assert record["status"] == "succeeded"  # judged by what it left
