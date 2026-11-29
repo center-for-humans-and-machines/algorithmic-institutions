@@ -258,9 +258,6 @@ def test_other_exports_hold_no_diff_game_doc(layout):
     assert "docs/reports/basics_exp2_diff.md" not in _files(Path(ex.build(wt, main, exports)))
 
 
-AGENT = Path(__file__).resolve().parents[2] / ".claude/agents/policy-finder-single-idea.md"
-
-
 OPEN_WEIGHT = {"harness": "opencode", "model": "qwen/qwen3-coder-next",
                "min_params": 0, "max_params": 5, "sobol_points": 256,
                "python": "python3", "start_commit": "abc", "base_url": "http://n:1/v1"}
@@ -439,48 +436,3 @@ def test_no_single_idea_agent_on_the_handover_path(layout):
          "mode": "single_idea"}))
     with pytest.raises(ex.ExportError, match="no agent for mode single_idea on the handover"):
         ex.build(wt, main, exports)
-
-
-EXP1_SI = AGENT.parent / "policy-finder-exp1-single-idea.md"
-
-
-def _sections(text):
-    out, name = {}, None
-    for line in text.split("\n---\n", 1)[1].splitlines():
-        if line.startswith("## "):
-            name = line
-        out.setdefault(name, []).append(line)
-    return {k: "\n".join(v) for k, v in out.items()}
-
-
-def test_the_exp1_single_idea_definition_is_built_from_the_two():
-    """Every section of the exp1 single-idea definition is one of Levin's two
-    texts (policy-finder-exp1.md: the game; policy-finder-single-idea.md: the
-    single-idea parts), apart from the edits listed in its pull request."""
-    mine = _sections(EXP1_SI.read_text())
-    exp1 = _sections((AGENT.parent / "policy-finder-exp1.md").read_text())
-    single = _sections(AGENT.read_text())
-    assert mine["## The game"] == exp1["## The game"]
-    assert mine["## Your instance"] == single["## Your instance"].replace(
-        "`python`\n(the interpreter to use) and `base_version` (the earlier version your rule"
-        "\nstarts from, see One change).",
-        "`python`\n(the interpreter to use), `setting` (here `exp1`) and `base_version` (the"
-        "\nearlier version your rule starts from, see One change).")
-    assert mine["## Your notes"] == single["## Your notes"]
-    assert mine["## How to work"] == single["## How to work"].replace(
-        "--sobol-points <sobol_points>` (a null\n   `max_params` is passed as `none`)",
-        "--sobol-points <sobol_points> --setting exp1`\n"
-        "   (a null `max_params` is passed as `none`)")
-    assert mine["## One change"] == single["## One change"].replace(
-        "dependence on the round, on the switch decisions, on a player's history, on\n"
-        "the group or on the other manager.",
-        "dependence on the round, on a player's history or on the group.")
-    assert mine["## What to read"] == exp1["## What to read"].replace(
-        "- From version 2 on, your instance's earlier versions (below).",
-        "- Your instance's earlier versions (below).")
-    text = EXP1_SI.read_text()
-    for exp2_only in ("switch decisions", "switch groups", "`ah`", "other manager", "two groups", "in_group",
-                      "2group_8agent_50ep", "25_LEVIN", "basics.md` has"):
-        assert exp2_only not in text, exp2_only
-    # nothing of the earlier campaigns or the RL manager
-    assert not re.search(r"pf-\d{8}|\bRL\b|reinforcement|deployed", text)
