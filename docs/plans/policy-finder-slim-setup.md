@@ -1,4 +1,4 @@
-# [DRAFT] Slim the open-weight policy finder to its essentials
+# [ACTIVE] Slim the open-weight policy finder to its essentials
 
 ## Goal
 
