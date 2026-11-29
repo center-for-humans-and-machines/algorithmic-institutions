@@ -414,7 +414,12 @@ def opencode_config(conf):
 SWEEP_FILES = ("sweep.json", "landscapes.json", "final/sweep.json")
 
 
-def _round(x, digits=4):
+#: Significant digits of the compact files (Levin, 2026-11-29: three, for size;
+#: scores closer than that, well inside their standard errors, then tie)
+SLIM_DIGITS = 3
+
+
+def _round(x, digits=SLIM_DIGITS):
     """`x` with every float rounded to `digits` significant digits."""
     if isinstance(x, float):
         return float(f"{x:.{digits}g}") if math.isfinite(x) else x
@@ -463,8 +468,7 @@ def _dump(x):
 
 def slim_json(data, rows="points", sort_by=None):
     """A sweep file as the agent gets it: the same keys and entries, floats to
-    4 significant digits (fewer would merge the points' scores: exp1's pools
-    of 630 to 660 at 2 digits take 4 distinct values), compact, one entry of
+    SLIM_DIGITS significant digits, compact, one entry of
     `rows` per line (sorted by `sort_by`, highest first, when given), and no
     line over LINE_CHARS where it can be broken (the read tool cuts lines at
     2000 characters)."""
