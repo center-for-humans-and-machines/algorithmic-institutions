@@ -14,24 +14,27 @@ sandbox, so the export decides what the agent can see.
     are not in git (docs/large_files.md);
 then drops what tells of other instances or of earlier results (DENY and
 every rule, notes, sim config or scripts folder of another lineage), and keeps
-from `.claude/` only the agent definitions and the instance file. A leak check
+from `.claude/` only the agent definitions and the instance file (on the
+open-weight path, nothing: see below). A leak check
 then fails the build if any other instance's name (`pf-<date>-<n>`) is left in
 a text file. Last, the version's write folders are made (they are mounted
 read-write) and every file in them is hashed into `.export_manifest.json`,
 outside the export.
 
-An instance with harness opencode (instance_settings.py) gets its agent as
-OpenCode reads it instead: `.opencode/opencode.json` (the OpenRouter model,
-the key from the environment, the upstream providers) and
-`.opencode/agents/policy-finder.md`, the same definition with OpenCode's
-frontmatter and tool names (`opencode_agent`). OpenCode loads AGENTS.md and
-CLAUDE.md into the context from the working directory up; the export holds
-neither (the sparse checkout leaves CLAUDE.md out), and the build removes any
-that turns up.
-
-A single-idea instance's export also holds `test_data/`: scrambled copies of
-its data files (scramble_data.py), read-only, which the agent debugs its one
-analysis script on.
+An instance with harness opencode, the open-weight path
+(instance_settings.py), gets its agent as OpenCode reads it instead:
+`.opencode/opencode.json` (the model, the key from the environment, the
+upstream providers), `.opencode/agents/policy-finder.md`, the prompt of its
+mode and setting assembled from the blocks (build_prompts.py), and the tool
+budget's plugin. Its `.claude/` goes; its agent folder is a visible
+`policy_finder/` (instance_settings.agent_dir) with the instance file (the
+keys the reference describes, AGENT_KEYS) and the reference of its mode and
+setting. OpenCode loads AGENTS.md and CLAUDE.md into the context from the
+working directory up; the export holds neither (the sparse checkout leaves
+CLAUDE.md out), and the build removes any that turns up. A one-change
+version's export holds the earlier versions' notes cut to NOTE_CAPS
+(cut_notes); the worktree keeps them whole. The earlier versions' results
+are as the pipeline wrote them.
 
 `collect` copies the version's rule and notes and the instance's scripts
 folder back into the worktree, and returns the files in the write folders
@@ -46,15 +49,17 @@ Usage:
 
 import argparse
 import fnmatch
-import glob
 import hashlib
 import json
-import math
 import os
 import re
 import shutil
 import sys
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import change_note  # noqa: E402
+import instance_settings  # noqa: E402
 
 #: Not in git (docs/large_files.md): the human data and the reference sims the
 #: agent reads, copied from the main checkout. The same files the old launcher
@@ -193,10 +198,8 @@ def sibling_pattern(name):
 
 
 #: Harness opencode: the folder OpenCode loads from the working directory,
-#: the agent's wording that names Claude Code's tools (OpenCode's are
-#: lower-case), and the rule files OpenCode would load into the context
+#: and the rule files OpenCode would load into the context
 OPENCODE_DIR = ".opencode"
-OPENCODE_WORDING = ((re.compile(r"the(\s+)Edit(\s+)tool"), r"the\1edit\2tool"),)
 CONTEXT_FILES = ("AGENTS.md", "CLAUDE.md")
 #: OpenCode (1.19.6) writes this .gitignore into every config folder it loads
 #: and fails when it cannot; the export's folder is read-only, so it is
@@ -277,28 +280,6 @@ def _prune(export, name, deny=()):
                 p = os.path.join(root, d)
                 if not os.listdir(p):
                     os.rmdir(p)
-
-
-def opencode_agent(text):
-    """A Claude Code agent definition as an OpenCode primary agent.
-
-    The body stays as it is but for the tool names of OPENCODE_WORDING; the
-    frontmatter keeps the description (without the relay that starts the
-    Claude agent). Model and permissions are in opencode_config.
-    """
-    head, sep, body = text.partition("\n---\n")
-    if not head.startswith("---\n") or not sep:
-        raise ExportError("the agent definition has no frontmatter")
-    found = re.search(r"(?m)^description: (.*)$", head)
-    if not found:
-        raise ExportError("the agent definition has no description")
-    description = re.sub(r"[,;]? spawned by policy-finder-host", "", found.group(1))
-    for pattern, replacement in OPENCODE_WORDING:
-        body, n = pattern.subn(replacement, body)
-        if not n:
-            raise ExportError(f"the agent definition no longer says {pattern.pattern!r}")
-    head = f"---\ndescription: {json.dumps(description)}\nmode: primary\n"
-    return head + sep + body
 
 
 #: A server of our own (base_url): the model card's sampling settings and
@@ -431,125 +412,101 @@ def opencode_config(conf):
     }
 
 
-#: The sweep results an agent reads, under each earlier version's sweep
-#: folder: written for the agent in a compact form (slim_sweep_files)
-SWEEP_FILES = ("sweep.json", "landscapes.json", "final/sweep.json")
-
-
-def _round(x, digits=4):
-    """`x` with every float rounded to `digits` significant digits."""
-    if isinstance(x, float):
-        return float(f"{x:.{digits}g}") if math.isfinite(x) else x
-    if isinstance(x, dict):
-        return {k: _round(v, digits) for k, v in x.items()}
-    if isinstance(x, list):
-        return [_round(v, digits) for v in x]
-    return x
-
-
-#: OpenCode's read tool returns at most 2000 lines or 50 KB of a file
-READ_LIMIT_BYTES = 50 * 1000
-READ_LIMIT_LINES = 2000
-
-
-#: OpenCode's read tool also cuts every line at 2000 characters
-READ_LIMIT_LINE_CHARS = 2000
-#: Lines this file writes stay under it, with room to spare
-LINE_CHARS = 1500
-
-
-def _dump(x):
-    """Compact JSON of `x` in lines of at most LINE_CHARS where it can: a
-    dict or list too long for one line puts its items on lines of their
-    own, short items grouped (only an atom longer than that, a long
-    string, keeps a long line)."""
-    one = json.dumps(x, separators=(",", ":"))
-    if len(one) <= LINE_CHARS or not isinstance(x, (dict, list)) or not x:
-        return one
-    if isinstance(x, dict):
-        items = [json.dumps(k) + ":" + _dump(v) for k, v in x.items()]
-        opening, closing = "{", "}"
-    else:
-        items = [_dump(v) for v in x]
-        opening, closing = "[", "]"
-    lines, line = [], ""
-    for item in items:
-        if line and ("\n" in item or len(line) + 1 + len(item) > LINE_CHARS):
-            lines.append(line)
-            line = item
-        else:
-            line = f"{line},{item}" if line else item
-    lines.append(line)
-    return opening + ",\n".join(lines) + closing
-
-
-def slim_json(data, rows="points", sort_by=None):
-    """A sweep file as the agent gets it: the same keys and entries, floats to
-    4 significant digits (fewer would merge the points' scores: exp1's pools
-    of 630 to 660 at 2 digits take 4 distinct values), compact, one entry of
-    `rows` per line (sorted by `sort_by`, highest first, when given), and no
-    line over LINE_CHARS where it can be broken (the read tool cuts lines at
-    2000 characters)."""
-    head = {k: v for k, v in data.items() if k != rows}
-    entries = list(data.get(rows) or [])
-    if sort_by and all(isinstance(e.get(sort_by), (int, float)) for e in entries):
-        entries.sort(key=lambda e: -e[sort_by])
-    compact = _dump(_round(head))
-    if rows not in data:
-        return compact + "\n"
-    lines = ",\n".join(_dump(_round(e)) for e in entries)
-    sep = ",\n" if head else ""
-    return f'{compact[:-1]}{sep}"{rows}":[\n{lines}\n]}}\n'
-
-
-def slim_sweep_files(export):
-    """Rewrite the earlier versions' sweep results in the export compactly:
-    the agent reads them whole (a pretty-printed sweep.json of 256 points was
-    over 3,000 lines and 90k characters, cut by the read tool at 50 KB). The
-    worktree keeps the full files for the pipeline (fit_surrogate.py,
-    generate_sim_config.py --final, merge_sweeps.py, reevaluate.py), and
-    collect() never copies these back: they are outside the write folders.
-    Returns {path: (characters before, after)}."""
-    sizes = {}
-    root = os.path.join(export, "plots/simulation/policy_finder")
-    for sweep in sorted(glob.glob(os.path.join(root, "*_sweep"))):
-        for rel in SWEEP_FILES:
-            path = os.path.join(sweep, rel)
-            if not os.path.isfile(path):
-                continue
-            try:
-                with open(path) as f:
-                    text = f.read()
-                data = json.loads(text)
-            except (OSError, ValueError):
-                continue  # not ours to judge: left as it is
-            sort_by = "pool" if rel.endswith("sweep.json") else "mean"
-            slim = slim_json(data, "points", sort_by)
-            if (len(slim.encode()) > READ_LIMIT_BYTES
-                    or slim.count("\n") >= READ_LIMIT_LINES):
-                # the read tool cuts the tail, the lowest-scoring points
-                # (best first); fewer digits would merge the scores instead
-                print(f"WARNING: {os.path.relpath(path, export)} is {len(slim.encode())} "
-                      f"bytes, over the agent's read limit of {READ_LIMIT_BYTES}: its "
-                      f"lowest points are cut when read", file=sys.stderr, flush=True)
-            with open(path, "w") as f:
-                f.write(slim)
-            sizes[os.path.relpath(path, export)] = (len(text), len(slim))
-    return sizes
-
-
 #: The tool budget's OpenCode plugin (opencode_run.py --tool-budget)
 TOOL_BUDGET_PLUGIN = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                   "opencode_plugins", "tool-budget.js")
 
 
-def write_opencode(export, conf, agent_text):
+#: The open-weight path's prompts and references (build_prompts.py)
+PROMPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "built")
+#: What the agent's copy of the instance file holds (the reference lists them)
+AGENT_KEYS = ("name", "version", "rule_name", "min_params", "max_params",
+              "sobol_points", "python", "setting", "mode", "base_version")
+INSTANCE_FILE = "policy_finder.json"
+REFERENCE_FILE = "policy_finder_reference.md"
+
+
+def prompt_files(conf):
+    """The open-weight prompt and reference of an instance version."""
+    mode, setting = change_note.prompt_mode(conf), conf.get("setting", "exp2")
+    agent = os.path.join(PROMPTS, f"{mode}-{setting}.md")
+    reference = os.path.join(PROMPTS, f"reference-{mode}-{setting}.md")
+    for path in (agent, reference):
+        if not os.path.isfile(path):
+            raise ExportError(f"no open-weight prompt for {mode} in setting {setting}: "
+                              f"{path}")
+    return agent, reference
+
+
+def write_agent_dir(export, conf):
+    """The open-weight agent's folder: its instance file and reference."""
+    folder = os.path.join(export, instance_settings.agent_dir(conf))
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, INSTANCE_FILE), "w") as f:
+        json.dump({k: conf[k] for k in AGENT_KEYS if k in conf}, f, indent=2)
+        f.write("\n")
+    shutil.copy2(prompt_files(conf)[1], os.path.join(folder, REFERENCE_FILE))
+
+
+#: What a later version receives of an earlier version's notes, in characters
+#: per section (Levin, 2026-11-29); a section runs from its heading to the next
+#: `## ` heading. The Rule only from the version built on (RULE_MARK for the
+#: others). Other sections are passed on as they are.
+NOTE_CAPS = {"## Explorations": 6000, "## Findings": 2500, "## Change": 1500,
+             "## Rule": 2000, "## Rationale": 2000}
+CUT_MARK = ("[cut: the next {cut:,} of {total:,} characters of this section are not "
+            "shown; the full note is kept]")
+RULE_MARK = "[not passed on: the Rule of a version other than the one you build on]"
+HEADING = re.compile(r"(?m)^## .*$")
+
+
+def cut_note(text, base):
+    """An earlier version's notes as a later version receives them; `base`:
+    whether it is the version built on."""
+    starts = [m.start() for m in HEADING.finditer(text)]
+    out = [text[:starts[0]] if starts else text]
+    for i, start in enumerate(starts):
+        end = starts[i + 1] if i + 1 < len(starts) else len(text)
+        chunk = text[start:end]
+        heading, _, body = chunk.partition("\n")
+        heading = heading.rstrip()
+        content = body.strip("\n")
+        cap = NOTE_CAPS.get(heading)
+        if heading == "## Rule" and not base:
+            chunk = f"{heading}\n\n{RULE_MARK}\n\n"
+        elif cap is not None and len(content) > cap:
+            stop = content.rfind("\n", 0, cap + 1)
+            kept = content[:stop if stop > 0 else cap].rstrip("\n")
+            mark = CUT_MARK.format(cut=len(content) - len(kept), total=len(content))
+            chunk = f"{heading}\n\n{kept}\n{mark}\n\n"
+        out.append(chunk)
+    return "".join(out).rstrip("\n") + "\n"
+
+
+def cut_notes(export, conf):
+    """Cut every earlier version's notes in the export (cut_note); returns
+    {path: (characters before, after)}."""
+    name, base = conf["name"], conf.get("base_version")
+    sizes = {}
+    for v in range(1, int(conf.get("version", 1))):
+        stem = instance_settings.rule_name(name, v)
+        path = os.path.join(export, "notes/policy_finder", f"{stem}.md")
+        if not os.path.isfile(path):
+            continue
+        text = Path(path).read_text(errors="replace")
+        short = cut_note(text, stem == base)
+        Path(path).write_text(short)
+        sizes[os.path.relpath(path, export)] = (len(text), len(short))
+    return sizes
+
+
+def write_opencode(export, conf):
     folder = os.path.join(export, OPENCODE_DIR)
     os.makedirs(os.path.join(folder, "agents"), exist_ok=True)
     with open(os.path.join(folder, "opencode.json"), "w") as f:
         json.dump(opencode_config(conf), f, indent=2)
         f.write("\n")
-    Path(folder, "agents", "policy-finder.md").write_text(opencode_agent(agent_text))
+    shutil.copy2(prompt_files(conf)[0], os.path.join(folder, "agents", "policy-finder.md"))
     Path(folder, ".gitignore").write_text(OPENCODE_GITIGNORE)
     # the tool budget's plugin, inactive unless the runner sets PF_TOOL_BUDGET
     # (opencode_run.py --tool-budget); OpenCode loads .opencode/plugins/
@@ -613,6 +570,29 @@ def manifest_path(exports, stem):
     return os.path.join(exports, f"{stem}{MANIFEST}")
 
 
+def write_claude_agent(export, wt, conf):
+    """The handover path's agent: the definition of the instance's mode and
+    setting as `.claude/agents/policy-finder.md`, the one policy-finder-host
+    starts."""
+    mode, setting = conf.get("mode", "free"), conf.get("setting", "exp2")
+    if mode == "free":
+        agent_path = SETTINGS[setting]["agent"]
+    elif (mode, setting) in MODE_AGENTS:
+        agent_path = MODE_AGENTS[(mode, setting)]
+    else:
+        raise ExportError(f"no agent for mode {mode} in setting {setting}")
+    agent = os.path.join(export, agent_path)
+    target = os.path.join(export, ".claude/agents/policy-finder.md")
+    if not os.path.isfile(agent):
+        raise ExportError(f"no agent definition {agent_path} in {wt}")
+    if agent != target:
+        # policy-finder-host starts the subagent by its frontmatter name
+        text = Path(agent).read_text()
+        head, sep, body = text.partition("\n---\n")
+        head = re.sub(r"(?m)^name: .*$", "name: policy-finder", head, count=1)
+        Path(target).write_text(head + sep + body)
+
+
 def build(wt, main, exports):
     """Build `<exports>/<stem>/` from the worktree; return its path."""
     wt, main = os.path.realpath(wt), os.path.realpath(main)
@@ -624,26 +604,14 @@ def build(wt, main, exports):
     shutil.copytree(
         wt, export, symlinks=False, ignore=shutil.ignore_patterns(".git")
     )
-    # a single-idea instance has its own agent (instance_settings.py)
-    mode = conf.get("mode", "free")
-    if mode == "free":
-        agent_path = setting["agent"]
-    elif (mode, conf.get("setting", "exp2")) in MODE_AGENTS:
-        agent_path = MODE_AGENTS[(mode, conf.get("setting", "exp2"))]
+    open_weight = instance_settings.open_weight(conf)
+    if open_weight:
+        # the open-weight path's own prompts; no .claude/ (write_agent_dir)
+        write_opencode(export, conf)
+        _rm(os.path.join(export, ".claude"))
+        write_agent_dir(export, conf)
     else:
-        raise ExportError(f"no agent for mode {mode} in setting {conf.get('setting', 'exp2')}")
-    agent = os.path.join(export, agent_path)
-    target = os.path.join(export, ".claude/agents/policy-finder.md")
-    if not os.path.isfile(agent):
-        raise ExportError(f"no agent definition {agent_path} in {wt}")
-    if agent != target:
-        # policy-finder-host starts the subagent by its frontmatter name
-        text = Path(agent).read_text()
-        head, sep, body = text.partition("\n---\n")
-        head = re.sub(r"(?m)^name: .*$", "name: policy-finder", head, count=1)
-        Path(target).write_text(head + sep + body)
-    if conf.get("harness") == "opencode":
-        write_opencode(export, conf, Path(agent).read_text())
+        write_claude_agent(export, wt, conf)
     for pattern in setting["agent_data"]:
         base = os.path.dirname(pattern)
         source_dir = os.path.join(main, base)
@@ -660,12 +628,8 @@ def build(wt, main, exports):
         for f in matched:
             shutil.copy2(os.path.join(source_dir, f), os.path.join(export, base, f))
     _prune(export, name, setting["deny"])
-    slim_sweep_files(export)
-    if conf.get("mode") == "single_idea":
-        # scrambled copies the agent debugs its one analysis script on
-        import scramble_data
-
-        scramble_data.build(export)
+    if open_weight:
+        cut_notes(export, conf)
     found = leaks(export, name, setting.get("leak_terms", ()))
     if found:
         listing = ", ".join(f"{p} ({n})" for p, n in found[:20])
