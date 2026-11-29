@@ -132,6 +132,8 @@ The paper compares two modes, each run for both experiments at once for the mode
 - The campaign files name the model and the prefix as `{env:PF_LLM_MODEL}` and `{env:PF_MODEL_TAG}` (set by the job from the model profile), so one file serves every model and each model's chains get branches of their own. The state files are named after the campaign file: give each model's job its own `PF_RUNS`. The preflight fails when a campaign's branches exist without their worktrees in this `PF_RUNS`.
 - Agents: a campaign never runs more versions at once than its `parallel`, and the agent slots (`PF_AGENT_SLOTS`) are one pool for the job, first come first served. Keep `PF_AGENT_SLOTS` and `AGENT_CORES` at twice `PF_CHAINS` (both experiments at once). Hy4 is the exception: 4 slots (`model_profiles/hy4-fp8.sh`), which then only queue versions.
 
+Recovery by hand: a kill during a git step (a commit, a merge, `new_instance.sh`'s set-up) can leave `<checkout>/.git/worktrees/<name>/index.lock` behind, and every later git command of that chain then fails ("Unable to create ... index.lock: File exists"). With no job of that run alive, remove the file and resubmit.
+
 The stages files, one per purpose:
 
 | File | Purpose |
