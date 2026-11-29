@@ -11,6 +11,10 @@
 #   D  a re-evaluation already done is skipped; a partial one moved aside
 #   E  a kill test whose campaign ends before any agent ran fails at once
 #   F  a kill test done in an earlier job (its marker) is skipped
+#   G  a server across 2 nodes (SERVER_NODES) in a job of 1 fails at once
+#   H  across 2 nodes, a worker that dies during a stage is the server down,
+#      exit 3; at the end no process of the server is left
+# The fake common.sh has the real server_nodes and server_alive.
 #
 #   sbatch infra/dais/stages_selftest.slurm.sh
 #
@@ -48,10 +52,17 @@ serve_model() {
   echo k > "$SERVER_KEY_FILE"; echo "Authorization: Bearer k" > "$SERVER_AUTH_HEADER"
   echo "INFO a log line" > "$3"
   sleep 100000 & SERVER_PID=$!; echo "$SERVER_PID" > "$PF_RUN/server.pid"
-  BG_PIDS+=("$SERVER_PID")
+  BG_PIDS+=("$SERVER_PID"); SERVER_PIDS=("$SERVER_PID")
+  local k
+  for (( k = 1; k < SERVER_NODES; k++ )); do  # a worker's srun
+    sleep 100000 & SERVER_PIDS+=($!); BG_PIDS+=($!); echo "$!" > "$PF_RUN/worker$k.pid"
+  done
 }
 wait_ready() { echo "ready after 0 s"; }
+SERVER_NODES="${SERVER_NODES:-1}"
 EOF
+  sed -n '/^server_nodes() {/,/^}/p; /^server_alive() {/,/^}/p' \
+    "$SRC/infra/dais/common.sh" >> "$T/repo/infra/dais/common.sh"
   cat > "$T/bin/curl" <<'EOF'
 #!/bin/bash
 # /health: 200 while the fake server lives; anything else: nothing
@@ -160,6 +171,22 @@ echo "job 1" > "$T/scratch/pf_runs/campaign/a.killtest-done"
 run_job F "killtest 20 20 a.yml
 run scored 20 20 a.yml"
 expect F 0 $? "done in an earlier job"
+
+make_tree
+run_job G "run scored 20 20 a.yml" SERVER_NODES=2 SERVER_NODES_OVERRIDE=n1
+expect G 2 $? "spans 2 nodes .* this job has 1 [(]n1[)]" "campaign a: start"
+
+make_tree
+( sleep 4; kill "$(cat "$T/scratch/run/worker1.pid")" ) &
+run_job H "run scored 20 20 a.yml
+run scored 20 20 b.yml" STUB_SECONDS=60 SERVER_NODES=2 SERVER_NODES_OVERRIDE="$(hostname -s) n2"
+expect H 3 $? "the model server went down" "campaign b: start"
+left=0
+for f in "$T/scratch/run/server.pid" "$T/scratch/run/worker1.pid"; do
+  kill -0 "$(cat "$f")" 2>/dev/null && left=$((left + 1))
+done
+[ "$left" = 0 ] && echo "PASS H no process of the server left" \
+  || { echo "FAIL H: $left server processes left"; fails=$((fails + 1)); }
 
 echo "$fails failure(s)"
 [ "$fails" = 0 ]
