@@ -203,3 +203,29 @@ def test_the_seed_is_fetched_without_write_bits_and_never_over_own_files(tmp_pat
     out, err, rc = serve(tmp_path, env, 'serve_model 0.90 2 "$PF_RUN/vllm.log"\nwait')
     assert rc == 0, err
     assert "not fetched" in out and not (own / "kernel.cubin").exists()
+
+
+def test_a_published_seed_is_readable_by_everyone_and_writable_by_none(tmp_path):
+    # libraries write some cache files 600 (FlashInfer's autotune configs) and
+    # CUDA's nv_compute folder 700: the seed must still be readable by others
+    live = tmp_path / "live/vllm_vllm-openai_v0.34.0/sm100"
+    (live / "nv_compute/x").mkdir(parents=True)
+    (live / "nv_compute/x/blob").write_text("b")
+    (live / "vllm/flashinfer_autotune_cache").mkdir(parents=True)
+    conf = live / "vllm/flashinfer_autotune_cache/autotune_configs_dp0_rank0.json"
+    conf.write_text("{}")
+    conf.chmod(0o600)
+    (live / "nv_compute").chmod(0o700)
+    (live / "group_writable").write_text("g")
+    (live / "group_writable").chmod(0o666)
+    r = subprocess.run(["bash", str(ROOT / "infra/dais/publish_vllm_cache.sh"), str(live),
+                        str(tmp_path / "seed")], capture_output=True, text=True,
+                       env={"PATH": "/usr/bin:/bin", "USER": "u"})
+    assert r.returncode == 0, r.stderr
+    seed = tmp_path / "seed/vllm_vllm-openai_v0.34.0/sm100"
+    for p in [seed, *seed.rglob("*")]:
+        mode = p.stat().st_mode
+        assert mode & 0o004 and not mode & 0o022, (p, oct(mode))
+        assert not p.is_dir() or mode & 0o001, (p, oct(mode))
+    assert (seed / "vllm/flashinfer_autotune_cache/autotune_configs_dp0_rank0.json").exists()
+    assert not list((tmp_path / "seed/vllm_vllm-openai_v0.34.0").glob("sm100.*"))

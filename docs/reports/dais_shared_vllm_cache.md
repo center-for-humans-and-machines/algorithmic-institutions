@@ -116,6 +116,10 @@ What (a) and (b) change, on branch `policy-finder-shared-vllm-cache` (reviewed, 
   - A reader copying the live folder could therefore copy a file a running job is writing, and `--ignore-existing` would keep the torn file for good.
   - So `publish_vllm_cache.sh <live folder>` copies the live folder to `<seed>/<tag>/sm<cap>.new.<pid>` and renames it into place. A fetch sees the old snapshot, the new one, or (between the two renames) none, and then skips.
   - Publish when no job is using the live folder. That is why the default seed is `vllm-cache-seed`, not the owner's `vllm-cache`.
+- **Modes in the seed:** some libraries write cache files mode 600. Examples are FlashInfer's autotune configs (`vllm/flashinfer_autotune_cache/.../autotune_configs_dp0_rank*.json`) and vLLM's `vllm/modelinfos/*.json`, both found in DeepSeek's v0.34 cache of job 1000562; CUDA's `nv_compute` folder is 700.
+  - The publish copy therefore uses `--chmod=u+rwX,go+rX,go-w`, and the script fails loudly if anything in the seed is still not readable by others (`find <seed> ! -perm -004`).
+  - The fetch keeps `--chmod=go-w`. Without `-p`, rsync gives a new file the seed file's mode masked by the fetching job's umask. A file that is 644 in the seed therefore arrives 644 (or 600 under a stricter umask), and it is always readable by its new owner.
+- **A symlink into the image:** FlashInfer leaves one symlink that points into the image. `--safe-links` skips it on publish and fetch, and FlashInfer recreates it when it is missing.
 - **Reading the seed** needs group read and execute on the path. Levin's scratch folder is `drwxr-x---` with an ACL; whether other users can reach it is not checked.
 - **Unset (the default):** the command line is byte for byte what it was. Six cases were compared by the review, and the fixture test passes on DAIS bash 4.4, so a resumed job finds its old cache.
 - **Stale or corrupt entries:** a new image tag or GPU type gets a fresh folder by construction; a suspected bad entry is handled by renaming `<tag>/sm<cap>`, and the next job rebuilds it, fetching the seed first.
