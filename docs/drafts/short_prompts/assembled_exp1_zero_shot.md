@@ -2,7 +2,7 @@
 
 # Assembled prompt: zero-shot, one group (exp1)
 
-- Prompt: 1044 words (core 792, setting 248, mode 7, counted with the insertion markers).
+- Prompt: 981 words (core 729, setting 248, mode 7, counted with the insertion markers).
 - Technical reference for this instance (not printed, a file in the export): 481 words.
 - Start message: "Design your rule."
 
@@ -60,7 +60,7 @@ You have 100 tool calls. Every call counts, including calls that fail or are mal
 
 ## Your notes
 
-Your notes are read by the researchers who review your rule and by the versions after it. Write them as you go, in plain first person, appending to the end of the file; hunches, dead ends and changes of mind belong in them. Record also what you checked that did not hold, since the next version reads these notes. The file has these sections, in this order, with these exact headings:
+Your notes are read by the researchers who review your rule. Write them as you go, in plain first person, appending to the end of the file; hunches, dead ends and changes of mind belong in them. Record also what you checked that did not hold. The file has these sections, in this order, with these exact headings:
 
 ```markdown
 # <rule_name>
@@ -82,7 +82,7 @@ Your notes are read by the researchers who review your rule and by the versions 
 <Why the rule should work, pointing to the findings by number. Name a paper only if you drew on one and are confident it exists.>
 ```
 
-Explorations are written as each step happens, the other sections at the end. Later versions receive your notes with each section cut to a cap, marked where it was cut: Explorations 6,000 characters, Findings 2,500, Rule 2,000, Rationale 2,000; a version receives the Rule only from the version it builds on. The full note is always kept, and length never rejects a version.
+Explorations are written as each step happens, the other sections at the end.
 
 ## Your task
 

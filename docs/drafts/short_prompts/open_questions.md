@@ -29,3 +29,6 @@
 - **No `model:` line in the generated definitions.** A Claude run uses the model its session is started with. This is a change to the handover files.
 - **The one-group block states the cost of punishment as a fact only:** "Punishment costs twice: it is deducted from the punished player's payoff and from the pool."
 - **Kimi K3.1 Pro is parked.** This needs no change to the prompts.
+
+- **The sentences about later versions reading the notes, and the caps, are in the one-change block only** (Levin, 2026-11-29): a zero-shot agent has no later version, so its prompt no longer says so. The core keeps "Record also what you checked that did not hold."
+- **Three attempts per version** on the open-weight path. **Zero-shot:** as many independent first rules as there are chains. **The new prompts exist only on the open-weight path;** the handover definitions under `.claude/agents/` are left exactly as they are (Opus is not rerun), so no generated Claude definitions, no heading change and no model-line change there.

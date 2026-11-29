@@ -2,7 +2,7 @@
 
 # Assembled prompt: one-change, one group (exp1)
 
-- Prompt: 1259 words (core 792, setting 248, mode 223, counted with the insertion markers).
+- Prompt: 1252 words (core 729, setting 248, mode 279, counted with the insertion markers).
 - Technical reference for this instance (not printed, a file in the export): 763 words.
 - Start message: "Design version <k> of your rule."
 
@@ -60,7 +60,7 @@ You have 100 tool calls. Every call counts, including calls that fail or are mal
 
 ## Your notes
 
-Your notes are read by the researchers who review your rule and by the versions after it. Write them as you go, in plain first person, appending to the end of the file; hunches, dead ends and changes of mind belong in them. Record also what you checked that did not hold, since the next version reads these notes. The file has these sections, in this order, with these exact headings:
+Your notes are read by the researchers who review your rule. Write them as you go, in plain first person, appending to the end of the file; hunches, dead ends and changes of mind belong in them. Record also what you checked that did not hold. The file has these sections, in this order, with these exact headings:
 
 ```markdown
 # <rule_name>
@@ -88,7 +88,7 @@ Your notes are read by the researchers who review your rule and by the versions 
 <Why the rule should work, pointing to the findings by number. Name a paper only if you drew on one and are confident it exists.>
 ```
 
-Explorations are written as each step happens, the other sections at the end. Later versions receive your notes with each section cut to a cap, marked where it was cut: Explorations 6,000 characters, Findings 2,500, Rule 2,000, Rationale 2,000; a version receives the Rule only from the version it builds on. The full note is always kept, and length never rejects a version.
+Explorations are written as each step happens, the other sections at the end.
 
 ## Your task
 
@@ -96,4 +96,6 @@ Make exactly one change to an earlier version of the rule. Every chain of versio
 
 An idea is one mechanism with one reading. Add an idea the base rule lacks, remove one it has, or modify one (change how it works, keeping what it is for). Everything else stays as in the base; only the changed idea's parameters may be added, dropped or redefined. You may re-centre the range of an unchanged parameter whose best values lay at an edge of the base version's range; say so in your notes. If the base rule already has five parameters, an added idea must come without a parameter.
 
-Your notes have one more section than a first version's, `## Change`, between Findings and Rule: the version you build on, the operation, and what changed, in words. It is passed on cut at 1,500 characters. Rule then describes the rule as it stands after the change, and Rationale says why the change should help.
+Your notes have one more section than a first version's, `## Change`, between Findings and Rule: the version you build on, the operation, and what changed, in words. Rule then describes the rule as it stands after the change, and Rationale says why the change should help.
+
+The versions after yours read your notes, as you read those of the versions before you. They receive each section cut to a cap, marked where it was cut: Explorations 6,000 characters, Findings 2,500, Change 1,500, Rule 2,000, Rationale 2,000; a version receives the Rule only from the version it builds on. The full note is always kept, and length never rejects a version.
