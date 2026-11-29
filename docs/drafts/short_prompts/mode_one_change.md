@@ -4,7 +4,7 @@
 
 Make exactly one change to an earlier version of the rule. Every chain of versions starts from a seed rule that never punishes and has no parameters. You start from `base_version` (in your instance file), the earlier version with the highest score; the notes of versions that scored lower show what did not work.
 
-An idea is one mechanism with one reading, such as what a contribution is compared with, how a shortfall becomes punishment, a cap, or a dependence on the round, a player's history or the group. Add an idea the base rule lacks, remove one it has, or modify one (change how it works, keeping what it is for). Everything else stays as in the base; only the changed idea's parameters may be added, dropped or redefined. You may re-centre the range of an unchanged parameter whose best values lay at an edge of the base version's range; say so in your notes. If the base rule already has `max_params` parameters, an added idea must come without a parameter.
+An idea is one mechanism with one reading. Add an idea the base rule lacks, remove one it has, or modify one (change how it works, keeping what it is for). Everything else stays as in the base; only the changed idea's parameters may be added, dropped or redefined. You may re-centre the range of an unchanged parameter whose best values lay at an edge of the base version's range; say so in your notes. If the base rule already has `max_params` parameters, an added idea must come without a parameter.
 
 Your evidence is the base version's rule, notes and results, the notes of the versions after it, and one justification of the change: a paper, an analysis, or one of each.
 
