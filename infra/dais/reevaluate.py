@@ -5,6 +5,7 @@ recorded score), at its re-evaluated score and standard error.
     python infra/dais/reevaluate.py <campaign state.json> <out dir>
         [--refs policy-finder/] [--target-se 0.3] [--seed 100000] [--slices K]
         [--keep-snapshots] [--references <file>] [--references-only] [--resume]
+        [--code <ref>] [--slices-from <slices.tsv>]
 
 <campaign state.json> is campaign.py's state ($PF_RUNS/campaign/<name>.json:
 the members of each generation, {"generations": [{"index", "members":
