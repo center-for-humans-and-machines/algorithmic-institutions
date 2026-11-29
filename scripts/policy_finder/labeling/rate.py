@@ -161,8 +161,10 @@ def rule_lines(code, params):
     """A rule as the rater reads it: its parameters, then its code."""
     lines = ["Parameters:"]
     for name, spec in (params or {}).items():
+        span = spec.get("range")
+        span = "[" + ", ".join(map(str, span)) + "]" if isinstance(span, list) else span
         lines.append(
-            f"  {name} ({spec.get('type')}, range {json.dumps(spec.get('range'))}):"
+            f"  {name} ({spec.get('type')}, range {span}):"
             f" {spec.get('definition', '')}"
         )
     if not params:
