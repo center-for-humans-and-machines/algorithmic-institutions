@@ -171,3 +171,16 @@ def test_a_claude_version_whose_agent_fails_fails_as_at_the_handover(tmp_path):
     assert len(new["state"]["data"]["agent_runs"]) == 2
     for key in ("calls", "files", "log", "state"):
         assert new[key] == old[key], key
+
+
+def test_the_claude_agent_definitions_are_the_handovers():
+    """.claude/agents/ is byte-identical to 324293f1's: the open-weight path
+    has its own prompts (scripts/policy_finder/prompts/)."""
+    diff = subprocess.run(["git", "-C", str(ROOT), "diff", "--stat", HANDOVER, "--",
+                           ".claude/agents"], capture_output=True, text=True)
+    if diff.returncode != 0:
+        pytest.fail(f"commit {HANDOVER} (the handover) is not in this clone: {diff.stderr}")
+    untracked = subprocess.run(["git", "-C", str(ROOT), "ls-files", "--others",
+                                "--exclude-standard", ".claude/agents"],
+                               capture_output=True, text=True).stdout
+    assert diff.stdout == "" and untracked == ""
