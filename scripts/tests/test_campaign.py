@@ -234,6 +234,7 @@ def test_an_opencode_summary_shows_tokens_and_catalogue_cost(tmp_path, monkeypat
     state_path.write_text(json.dumps(state))
     text = campaign.write_summary()
     assert "OpenCode catalogue $" in text and "0.15, 290 / 1500 / 13" in text
+    assert "needed more than one attempt: 0 of 1 with an agent" in text
 
 
 def test_prefix_and_model_from_the_environment(tmp_path, monkeypatch):

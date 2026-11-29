@@ -686,7 +686,8 @@ class Campaign:
                     "times": state.get("times", {}),
                 }
                 if self.open_weight():
-                    row.update(agent_catalogue_usd=round(catalogue, 3), agent_tokens=tokens)
+                    row.update(agent_catalogue_usd=round(catalogue, 3), agent_tokens=tokens,
+                               attempts=len(runs))
                 rows.append(row)
         return rows
 
@@ -740,6 +741,11 @@ class Campaign:
                          f"| {num(r['pool'], r['pool_se'])} "
                          f"| {num(r['best_of_n'], r['best_of_n_se'])} |{cells}"
                          f" {agent} |")
+        if opencode:
+            agents = [r for r in rows if r.get("attempts")]
+            more = sum(r["attempts"] > 1 for r in agents)
+            lines += ["", f"Versions that needed more than one attempt: {more} of "
+                      f"{len(agents)} with an agent."]
         lines += ["", "| lineage | best GP peak |", "|---|---|"]
         for n in sorted(self.lineages(), key=lambda n: -self.lineage_best(n)):
             best = self.lineage_best(n)

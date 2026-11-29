@@ -106,7 +106,7 @@ def main():
         members = [(args.target, conf.get("version", 1))]
         first = set(members)
     seconds, first_scored, expired, endpoint, lost, rejected = [], 0, [], [], 0, []
-    limits_seen, efforts, rule_code, ended = set(), set(), [], {}
+    limits_seen, efforts, rule_code, ended, attempts = set(), set(), [], {}, {}
     for name, version in members:
         stem = name if version == 1 else f"{name}-v{version}"
         path = wt_root / f"{stem}.state.json"
@@ -115,6 +115,10 @@ def main():
         data = state.get("data") or {}
         endpoint += [f"{stem} {r.get('run_id')}" for r in data.get("endpoint_runs") or []]
         lost += len(data.get("lost_runs") or [])
+        # versions with an agent and how many attempts each took (the paper
+        # reports, per model, how many needed more than one)
+        if data.get("agent_runs"):
+            attempts[stem] = len(data["agent_runs"])
         # attempts the acceptance check rejected (failed attempts, retried;
         # pipeline.step_agent; note_rejected in states before 2026-11-30)
         rejected += [f"{stem} {r.get('run_id')}: "
@@ -179,11 +183,15 @@ def main():
         Path(args.json_out).write_text(json.dumps(
             {"ended_by": ended,
              "rule_code_failures": rule_code,
+             "attempts": attempts,
              "reasoning_efforts": sorted(efforts, key=str),
              "agent_run_seconds": durations}, indent=1) + "\n")
     print(f"first generation: {first_scored} of {len(first)} scored; expired runs: "
           f"{len(expired)}; endpoint runs: {len(endpoint)}; lost runs: {lost}")
     print(f"attempts the acceptance check rejected (failed, retried): {len(rejected)}")
+    more = sorted(stem for stem, n in attempts.items() if n > 1)
+    print(f"versions that needed more than one attempt: {len(more)} of {len(attempts)}"
+          f" with an agent {more[:20]}")
     for line in rejected[:20]:
         print(f"  {line}")
     if args.min_first_scored is not None and first_scored < args.min_first_scored:
