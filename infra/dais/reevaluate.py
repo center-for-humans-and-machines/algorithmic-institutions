@@ -423,7 +423,12 @@ def selected(rows, points):
 
 
 def report(points, chosen):
-    """The run's summary lines."""
+    """The run's summary lines: the curve over the generations (none for a
+    campaign of one generation, zero-shot), then the selected rule."""
+    if len(points) <= 1:
+        return (f"selected: {chosen['stem']}, recorded {_num(chosen['recorded'])},"
+                f" re-evaluated {_num(chosen['reevaluated'], chosen['reevaluated_se'])}"
+                if chosen else "no version has a final run")
     lines = [f"gen {p['generation']}: {p['best_so_far']} recorded {_num(p['recorded'])}"
              f" re-evaluated {_num(p['reevaluated'], p['reevaluated_se'])}"
              + ("" if p["gain_vs_first"] is None

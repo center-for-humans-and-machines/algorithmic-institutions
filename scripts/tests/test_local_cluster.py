@@ -482,3 +482,26 @@ def test_reevaluate_refuses_slices_of_another_seed(tmp_path, monkeypatch):
     monkeypatch.setattr(rv, "git", lambda *a, **k: "othersha")
     with pytest.raises(SystemExit, match="commit"):
         rv.check_resume(args, out, 15)
+
+
+def test_reevaluate_zero_shot_reports_the_selected_rule_only():
+    rows = [{"generation": 1, "lineage": s, "stem": s, "recorded": r, "recorded_se": 1,
+             "reevaluated": r - 1, "reevaluated_se": 0.3} for s, r in (("a", 70.0),
+                                                                     ("b", 71.0))]
+    points = rv.curve(rows, {"a": [(69.0, 1)] * 3, "b": [(70.0, 1)] * 3})
+    text = rv.report(points, rv.selected(rows, points))
+    assert text == "selected: b, recorded 71.00, re-evaluated 70.00 +- 0.30"
+
+
+def test_reevaluate_without_a_first_generation_final():
+    rows = [{"generation": 1, "lineage": "a", "stem": "a", "recorded": None,
+             "recorded_se": None, "reevaluated": None, "reevaluated_se": None},
+            {"generation": 2, "lineage": "a", "stem": "a-v2", "recorded": 71.0,
+             "recorded_se": 1, "reevaluated": 70.0, "reevaluated_se": 0.3}]
+    points = rv.curve(rows, {"a-v2": [(70.0, 1)] * 4})
+    assert points[0]["best_so_far"] is None and points[1]["gain_vs_first"] is None
+    chosen = rv.selected(rows, points)
+    assert chosen["stem"] == "a-v2"
+    text = rv.report(points, chosen)
+    assert "gen 1: None" in text and "over generation 1" not in text
+    assert text.endswith("selected: a-v2, re-evaluated 70.00 +- 0.30")
