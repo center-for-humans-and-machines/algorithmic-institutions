@@ -1,0 +1,69 @@
+# [DRAFT] Slim the open-weight policy finder to its essentials
+
+## Goal
+
+Make the difference between the handover version (commit `324293f1`, 2026-11-26) and what we run as small as possible, so that little needs human review and the handover path stays exactly as Yannik left it. Everything is rerun once the setup is stable; the state that produced the results of 28 and 29 November is tagged `open-weights-2026-11-29`.
+
+## Decisions (Levin, 2026-11-29)
+
+- **What the paper compares:** the one-change mode against zero-shot rules. No free mode with generations and pruning on the open-weight path.
+- **Models reported:** DeepSeek-V4.1-Flash, Hy4, GLM-5.3, Kimi K3.1 Pro. Qwen3-Coder-Next is kept for debugging and not reported.
+- **Acceptance by hard facts only:** the note uses the template, and the rule works. Whether a change is one change, whether a cited paper exists and whether stated evidence holds are looked at after the fact, not at acceptance.
+- **An attempt that ended at a limit is accepted** if it left a valid note and rule.
+- **No tail rule.** Every chain gets its fixed number of changes.
+
+## Target state
+
+### Kept (the essential delta)
+
+| Piece | What it is |
+|---|---|
+| One-change mode | The two agent definitions, the never-punishing seed and its note, the note template, building on the chain's best earlier version |
+| Zero-shot | The existing free-mode definitions used for independent first rules only: a campaign of N fresh rules and one generation |
+| Rules without parameters | Needed for the seed |
+| DAIS path | Simulations on CPUs, the OpenCode harness, one profile per model, the job scripts |
+| Re-evaluation | Common seeds; one number per campaign: the rule selected by search score, reported at its re-evaluated score with its standard error |
+
+### Acceptance
+
+A version is accepted when both hold:
+
+1. **Template:** the note has the required headings and fields of its mode.
+2. **Rule:** it loads, passes `validate-rule`, and its simulations run.
+
+Removed from the decision: counting operation words, base names and idea lines; the requirement that the paper or analysis field is non-empty; discarding an attempt because a step reached the output limit, the context overflowed, or the loop guard fired. Limits remain as protection against stalls: they end a session; the result is then judged by the two facts above.
+
+One attempt count for every harness. Two failure classes: the model server or the cluster was down (retried, not counted), and everything else.
+
+### Removed or parked
+
+| Piece | Why it existed | What happens |
+|---|---|---|
+| The "comparable" four-lineage subset, the 70% bar, the cross-fit | The comparison with Opus's free runs | Removed from the re-evaluation's output |
+| Free mode with generations and pruning on the open-weight path | The comparison with Opus | Not run; the campaign files go |
+| The tail rule and lineage scheduling as a setting | Compute saving | Removed; chains are independent by construction in the one-change mode |
+| Rounded and sorted copies of earlier results in the agent's export | Qwen's small context | Removed; agents read the files as the pipeline wrote them, as at the handover |
+| The loop guard as a failure class | Qwen's loops | Kept as a stall limit only |
+| Dated stage files, one-off campaign files, the superseded DeepSeek set | Run history | Deleted; one stage file and one campaign file per mode and setting |
+
+### The handover path stays untouched
+
+About ten changes currently reach a Claude campaign that sets none of the new options (listed in PR #262 and in the change inventory). Each is either moved behind the DAIS path or dropped, so that a Claude campaign on Raven runs the code of `324293f1` unless it opts in. A test compares the commands and files of a default Claude instance before and after.
+
+## Open points
+
+- **Zero-shot size.** How many independent first rules per model and setting: the number of chains (10 or 20), or as many as the one-change mode scores in total. The second makes the comparison budget-matched; the first is the "first attempt" a reader expects. To be decided before the rerun.
+- **Kimi.** Its server crashed under long-context load on the development build. A resume with prefix caching off is running (job 1000906). If it does not hold, Kimi waits for a released vLLM that supports it.
+- **Hy4's limits.** The raised output limit (65,536) has not run on a real server.
+- **Run sizes for the rerun.** One size for all four models (chains × changes), given Hy4's and GLM's speed.
+
+## Work packages (after sign-off)
+
+1. Acceptance: reduce the note check to the template; accept limit-ended attempts with a valid result; one attempt count; two failure classes. Tests.
+2. Remove the tail rule, lineage scheduling, the comparable subset, the bar and the cross-fit; remove the slimmed result copies.
+3. Make the handover path byte-identical by default; add the comparing test.
+4. Prune stage and campaign files; one zero-shot and one one-change campaign file per setting, sized by submission.
+5. Update PR #262's description and the review page (it shrinks to the remaining delta).
+6. Fable review of the whole change; then a smoke run per model; then the rerun.
+
+Engineering by Opus agents, reviews by Fable agents, as before.
