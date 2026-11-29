@@ -522,6 +522,13 @@ class Version:
     def step_collect(self):
         if self.seeded:
             return
+        if self.harness != "claude":
+            # the accepted attempt's files were collected, and checked for
+            # strays, by Version.accept: only the export goes. Removing it is
+            # idempotent, so a kill while it is removed resumes cleanly (a
+            # collect from a half-removed export would read strays)
+            export_instance.remove(self.exports, self.stem)
+            return
         strays = export_instance.collect(self.wt, self.exports)
         if strays:
             raise Failed("the agent wrote outside its paths: " + ", ".join(strays))

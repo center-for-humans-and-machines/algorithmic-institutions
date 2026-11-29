@@ -96,3 +96,19 @@ def test_a_note_without_the_template_is_rejected(version):
     v, _ = version
     write(v, NOTES.format(stem=v.stem).replace("## Rationale\nThe seed.\n", "").encode())
     assert any("Rationale" in reason for reason in v.accept())
+
+
+@pytest.mark.parametrize("killed", ["export_and_manifest_gone", "export_half_removed"])
+def test_collect_resumes_after_a_kill_while_the_export_is_removed(version, killed):
+    v, _ = version
+    write(v, NOTES.format(stem=v.stem).encode())
+    assert v.accept() == []  # the accepted attempt's files are in the worktree
+    export = v.exports / v.stem
+    if killed == "export_and_manifest_gone":
+        v.step_collect()  # the first run removed everything, then died unsaved
+    else:
+        import shutil
+        shutil.rmtree(export / "configs")  # a kill halfway through the removal
+    v.step_collect()  # the resume
+    assert not export.exists()
+    assert (v.wt / v.rule).exists() and (v.wt / f"notes/policy_finder/{v.stem}.md").exists()
