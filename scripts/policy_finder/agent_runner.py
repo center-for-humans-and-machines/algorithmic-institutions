@@ -214,11 +214,10 @@ def runner_options():
     out = ["--timeout", str(opencode_time_limit())]
     if REQUIRE_KEY_LIMIT:
         out.append("--require-key-limit")
-    # the tool budget (opencode_run.py --tool-budget; 0 or unset: none)
-    budget = os.environ.get("PF_TOOL_BUDGET", "").strip()
-    if budget and budget != "0":
-        out += ["--tool-budget", budget,
-                "--tool-warn", os.environ.get("PF_TOOL_WARN", "10").strip() or "10"]
+    # the tool budget (opencode_run.py: default 100 calls, the reminder at 10
+    # left; PF_TOOL_BUDGET=0 switches it off)
+    out += ["--tool-budget", os.environ.get("PF_TOOL_BUDGET", "").strip() or "100",
+            "--tool-warn", os.environ.get("PF_TOOL_WARN", "").strip() or "10"]
     return out
 
 

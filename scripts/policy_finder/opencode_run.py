@@ -97,20 +97,22 @@ LOOP_MIN_STEPS = 3
 
 #: The tool budget's state file in the out folder (the plugin writes it)
 TOOL_BUDGET_STATE = "tool_budget.json"
-#: Calls left at which the agent is told to wrap up
+#: The tool budget's defaults (Levin, 2026-11-29): the calls a session may
+#: make, the same for every model and mode, and the calls left at the reminder
+TOOL_BUDGET = 100
 TOOL_WARN = 10
 
 
 def budget_prompt(budget, warn):
-    """The sentence the prompt gets when the session has a tool budget."""
-    return (f"You have a budget of {budget} tool calls for this session. When "
-            f"{warn} are left, a tool result tells you so: then finish your rule and "
-            "your notes. At the budget no further tool call runs and the session "
-            "ends; what you have written by then is what is judged.")
+    """The sentences the prompt gets when the session has a tool budget."""
+    return (f"You have {budget} tool calls in this session, and every tool call "
+            "counts, also one that fails. When "
+            f"{warn} are left, a tool result tells you so. After the last one the "
+            "session ends; what you have written by then is what is judged.")
 
 
 def tool_budget_record(path, events_path):
-    """The plugin's state (calls counted, warned at, rejected, ended) and the
+    """The plugin's state (calls counted, reminded at, refused, ended) and the
     tool calls in the event stream, a check of the plugin's count."""
     try:
         with open(path) as f:
@@ -685,7 +687,7 @@ def main(argv=None):
     ap.add_argument("--timeout", type=float, default=6600,
                     help="seconds for `opencode run`, below the container's")
     ap.add_argument("--export-timeout", type=float, default=300)
-    ap.add_argument("--tool-budget", type=int, default=0,
+    ap.add_argument("--tool-budget", type=int, default=TOOL_BUDGET,
                     help="tool calls the session may make (0: no budget); the "
                     "plugin opencode_plugins/tool-budget.js counts and enforces it")
     ap.add_argument("--tool-warn", type=int, default=TOOL_WARN,
