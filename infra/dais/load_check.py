@@ -7,7 +7,7 @@ tool through the tokenizer's chat template (the profile's default chat
 template arguments, such as the reasoning effort, included) and parse a
 rendered tool call back with the profile's tool parser.
 
-    python3 load_check.py <served model> <expected prompt text or ''> -- <vllm serve args...>
+    python3 load_check.py <model> <expected prompt text or ''> -- <vllm serve args...>
 
 Exits 1 on the first failure. Any write to a read-only mount (the weights)
 fails loudly here, as it would in the server.
