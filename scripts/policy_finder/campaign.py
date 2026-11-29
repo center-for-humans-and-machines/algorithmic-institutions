@@ -247,6 +247,13 @@ class Campaign:
                                     f"after the first; this run asks for {size['lineages']}"
                                     f" and {size['generations']}")
         self.state["size"] = size
+        # the agents' tool budget (PF_TOOL_BUDGET, agent_runner.runner_options;
+        # 100 when unset), as the effort: one per campaign
+        budget = int(os.environ.get("PF_TOOL_BUDGET", "").strip() or 100)
+        if self.state.get("tool_budget", budget) != budget:
+            raise CampaignError(f"{self.path}: its state ran with a tool budget of "
+                                f"{self.state['tool_budget']}; this run's is {budget}")
+        self.state["tool_budget"] = budget
         if "reasoning_effort" not in self.state:
             if self.state["generations"] and effort is not None:
                 raise CampaignError(f"{self.path}: its state started without a recorded "
@@ -649,7 +656,9 @@ class Campaign:
                  f"{1 + self.settings['generations']} generations; "
                  f"mode {self.settings['mode']}"
                  + (f", reasoning effort {self.state['reasoning_effort']}"
-                    if self.state.get("reasoning_effort") else ""), ""]
+                    if self.state.get("reasoning_effort") else "")
+                 + (f", tool budget {self.state['tool_budget']}"
+                    if self.state.get("tool_budget") is not None else ""), ""]
                 if opencode else [])
         lines = [f"# Campaign {self.path.stem}", "", *size,
                  f"| gen | version | status | GP peak | best of n |{extra}{agent_head}",

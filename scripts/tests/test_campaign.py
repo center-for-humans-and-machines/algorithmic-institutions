@@ -280,6 +280,17 @@ def test_a_campaign_runs_at_one_reasoning_effort(tmp_path, monkeypatch):
     assert set(claude.state) == {"generations"}
 
 
+def test_a_campaign_runs_at_one_tool_budget(tmp_path, monkeypatch):
+    monkeypatch.delenv("PF_TOOL_BUDGET", raising=False)
+    campaign, _ = make(tmp_path, monkeypatch, **OPEN)
+    campaign.run()
+    assert campaign.state["tool_budget"] == 100  # the default, recorded
+    assert "tool budget 100" in (campaign.dir / "test-campaign.summary.md").read_text()
+    monkeypatch.setenv("PF_TOOL_BUDGET", "50")
+    with pytest.raises(cm.CampaignError, match="tool budget of 100"):
+        make(tmp_path, monkeypatch, **OPEN)[0].run()
+
+
 def test_a_state_of_another_prefix_or_without_an_effort_is_refused(tmp_path, monkeypatch):
     campaign, _ = make(tmp_path, monkeypatch)
     campaign.state = {"generations": [{"index": 1, "members": [
@@ -378,8 +389,9 @@ def test_removed_settings_and_open_weight_free_mode_are_refused(tmp_path, monkey
     assert stems(campaign) == [[f"pf-20990101-{i}" for i in range(1, 5)]]
 
 
-def test_the_single_idea_size_is_a_submissions(tmp_path, monkeypatch):
-    real = Path(__file__).resolve().parents[1] / "policy_finder/campaigns/dais-single-exp1.yml"
+def test_the_rerun_files_are_sized_by_the_submission(tmp_path, monkeypatch):
+    campaigns = Path(__file__).resolve().parents[1] / "policy_finder/campaigns"
+    real = campaigns / "dais-one-change-exp1.yml"
     monkeypatch.setenv("PF_MODEL_TAG", "glm-5-3")
     monkeypatch.setenv("PF_LLM_MODEL", "zai-org/GLM-5.3")
     for var in ("PF_CHAINS", "PF_CHANGES", "PF_SIZE_TAG"):
@@ -387,14 +399,18 @@ def test_the_single_idea_size_is_a_submissions(tmp_path, monkeypatch):
     c = cm.Campaign(real, pf_runs=tmp_path / "a")
     s = c.settings
     assert (s["prefix"], s["n_fresh"], s["top_k"], s["parallel"], s["generations"]) == (
-        "pfsi1-exp1-glm-5-3", 20, 20, 20, 20)  # the default: 20 x 20, as before
+        "pfoc-exp1-glm-5-3", 20, 20, 20, 20)  # the default: 20 x 20
+    assert (s["mode"], s["reasoning_effort"], s["sobol_points"]) == ("single_idea", "high", 256)
+    zero = cm.Campaign(campaigns / "dais-zero-shot-exp2.yml", pf_runs=tmp_path / "z").settings
+    assert (zero["prefix"], zero["mode"], zero["n_fresh"], zero["generations"],
+            zero["reasoning_effort"]) == ("pfzs-exp2-glm-5-3", "free", 20, 0, "high")
     monkeypatch.setenv("PF_CHAINS", "10")
     monkeypatch.setenv("PF_CHANGES", "10")
     monkeypatch.setenv("PF_SIZE_TAG", "-c10x10")  # campaign.slurm.sh's
     c = cm.Campaign(real, pf_runs=tmp_path / "b")
     s = c.settings
     assert (s["prefix"], s["n_fresh"], s["top_k"], s["parallel"], s["generations"]) == (
-        "pfsi1-exp1-glm-5-3-c10x10", 10, 10, 10, 10)
+        "pfoc-exp1-glm-5-3-c10x10", 10, 10, 10, 10)
     monkeypatch.setenv("PF_CHAINS", "ten")
     with pytest.raises(cm.CampaignError, match="not a whole number"):
         cm.Campaign(real, pf_runs=tmp_path / "c")
@@ -410,7 +426,7 @@ def test_a_started_campaign_keeps_its_size(tmp_path, monkeypatch):
 
 
 def test_the_single_idea_files_require_high_on_a_model_with_efforts(tmp_path, monkeypatch):
-    real = Path(__file__).resolve().parents[1] / "policy_finder/campaigns/dais-single-exp2.yml"
+    real = Path(__file__).resolve().parents[1] / "policy_finder/campaigns/dais-one-change-exp2.yml"
     monkeypatch.setenv("PF_MODEL_TAG", "m")
     monkeypatch.setenv("PF_LLM_MODEL", "m/m")
     # a model with efforts whose job forgot REASONING_EFFORT: refused
