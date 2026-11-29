@@ -16,8 +16,8 @@
 #   I  a stalled server (requests running, its /metrics token counters frozen,
 #      /health still 200) is the server down, exit 3
 #   J  a busy server whose token counters move is not stalled
-# The fake common.sh has the real server_nodes, server_alive and
-# server_progress.
+# The fake common.sh has the real server_nodes, server_alive,
+# server_progress, log_tail, server_report and watch_server.
 #
 #   sbatch infra/dais/stages_selftest.slurm.sh
 #
@@ -64,7 +64,8 @@ serve_model() {
 wait_ready() { echo "ready after 0 s"; }
 SERVER_NODES="${SERVER_NODES:-1}"
 EOF
-  sed -n '/^server_nodes() {/,/^}/p; /^server_alive() {/,/^}/p; /^server_progress() {/,/^}/p' \
+  sed -n '/^server_nodes() {/,/^}/p; /^server_alive() {/,/^}/p; /^server_progress() {/,/^}/p
+    /^log_tail() {/,/^}/p; /^server_report() {/,/^}/p; /^WATCH_/p; /^watch_server() {/,/^}/p' \
     "$SRC/infra/dais/common.sh" >> "$T/repo/infra/dais/common.sh"
   cat > "$T/bin/curl" <<'EOF'
 #!/bin/bash

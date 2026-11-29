@@ -296,76 +296,9 @@ export PF_LLM_BASE_URL="$SERVER_URL" PF_LLM_API_KEY_FILE="$SERVER_KEY_FILE"
 export PF_LLM_CONTEXT="$MAX_MODEL_LEN"
 echo "served context $MAX_MODEL_LEN tokens"
 
-# server_report: vLLM's request counters (errors included) and its
-# preemptions (requests whose KV cache was dropped and recomputed), /health's
-# latency and its log's tail. A report: it never fails (a subshell without
-# errexit or pipefail, whatever grep finds).
-server_report() {
-  (
-    set +e +o pipefail
-    echo "-- model server at $(date +%T): $(server_alive && echo alive || echo DEAD)"
-    curl -s -m 20 -o /dev/null -w '   /health %{http_code} in %{time_total} s\n' \
-      -H "@$SERVER_AUTH_HEADER" "${SERVER_URL%/v1}/health"
-    curl -s -m 20 -H "@$SERVER_AUTH_HEADER" "${SERVER_URL%/v1}/metrics" 2>/dev/null \
-      | grep -E '^vllm:(request_success_total|num_requests_running|num_requests_waiting|generation_tokens_total|prompt_tokens_total|num_preemptions_total)' \
-      | sed 's/model_name="[^"]*"//; s/^/   metrics /'
-    echo "   vllm.log lines with error/exception: $(grep -ciE 'error|exception|traceback' "$PF_RUN/vllm.log")"
-    log_tail 3 "$PF_RUN/vllm.log" | cut -c1-300 | sed 's/^/   vllm.log | /'
-    for log in "$PF_RUN"/vllm.node*.log; do  # the workers' (across nodes)
-      [ -f "$log" ] || continue
-      echo "   $(basename "$log") lines with error/exception: $(grep -ciE 'error|exception|traceback' "$log")"
-      tail -2 "$log" | cut -c1-300 | sed "s/^/   $(basename "$log") | /"
-    done
-  ) || true
-}
-
-# the server watch: every 30 s the server's processes must be alive (the head
-# and, across nodes, each worker's srun) and /health answer 200; after 4
-# failures in a row (2 minutes) it marks the server down and kills every process of the job (kill_job_children.py), so that the running
-# versions stop as lost, resumable, rather than burning their agents' attempts
-# on a dead endpoint; the stage then fails and the job exits non-zero.
-# A stalled server counts as down at once: requests running but neither a
-# prompt nor a generated token counted in WATCH_STALLS checks in a row (vLLM's
-# /metrics, server_progress). /health alone misses it: the API server answers
-# 200 for minutes after its engine died (job 1000214: engine dead at 13:01:33,
-# noticed at 13:07:54).
+# the server watch (common.sh watch_server): its flag file; its settings,
+# WATCH_INTERVAL, WATCH_FAILS and WATCH_STALLS, are common.sh's
 SERVER_DOWN="$PF_RUN/server_down"
-WATCH_INTERVAL="${WATCH_INTERVAL:-30}"
-WATCH_FAILS="${WATCH_FAILS:-4}"
-WATCH_STALLS="${WATCH_STALLS:-2}"
-watch_server() {
-  local bad=0 stalled=0 last="" now running
-  while sleep "$WATCH_INTERVAL"; do
-    now=$(curl -s -m 20 -H "@$SERVER_AUTH_HEADER" "${SERVER_URL%/v1}/metrics" 2>/dev/null \
-      | server_progress)
-    running=${now%% *}
-    if (( running > 0 )) && [ "${now#* }" = "${last#* }" ]; then
-      stalled=$(( stalled + 1 ))
-    else
-      stalled=0
-    fi
-    last="$now"
-    if (( stalled >= WATCH_STALLS )); then
-      echo "[$(date +%T)] model server stalled: $running requests running, no prompt" \
-        "or generated token in $(( stalled * WATCH_INTERVAL )) s"
-      bad="$WATCH_FAILS"
-    elif server_alive && [ "$(curl -s -m 20 -o /dev/null \
-        -w '%{http_code}' -H "@$SERVER_AUTH_HEADER" "${SERVER_URL%/v1}/health")" = 200 ]; then
-      bad=0
-    else
-      bad=$(( bad + 1 ))
-      echo "[$(date +%T)] model server check failed ($bad/$WATCH_FAILS)"
-    fi
-    if (( bad >= WATCH_FAILS )); then
-      echo "[$(date +%T)] FATAL: the model server is down: stopping every process" \
-        | tee "$SERVER_DOWN"
-      # first the kill (the versions stop as lost), then the report
-      python3 "$PF_HERE/kill_job_children.py" || true
-      server_report
-      return 0
-    fi
-  done
-}
 watch_server &
 WATCH_PID=$!
 BG_PIDS+=("$WATCH_PID")
