@@ -70,10 +70,102 @@ model, kwargs, argv = sys.argv[1], json.loads(sys.argv[2]), sys.argv[3:]
 args = make_arg_parser(FlexibleArgumentParser()).parse_args(["--model", model, *argv])
 fields = EngineArgs.__dataclass_fields__
 engine = {k: v for k, v in vars(args).items() if k in fields and k != "model"}
-engine.update(kwargs, load_format="dummy", enforce_eager=True)
+engine.update({"load_format": "dummy", "enforce_eager": True})
+engine.update(kwargs)  # a variant may override both (enforce_eager False: graphs)
+
+# ENGINE_AGENTS=<agents>,<seconds>: staggered agents on the async engine, as
+# a server sees them: each extends its own context turn by turn (its output
+# and 500-4000 new tokens), pausing 0-3 s between turns, so prefills of some
+# interleave with decodes of others; stops at the deadline or on an error.
+import os
+if os.environ.get("ENGINE_AGENTS"):
+    import asyncio, random, time
+    from vllm.engine.arg_utils import AsyncEngineArgs
+    from vllm.v1.engine.async_llm import AsyncLLM
+    n, seconds = (int(x) for x in os.environ["ENGINE_AGENTS"].split(","))
+    stats = {"turns": 0, "prompt": 0, "cached": 0, "generated": 0, "longest": 0}
+
+    async def agent(eng, i, deadline):
+        rng = random.Random(i)
+        ctx = [rng.randrange(1000, 150000) for _ in range(rng.randrange(13000, 80000))]
+        turn = 0
+        while time.time() < deadline:
+            params = SamplingParams(max_tokens=rng.randrange(50, 700), ignore_eos=True)
+            final = None
+            async for out in eng.generate({"prompt_token_ids": list(ctx)}, params,
+                                          f"a{i}-t{turn}"):
+                final = out
+            stats["turns"] += 1
+            stats["prompt"] += len(ctx)
+            stats["cached"] += final.num_cached_tokens or 0
+            stats["generated"] += len(final.outputs[0].token_ids)
+            ctx.extend(final.outputs[0].token_ids)
+            ctx.extend(rng.randrange(1000, 150000)
+                       for _ in range(rng.randrange(500, 4000)))
+            stats["longest"] = max(stats["longest"], len(ctx))
+            turn += 1
+            await asyncio.sleep(rng.uniform(0, 3))
+
+    async def report(t0, deadline):
+        while time.time() < deadline:
+            await asyncio.sleep(60)
+            print(f"agents at {time.time() - t0:.0f} s: {json.dumps(stats)}",
+                  flush=True)
+
+    async def main():
+        eng = AsyncLLM.from_engine_args(AsyncEngineArgs(model=model, **engine))
+        t0 = time.time()
+        deadline = t0 + seconds
+        try:
+            await asyncio.gather(report(t0, deadline),
+                                 *(agent(eng, i, deadline) for i in range(n)))
+        except Exception as e:
+            print(f"ENGINE DEAD after {time.time() - t0:.0f} s: "
+                  f"{type(e).__name__}: {e}", flush=True)
+            raise
+        finally:
+            print(f"agents done after {time.time() - t0:.0f} s: {json.dumps(stats)}",
+                  flush=True)
+            eng.shutdown()
+
+    asyncio.run(main())
+    sys.exit(0)
+
 llm = LLM(model=model, **engine)
 out = llm.generate(["Hello"], SamplingParams(max_tokens=2))
 print("generated", repr(out[0].outputs[0].text), flush=True)
+
+# ENGINE_LOAD=<rounds>,<sequences>: an agent-like load. Every sequence has a
+# long context (13k to 80k tokens, not block-aligned) and each round extends
+# its previous prompt and output by a few thousand tokens, so prefix-cache
+# hits, chunked prefills and decodes run in the same batches.
+import os, random
+load = os.environ.get("ENGINE_LOAD")
+if load:
+    rounds, n = (int(x) for x in load.split(","))
+    rng = random.Random(0)
+    prompts = [[rng.randrange(1000, 150000)
+                for _ in range(rng.randrange(13000, 80000))] for _ in range(n)]
+    import time
+    for r in range(rounds):
+        t0 = time.time()
+        outs = llm.generate([{"prompt_token_ids": p} for p in prompts],
+                            SamplingParams(max_tokens=rng.randrange(50, 700),
+                                           ignore_eos=True))
+        dt = time.time() - t0
+        prompt = sum(len(p) for p in prompts)
+        cached = sum(o.num_cached_tokens or 0 for o in outs)
+        gen = sum(len(o.outputs[0].token_ids) for o in outs)
+        print(f"load round {r + 1} timing: {dt:.1f} s, prompt {prompt} tokens "
+              f"({cached} cached, {prompt - cached} computed: "
+              f"{(prompt - cached) / dt:.0f} computed prompt tokens/s), "
+              f"{gen} generated", flush=True)
+        for p, o in zip(prompts, outs):
+            p.extend(o.outputs[0].token_ids)
+            extra = rng.randrange(500, 4000)
+            p.extend(rng.randrange(1000, 150000) for _ in range(extra))
+        print(f"load round {r + 1}/{rounds}: {n} sequences, contexts up to "
+              f"{max(len(p) for p in prompts)} tokens", flush=True)
 """
 
 
@@ -101,7 +193,8 @@ def main():
         lines = log.read_text().splitlines()
         info = [ln for ln in lines if any(k in ln for k in (
             "block size", "KV cache layout", "Padding mamba", "kv lcm block",
-            "GPU KV cache size", "generated"))]
+            "GPU KV cache size", "generated", "load round", "Assertion",
+            "device-side assert", "agents ", "ENGINE DEAD"))]
         for ln in info[-6:]:
             print("   ", ln[-230:])
         if rc == 0:

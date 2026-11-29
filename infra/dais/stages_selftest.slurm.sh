@@ -14,7 +14,11 @@
 #   G  a server across 2 nodes (SERVER_NODES) in a job of 1 fails at once
 #   H  across 2 nodes, a worker that dies during a stage is the server down,
 #      exit 3; at the end no process of the server is left
-# The fake common.sh has the real server_nodes and server_alive.
+#   I  a stalled server (requests running, its /metrics token counters frozen,
+#      /health still 200) is the server down, exit 3
+#   J  a busy server whose token counters move is not stalled
+# The fake common.sh has the real server_nodes, server_alive and
+# server_progress.
 #
 #   sbatch infra/dais/stages_selftest.slurm.sh
 #
@@ -61,12 +65,17 @@ serve_model() {
 wait_ready() { echo "ready after 0 s"; }
 SERVER_NODES="${SERVER_NODES:-1}"
 EOF
-  sed -n '/^server_nodes() {/,/^}/p; /^server_alive() {/,/^}/p' \
+  sed -n '/^server_nodes() {/,/^}/p; /^server_alive() {/,/^}/p; /^server_progress() {/,/^}/p' \
     "$SRC/infra/dais/common.sh" >> "$T/repo/infra/dais/common.sh"
   cat > "$T/bin/curl" <<'EOF'
 #!/bin/bash
-# /health: 200 while the fake server lives; anything else: nothing
+# /health: 200 while the fake server lives; /metrics: the file
+# $STUB_RUN/metrics if a scenario wrote one; anything else: nothing
 for a in "$@"; do
+  if [[ "$a" == */metrics ]]; then
+    cat "$STUB_RUN/metrics" 2>/dev/null
+    exit 0
+  fi
   if [[ "$a" == */health ]]; then
     if kill -0 "$(cat "$STUB_RUN/server.pid")" 2>/dev/null; then echo -n 200; else echo -n 000; fi
     exit 0
@@ -187,6 +196,22 @@ for f in "$T/scratch/run/server.pid" "$T/scratch/run/worker1.pid"; do
 done
 [ "$left" = 0 ] && echo "PASS H no process of the server left" \
   || { echo "FAIL H: $left server processes left"; fails=$((fails + 1)); }
+
+metrics() {  # metrics <running> <generated>: what the fake server's /metrics shows
+  printf 'vllm:num_requests_running{model_name="m"} %s\nvllm:prompt_tokens_total{model_name="m"} 1000\nvllm:generation_tokens_total{model_name="m"} %s\n' \
+    "$1" "$2" > "$T/scratch/run/metrics.tmp" && mv "$T/scratch/run/metrics.tmp" "$T/scratch/run/metrics"
+}
+
+make_tree
+( sleep 2; metrics 3 500 ) &
+run_job I "run scored 20 20 a.yml
+run scored 20 20 b.yml" STUB_SECONDS=60
+expect I 3 $? "model server stalled: 3 requests running" "campaign b: start"
+
+make_tree
+( g=0; for _ in $(seq 40); do sleep 0.25; g=$((g + 7)); [ -d "$T/scratch/run" ] && metrics 3 "$g"; done ) &
+run_job J "run scored 20 20 a.yml" STUB_SECONDS=8
+expect J 0 $? "campaign a: driver exit 0" "stalled|model server is down"
 
 echo "$fails failure(s)"
 [ "$fails" = 0 ]

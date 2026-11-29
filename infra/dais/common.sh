@@ -521,6 +521,18 @@ server_alive() {
   done
 }
 
+# server_progress: vLLM's /metrics text on stdin; prints "<requests running>
+# <prompt tokens> <generated tokens>", summed over the metrics' labels (0
+# where a metric is missing). Two readings with requests running and the
+# same token counts mean the engine made no progress in between
+# (campaign.slurm.sh's server watch).
+server_progress() {
+  awk '/^vllm:num_requests_running[{ ]/ {r += $NF}
+       /^vllm:prompt_tokens_total[{ ]/ {p += $NF}
+       /^vllm:generation_tokens_total[{ ]/ {g += $NF}
+       END {printf "%d %.0f %.0f\n", r, p, g}'
+}
+
 # wait_ready <timeout s>: until OUR server answers: /v1/models lists $MODEL
 # with our key and refuses a request without it (401), so another job's
 # server on the same port cannot pass. Prints the load time. Across nodes the
