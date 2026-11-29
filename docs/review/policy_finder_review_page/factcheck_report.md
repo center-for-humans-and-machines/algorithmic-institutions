@@ -1,0 +1,76 @@
+# Fact-check of the policy-finder review page
+
+**Verdict: ready for the owner after corrections.** None of the corrections overturns an item, but several statements about the Opus comparison and the campaign files are wrong as written.
+
+I checked the page as rebuilt at 11:52 (`annotations.yml`, 71,850 bytes). The files changed while I worked: three code-book items on the coder's instructions were added. Sections 1 to 3 did not change.
+
+- **Sections 1 to 3:** 38 items checked against both refs. 23 are correct as written; 15 need a correction, six of them wording only.
+- **Section 4:** the category, feature, precedence and tie-break texts are generated from the report by the build, so they match it word for word. Of the non-definition annotations, two need a small correction.
+- **Sample:** 60 entries, composition as stated (DeepSeek exp2 13/14/13, DeepSeek exp1 3/4/3, GLM exp2 2/2/1, GLM exp1 2/1/2, one forced FIRST). I checked all 60, not five: label, secondary, base, justification, idea, paper, scores, feature flags of version and base, note text and rule diff all agree with `coded_versions.tsv`, `rule_features.tsv` and the copies under `idea/`.
+
+## Corrections
+
+| Item | Sentence | What is wrong | Proposed sentence |
+|---|---|---|---|
+| `unchanged-defs` | "Free-mode open-weight agents therefore received exactly Opus's definition text, apart from the one tool-name edit above." | False for exp2. The Opus exp2 reference lineages (`origin/policy-finder/pf-20261104-*`, tip `3ba3a1c9`, 4 Nov) carry blob `850c4e6c`; the head has `89dd7f97`, five lines longer (commit `804a70af`). The exp1 lineages (`pf-20261105-*`) match the head. | "The five definitions did not change since the baseline. Opus's exp1 campaign used the same text. Opus's exp2 campaign ran on 4 Nov, before the baseline: its definition lacks five lines that tell the agent to create tensors on `c.device`." |
+| `tail-rule` | "set in every DeepSeek, GLM and Hy4 real campaign and the shared single-idea files" | `dais-dsv41-exp1/2.yml` (the first DeepSeek pair) has no tail rule and no lineage scheduling. Kimi's files set it too. | "Set in `dais-dsv41h-*`, `dais-glm53-*`, `dais-hy4h-*`, `dais-kimi-*` and `dais-single-exp1/2.yml`; not in the first DeepSeek pair (`dais-dsv41-*`) or the Qwen files." |
+| `no-pruning` | "the open-weight campaign files set `top_k` equal to `n_fresh` (...), so no lineage is dropped, together with `scheduling: lineages`" | `dais-dsv41-*` and `dais-qwen2-*` do not prune but keep generation scheduling. | "... so no lineage is dropped. The `dsv41h`, GLM, Hy4, Kimi and single-idea files also set `scheduling: lineages`." |
+| `no-pruning`, `comparable` | "It is exact only if a lineage's path does not depend on the others (my inference: under shared agent slots and the tail rule it is an approximation)." | Partly settled by the code. Which four lineages a `top_k 4` campaign iterates is exact (`top_lineages` docstring). An agent gets nothing from other lineages (`campaign.py` docstring). The one coded departure is the tail rule, which the plan says does not spare the four. | "The choice of the four lineages is exact, and an agent never sees another lineage. The tail rule can cut one of the four before its last generation; the tool lists this (`cut_lineages`). For DeepSeek none of the four was cut (plan). Server load from running 12 lineages instead of 4 could cost attempts; not measured." |
+| `models` | "Every real campaign file sets `reasoning_effort: high`" | `dais-dsv41-exp1/2.yml` and all Qwen files set none. | "The `dsv41h`, GLM, Hy4, Kimi and shared single-idea files set `reasoning_effort: high`; the first DeepSeek pair and the Qwen files set none." |
+| `models` | "so 'high for every model' is a step below the profile default for three of them" | True for the job default in the profile. But the DeepSeek profile itself says "high 75 (the model's own default)", and the plan says the same. Both the inventory and the profile are right; they name different defaults. | "The job default in the profile is max for DeepSeek, GLM and Kimi. The model's own default is high for DeepSeek and Hy4 and max for GLM and Kimi, so high is one step below the model's default for GLM and Kimi only." |
+| `models` | table "generated from the code"; "the output limit per step is ours for Hy4 and Kimi" | The table shows the head. Hy4's runs so far used output 32,768 and context 262,144 (`LOCAL_MODELS` comment, plan on `main`). GLM's 65,536 is also our choice, within the card's 64K to 128K. | Add: "The table shows the current code. Hy4's runs so far ran with an output limit of 32,768 and a context of 262,144. The output limits of GLM, Hy4 and Kimi are our choices." |
+| `opencode-success` | "discarded-but-valid rules are not reported anywhere in the results" | Too strong. `campaign_check.py` counts attempts failed at the output limit, on overflow and in loops, lists "versions lost with a limit stop" and writes them with `--json-out`; the plan says such versions are rerun with a higher cap. Not recorded: whether the discarded attempt had a valid rule (only a log line), and nothing of this is in `reevaluate.py`'s output. | "The limit report of `campaign_check.py` counts these attempts, and the plan reruns a version lost to a limit with a higher cap. Whether a discarded attempt had written a valid rule is only in the log, and the re-evaluation shows none of it." |
+| `failed-attempts` | "never other lineages, the campaign file, the check scripts or the reference managers' results" | The agent is given reference sims: `plots/simulation/25_LEVIN_run1_ah_zero_pairings_batched/` (exp2, `ah` and `zero`) and `29_EXP1_reference/` (exp1). | "... never other lineages, the campaign file or the check scripts. Of other managers it gets only the reference sims its definition names (`ah` and never punishing in exp2)." |
+| `attempts` | "I did not find a stated reason for 3 rather than 2; my inference is the higher failure rate ..." and "no comment in the code gives it" | There is a comment at the constant: "A failed run counts, rate limits included: the Claude plan's limit handling (usage.py) is for harness claude only" (commit `c10ffbcd`, 27 Nov, when the endpoint was OpenRouter). No text says why 3. The failure-rate motive stays a guess. | "No text says why 3. The comment at the constant says that on OpenCode every failed run counts, rate limits included, while on Claude a hit of the account limit does not count." |
+| `rule-crash` | "On Raven (Opus) such a version failed at `sweep_fetch` as an infrastructure failure" | At the baseline nothing classified failures; `campaign_check.py` is new. The version failed with "wrote no sweep.json in 2 jobs". The shown hunk also lacks `_rule_code_error`, which holds the local-backend condition. | "Before, and still on Raven, such a version fails at `sweep_fetch` with 'wrote no sweep.json'; nothing there says whose failure it is." Add the hunk of `def _rule_code_error`. |
+| `not-counted` | "in `campaign_check.failure` a single endpoint-like error in **any** of a version's attempts marks the whole failure as not the agent's" | True in the code, but on DAIS a failed run that matches the pattern is moved to `endpoint_runs` in `agent_apptainer.finish` and never enters `agent_runs`, so this clause can only apply to OpenRouter runs. The stronger rule is missing: `endpoint_trouble` excuses any failed run, whatever its cause, when the model server is unhealthy afterwards. | "On DAIS the excuse is made earlier: a failed run is not counted when its errors match the pattern, or when the model server is down after the run, whatever the run's own cause. The version then stops and is resumed with its attempts intact." |
+| `rejected-note-is-attempt` | "up to the attempt limit (item 5)"; "Why (commit `815abdbb`): ... retrying gives the model another chance" | Attempts is item 6. The commit message states the change, not a reason. | "(item 6)"; "The commit states the change only; the reason is my reading." |
+| `def-notes`, `def-frontmatter` | "the grep check of the headings now expects five"; "listed so that every line of the diff is accounted for"; "present in most notes but not guaranteed" | Two hunks of the definition diff are shown nowhere: step 6 (`@@ -181`, the five headings) and `@@ -204`. In the local copies all 984 coded notes carry `Justification`, `Claim` and `Expected`. | Add the two hunks to `def-notes`. "All 984 coded notes have these three lines, but the check does not require them." |
+| `note-check-loosened` | "PR #246's first check required ..." | `176ad254` is a merge of 27 Nov, not the PR's first version (`9256d3c1` has another check). The diff is right: the file is identical at `176ad254` and `4d05c60c^`. | "The check as it stood until `4d05c60c` required ..." |
+| `one-change-not-enforced` | "The acceptance check of a single-idea version reads only the `## Change` section of the notes" | The check also tests headings, write paths and `validate-rule`. | "For the one-change requirement, the check reads only the `## Change` section." |
+| `def-exp1` | "what remains are the names and descriptions, 'pool' becoming 'score', the instance-file sentence, and the list of what an idea may depend on" | The block also shows the removed step 1, worded differently in the exp1 source, and one re-wrapped sentence. | Add: "and the removed study-the-data step, which was worded for exp1." |
+| `cat-select` | "the coders' version lists 'exemptions (e.g. timed-out or top contributors)' under SELECT, while the report's table and a tie-break put ... under REF" | The overlap is real but is inside the coders' own text: tie-break note 4 belongs to it and settles the peer-mean case. All peer-mean exemptions in `coded_versions.tsv` are coded REF (for example DeepSeek exp2 chain 4 v15, exp1 chain 8 v15). | "The SELECT bullet and tie-break note 4 overlap. The coding followed the note: exemption at or above the peer mean is REF. Open: exemptions by rank or by an absolute level." |
+| `cat-time` | "TIME has the highest new-best rate in every campaign" | FIRST is higher (91% and 74% for DeepSeek). | "... the highest new-best rate after the mechanical FIRST." |
+
+## The ten least-sure items
+
+1. **Three attempts per version:** the numbers are true; the reason cannot be settled. Reword as in the table.
+2. **No pruning and the comparable subset:** settled in part, as in the table. Which lineages GLM's tail rule cut is not in the repository.
+3. **Fresh seeds, slices and their number:** true for default sizes. The reference report says slice j is seed 100,000 + 2j and that the defaults give an open-model campaign "the reference rules' games"; `check_resume` says slice j's seeds do not depend on K. The open-weight final configs are on DAIS only, so say "for campaigns run at the default sizes".
+4. **The objective did not change:** true; the diff over `src/aimanager/simulation`, `configs`, `generate_sim_config.py` and `merge_sweeps.py` is empty, and real stages use the default episode counts. The remark on attracting members is a correct reading of `against_anchor` (group sum; `members` is tracked).
+5. **A rule that crashes:** true for the local backend; correct the Raven sentence.
+6. **Failures that do not count:** true; add the server-down rule and the DAIS nuance.
+7. **Sampling and effort:** two sentences false, one incomplete, as in the table.
+8. **SELECT:** a real overlap in wording, settled in practice in favour of REF.
+9. **"I found no tool that does this review":** true as far as a search of both branches goes. Nothing checks references or the one-run rule. Transcripts are kept, and the only automatic review of them is the network audit. Say "apart from the network audit".
+10. **Rounded, compacted, sorted copies:** true, for every campaign. Add: parameter values are rounded too, and a file still over 50 KB loses its lowest points when read (the build prints a warning).
+
+## Tags and hunks
+
+- **Tags:** all correct at the level the page uses. `rule-crash`, `not-counted`, `loop-time` and `tail-rule` depend on the backend or the campaign file, not on the model; a Claude campaign on DAIS would get them too. `finished` is tagged "every run", but the new state only arises under the tail rule.
+- **Hunks:** the only gaps are `rule-crash` and `def-notes`, as in the table.
+
+## Missing
+
+- **The baseline is not what the Opus exp2 campaign ran.** `pf-20261104` ran on 4 Nov; the baseline is 26 Nov. Between the lineage tip and the baseline the pipeline and simulator files differ by about 900 lines (`git diff --stat origin/policy-finder/pf-20261104-12 324293f1`). The reference report shows the simulator changes are neutral for the four bar rules, and the attempt limit was already 2. The intro should say that "unchanged since the baseline" is not "as Opus ran" for exp2.
+- **The reference sims the agents read were recreated on DAIS.** The plan lists it under known differences: "same config and seed, different draws". This is agent input and is not on the page.
+- **The seed note.** `scripts/policy_finder/seeds/single_idea.md` is every chain's version 1 notes. Its last line names five dimensions ("the contributions, the round, the switch decisions, the group or the other manager"). The page shows only the seed rule.
+- **A retry repeats the one analysis.** Each retried attempt starts from a fresh export and may run its one script on the real data again and choose another change. "One run" holds per attempt, not per version.
+- **The tab 5 check is not blind and not proportional.** The reviewer sees the AI's label, and the draw goes round the categories (SELECT is 6 of 60 against about 4% of changes). Its agreement rate cannot be set beside kappa 0.97 or read as a rate for the whole coding. The page should say so.
+
+## Items to drop or fold
+
+- **Drop `sweep-parts`:** job splitting; the annotation itself says low priority.
+- **Drop `def-frontmatter`:** fold its one sentence into `opencode-copy`.
+- **Fold `zero-param-fit` into `zero-params`.**
+- **Fold `rule-crash` and the loop guard of `loop-time` into `opencode-success` and `not-counted`.** They change failure counts, not scores.
+- **Shorten the box on Raven GPUs and DAIS CPUs to one sentence.** It is the cluster delta the owner excluded; keep only that the full-power comparison is pending. Its numbers are correct.
+
+## Not checked
+
+- **Anything only on DAIS:** no open-weight lineage branch is on origin. So not the campaigns' final configs, K, tail cuts, transcripts, or whether the notes under `idea/` equal the originals.
+- **`coder_instruction.md`:** it is not in the repository; I cannot confirm it is the text as sent.
+- **Opus's reasoning effort and time limit in the reference runs:** not recorded; the baseline command sets neither.
+- **The rendered page:** I read the data embedded in `index.html`, not the page in a browser.
+
+Files: `/private/tmp/claude-501/-Users-levinb-repros-algorithmic-institutions/112a61e7-b8e1-4816-9a32-2d6666c370a7/scratchpad/review_page/annotations.yml` (not edited). My working copies are in `/private/tmp/claude-501/-Users-levinb-repros-algorithmic-institutions/112a61e7-b8e1-4816-9a32-2d6666c370a7/scratchpad/fc/`. The repository was only read; no worktree was made.
