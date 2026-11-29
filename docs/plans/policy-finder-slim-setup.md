@@ -54,6 +54,10 @@ The four agent definitions (1,900 to 2,850 words each) are rebuilt from blocks: 
 
 About ten changes currently reach a Claude campaign that sets none of the new options (listed in PR #262 and in the change inventory). Each is either moved behind the DAIS path or dropped, so that a Claude campaign on Raven runs the code of `324293f1` unless it opts in. A test compares the commands and files of a default Claude instance before and after.
 
+### No suggested ideas in the one-change instructions
+
+The one-change definitions as run list what an idea could be (what a contribution is compared with, how a shortfall becomes punishment, a cap, a dependence on the round, on the switch decisions, on a player's history, on the group or on the other manager), and the seed note lists dimensions too. The idea categories found by the coding mirror that list almost one to one, so the analysis of 29 November shows how agents searched a suggested space. Decision (Levin, 2026-11-29): the lists are removed; an idea is defined as "one mechanism with one reading" without examples, and the seed note's last sentence no longer names dimensions. Drafts: `docs/drafts/short_prompts/` on branch `policy-finder-short-prompts`. The zero-shot definitions never had the list.
+
 ## Open points
 
 - **Zero-shot size.** How many independent first rules per model and setting: the number of chains (10 or 20), or as many as the one-change mode scores in total. The second makes the comparison budget-matched; the first is the "first attempt" a reader expects. To be decided before the rerun.
