@@ -46,7 +46,7 @@ The four agent definitions (1,900 to 2,850 words each) are rebuilt from blocks: 
 | The "comparable" four-lineage subset, the 70% bar, the cross-fit | The comparison with Opus's free runs | Removed from the re-evaluation's output |
 | Free mode with generations and pruning on the open-weight path | The comparison with Opus | Not run; the campaign files go |
 | The tail rule and lineage scheduling as a setting | Compute saving | Removed; chains are independent by construction in the one-change mode |
-| Rounded and sorted copies of earlier results in the agent's export | Qwen's small context | Removed; agents read the files as the pipeline wrote them, as at the handover |
+| Rounded and sorted copies of earlier results in the agent's export | Qwen's small context | Kept on the open-weight path only (Levin, 2026-11-29): with a budget of tool calls, reading a long result file in pieces costs calls. Four significant digits, one design point per line, sorted by score. The handover path gives the files as the pipeline wrote them. |
 | The loop guard as a failure class | Qwen's loops | Kept as a stall limit only |
 | Dated stage files, one-off campaign files, the superseded DeepSeek set | Run history | Deleted; one stage file and one campaign file per mode and setting |
 
