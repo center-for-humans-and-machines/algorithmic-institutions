@@ -5,6 +5,9 @@ version >= 2 of every chain) and writes to plots/data_analysis/policy_finder_ide
   ideas_deepseek_exp2.{png,pdf}  counts and shares per generation, DeepSeek exp2 (main figure)
   ideas_all.{png,pdf}            shares per generation, every model x setting (small multiples)
   new_best_by_category.{png,pdf} share of versions per category that became their chain's new best
+  features_<model>_<setting>.{png,pdf}  share of chains whose rule contains each feature, by number of
+                                 changes: the chain's best rule so far (recorded score) and the rule just made
+                                 (from rule_features.tsv and chain_best_by_generation.tsv beside the coded table)
 Usage: python scripts/data_analysis/policy_finder_idea_clustering.py
 Report: docs/reports/policy_finder_idea_clustering.md
 """
@@ -102,3 +105,45 @@ axs[0].set_ylabel("share that became the chain's new best")
 fig.tight_layout()
 save(fig, "new_best_by_category")
 print("wrote", OUT)
+
+
+# (d) features contained in the rules (a state, not an event), from rule_features.tsv
+RF = pd.read_csv(TSV.parent / "rule_features.tsv", sep="\t")
+BEST = pd.read_csv(TSV.parent / "chain_best_by_generation.tsv", sep="\t")
+FEATS = ["REF", "SIZE", "TIME", "HIST", "SELECT", "SWITCH"]
+LINE = {**{f: CATS[f][1] for f in FEATS}, "SELECT": "#B8A400"}  # darker yellow for a thin line
+
+
+def feature_lines(ax, d, title):
+    d = d.assign(changes=d.generation - 1)
+    share = d.groupby("changes")[FEATS].mean()
+    n = d.groupby("changes").size()
+    ends = []
+    for f in FEATS:
+        if share[f].max() == 0:
+            continue
+        ax.plot(share.index, share[f], color=LINE[f], lw=2)
+        ends.append([share[f].iloc[-1], f])
+    ends.sort()
+    for i in range(1, len(ends)):  # keep direct labels at least 0.045 apart
+        ends[i][0] = max(ends[i][0], ends[i - 1][0] + 0.045)
+    for y, f in ends:
+        ax.text(share.index[-1] + 0.4, y, CATS[f][0], color=LINE[f], va="center", fontsize=7)
+    for x, k in n.items():
+        if x == n.index[-1] or k != n.iloc[0] and k != n.get(x - 1):
+            ax.text(x, 1.04, str(k), ha="center", fontsize=6, color="#555555")
+    ax.set_ylim(0, 1.08)
+    ax.set_xlim(-0.3, share.index[-1] + 0.3)
+    ax.set_xlabel("number of changes made")
+    ax.set_title(title, loc="left", fontsize=9, pad=12)
+
+
+for m, s in PANELS:
+    fig, axs = plt.subplots(1, 2, figsize=(10, 3.6), sharey=True)
+    sel = lambda t: t[(t.model == m) & (t.setting == s)]
+    feature_lines(axs[0], sel(BEST), "the chain's best rule so far (by recorded score)")
+    feature_lines(axs[1], sel(RF), "the rule made by that change")
+    axs[0].set_ylabel("share of chains whose rule contains it")
+    fig.suptitle(f"{m}, {s}: features the rules contain (number of chains shown where it drops)", x=0.01, ha="left", fontsize=10)
+    fig.tight_layout(w_pad=9)
+    save(fig, f"features_{m.split('-')[0].lower()}_{s}")

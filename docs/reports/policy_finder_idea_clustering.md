@@ -95,6 +95,57 @@ GLM-5.3 (10 generations)
 3. **The setting shapes the ideas.** With switching available, a quarter of all changes target it (24% DeepSeek, 25% GLM), mostly at the expense of player-history and selection ideas: in exp1, where switching does not exist, DeepSeek turns to player history (23% of all changes) and selection (11%).
 4. **DeepSeek and GLM differ mainly in how they modify.** GLM simplifies far more often (12% of exp2 changes and 23% in generations 7-11, vs 3% for DeepSeek exp2), typically by fixing a swept parameter at its fitted best or removing a dial; its changes are more often additions (41% add vs 30% for DeepSeek, which modifies 67% of the time). GLM's exp1 chains spend a third of all changes on timing (34% vs 16% for DeepSeek exp1) and almost none on reference standards (8% vs 18%).
 
+## Features contained in the rules
+
+The categories above describe the change made at a generation (an event). For the second version of the panel, `policy_finder_idea_clustering/rule_features.tsv` records, for every version including the seeds, which features its rule contains (a state): 0/1 columns REF, SIZE, TIME, HIST, SELECT, SWITCH and REF_FIXED. SIMPLIFY is not a feature. The table also has the recorded and re-evaluated scores and `is_chain_best_so_far_recorded`. `chain_best_by_generation.tsv` gives, per chain and generation, the best version so far by recorded score (the selection the search itself used) with its features.
+
+Feature definitions. A rule contains:
+- REF when its reference is more than a fixed constant: a peer mean, median or best, ratchets, blends with earlier rounds, a target that moves over the rounds, or an exemption at or above the peer mean. REF_FIXED is 1 - REF for every punishing rule (the seed has no reference), and the validation found no rule without a reference.
+- SIZE when the charge is not plain linear in the shortfall: convex or concave maps, per-player caps, group budgets, base rates, minimum charges, or a deadband the agent wrote into the mapping. A constant tolerance subtracted from the reference ("mean minus a tolerance") is counted as REF, not SIZE, as in the change scheme. Both forms are the same arithmetic, so a few rules are SIZE only because of how the agent framed them.
+- TIME when the charge depends on the round outside the switch-decision schedule: fades, cutoffs, front-loading, opening grace, a final-round zero, or a target that moves with the round.
+- HIST when the charge depends on the player's own earlier contributions or punishments.
+- SELECT when it has only-the-k-worst or rank rules, multipliers by the player's position in the group, or gates and multipliers on the group's state.
+- SWITCH when it depends on the switch-decision rounds or cycle, newcomers or tenure, group size, or the other group or manager. This is always 0 in exp1.
+
+Method: ancestry plus corrections. Each version inherits its base's features and gains its change's primary category. Its own rule was the source in these cases:
+- The seed-based first rules: each was read and set directly.
+- Removals and simplifications: the removed feature was dropped.
+- Modifications that replace a component of one category with another: the old feature was dropped. For example, switch-round relief replaced by an end-game taper drops SWITCH.
+- Secondary codes that add a second feature, such as a moving target that also adds TIME.
+
+To find the events to correct, crude regular-expression detectors on the rule code were run for each column (for example TIME: the code uses `t`; HIST: it reads `p` or earlier rounds of `c`). Every version where ancestry and detector started to disagree was read and settled by hand. The detectors are not used as the answer: they confuse switch-round tests with timing and previous-round peer means with history. DeepSeek exp1 was done by a forked copy of me with the same procedure.
+
+As a check, a stratified random sample of 40 versions per campaign group was drawn (DeepSeek exp2, DeepSeek exp1, both GLM campaigns together; about a third each from early, middle and late generations). All six columns were judged from the rule's `code:` block before looking at the ancestry values.
+
+| Sample (40 versions each) | REF | SIZE | TIME | HIST | SELECT | SWITCH | Cells wrong |
+|---|---|---|---|---|---|---|---|
+| DeepSeek exp2 | 0 | 1 | 0 | 0 | 0 | 1 | 2 of 240 |
+| DeepSeek exp1 | 2 | 4 | 0 | 0 | 1 | 0 | 7 of 240 |
+| GLM exp2 and exp1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 of 240 |
+
+All errors were fixed, and where a pattern lay behind them, along their whole lineage:
+- DeepSeek exp2: a change back from quadratic to linear charge that should drop SIZE; a "portable history" change, labelled switching, whose code has no switch dependence.
+- DeepSeek exp1: tolerance offsets counted as SIZE in one chain; rank-based forgiveness replaced in one chain without dropping SELECT; two references that went back to fixed.
+
+The check rows match the corrected table. Each version's base equals the best earlier version by recorded score in all 984 cases, which confirms the chain-best table.
+
+Share of chains whose final best rule (by recorded score) contains each feature, and share of chains in which some rule ever contained it:
+
+| Campaign | REF | SIZE | TIME | HIST | SELECT | SWITCH |
+|---|---|---|---|---|---|---|
+| DeepSeek exp2, final best (20 chains) | 85% | 70% | 95% | 40% | 5% | 80% |
+| DeepSeek exp2, ever tried | 100% | 100% | 100% | 100% | 50% | 100% |
+| DeepSeek exp1, final best (20) | 45% | 85% | 100% | 35% | 15% | - |
+| DeepSeek exp1, ever tried | 95% | 100% | 100% | 100% | 85% | - |
+| GLM exp2, final best (10) | 70% | 10% | 100% | 50% | 0% | 80% |
+| GLM exp2, ever tried | 90% | 70% | 100% | 90% | 0% | 100% |
+| GLM exp1, final best (10) | 40% | 30% | 100% | 20% | 10% | - |
+| GLM exp1, ever tried | 60% | 100% | 100% | 90% | 50% | - |
+
+1. **Every final rule has a timing component.** 95-100% of the final best rules contain one, nearly always an end-game fade or cutoff, often with front-loading. In exp2, most final rules also compare with a group-relative standard and react to switching: REF 85% and SWITCH 80% for DeepSeek, 70% and 80% for GLM.
+2. **Tried and dropped: player history and selection.** Every DeepSeek chain tried a history-dependent rule at some point, but only 35-40% of final best rules keep one. Selection and group-state rules were tried in 50% (exp2) and 85% (exp1) of DeepSeek chains and survive in 5% and 15%. This is the state-level counterpart of the low new-best rates of these change categories.
+3. **The settings and models differ in the reference and the charge shape.** In exp1 about half of final rules keep a fixed target (REF_FIXED 55% DeepSeek, 60% GLM), against 15% (DeepSeek) and 30% (GLM) in exp2. DeepSeek's final rules mostly have a non-linear or capped charge (70-85%); GLM's mostly do not (10-30%), although every GLM exp1 chain tried one.
+
 ## Figures
 
 `scripts/data_analysis/policy_finder_idea_clustering.py` draws from `policy_finder_idea_clustering/coded_versions.tsv` into `plots/data_analysis/policy_finder_idea_clustering/`:
@@ -102,6 +153,7 @@ GLM-5.3 (10 generations)
 - `ideas_deepseek_exp2.{png,pdf}`: the main figure, counts (top) and shares (bottom) per generation, with the number of chains on top of each bar.
 - `ideas_all.{png,pdf}`: the shares for all four model/setting combinations as small multiples.
 - `new_best_by_category.{png,pdf}`: per category, the share of versions that became their chain's new best.
+- `features_deepseek_exp2.{png,pdf}` (and `features_deepseek_exp1`, `features_glm_exp2`, `features_glm_exp1`): the share of chains whose rule contains each feature against the number of changes made. The left panel shows the chain's best rule so far by recorded score; the right panel shows the rule that change produced. One line per feature with direct labels. The share is over the chains still running, and their number is printed where it drops.
 
 ## What is not done
 
