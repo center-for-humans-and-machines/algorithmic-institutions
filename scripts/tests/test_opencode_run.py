@@ -112,7 +112,13 @@ def test_a_limit_is_no_failure(ended):
 @pytest.mark.parametrize("summary, timed_out, overflow, loop, ended", [
     (GOOD, False, None, None, "finished"),
     ({**GOOD, "final_error": {"name": "APIError"}}, False, None, None, "error"),
-    ({**GOOD, "tool_budget": {"ended": True}}, True, None, {"x": 1}, "tool_budget"),
+    ({**GOOD, "tool_budget": {"ended_verified": True}}, True, None, {"x": 1},
+     "tool_budget"),
+    # a forged state file: `ended` without the calls in the event stream
+    ({**GOOD, "tool_budget": {"ended": True}}, False, None, None, "finished"),
+    # an endpoint error at the end, after an unrecovered overflow
+    ({**GOOD, "final_error": {"name": "APIError"}}, False, {"recovered": False}, None,
+     "error"),
     (GOOD, True, None, {"x": 1}, "loop_guard"),
     (GOOD, True, {"recovered": False}, None, "time_limit"),
     ({**GOOD, "final_error": {"name": "ContextOverflowError"}}, False,
@@ -146,6 +152,13 @@ FAKE = r'''#!/usr/bin/env python3
 import json, os, sys, time
 mode = os.environ["FAKE_MODE"]
 key = os.environ.get("OPENROUTER_API_KEY", "")
+state = os.environ.get("PF_TOOL_BUDGET_STATE")
+if sys.argv[1] == "run" and state and mode not in ("noplugin", "budget"):
+    # the plugin writes its state when it loads
+    json.dump({"budget": int(os.environ["PF_TOOL_BUDGET"]), "calls": 0, "ended": False},
+              open(state, "w"))
+if sys.argv[1] == "run" and mode == "noplugin":
+    mode = "ok"
 if sys.argv[1] == "run" and mode == "replay":  # a real run's events, exit 1
     for line in open(os.environ["FAKE_EVENTS"]):
         print(json.dumps({**json.loads(line), "sessionID": "ses_1"}), flush=True)
@@ -623,12 +636,13 @@ def test_a_session_ended_at_the_tool_budget_is_a_normal_end(fake, capsys, monkey
                                                             tmp_path):
     run, out, repo, data = fake
     monkeypatch.setenv("FAKE_PROMPT", str(tmp_path / "prompt.txt"))
-    assert run("budget", "--tool-budget", "3", "--tool-warn", "1") == 0
+    assert run("budget", "--tool-budget", "3", "--tool-warn", "1", "--budget-override") == 0
     s = _summary(capsys)
     assert s["failures"] == [] and not s["is_error"]
     assert s["tool_budget"]["ended"] and s["tool_budget"]["reached"]
     assert s["tool_budget"]["tool_events"] == 3 and s["opencode_exit_code"] == 1
-    assert s["ended_by"] == "tool_budget"
+    assert s["ended_by"] == "tool_budget" and s["tool_budget"]["ended_verified"]
+    assert s["tool_budget_override"] == {"budget": 3, "warn": 1}
     # the agent's prompt states the budget (prompts/core.md): nothing is added
     assert (tmp_path / "prompt.txt").read_text() == "Design."
 
@@ -636,9 +650,28 @@ def test_a_session_ended_at_the_tool_budget_is_a_normal_end(fake, capsys, monkey
 def test_the_budget_is_on_by_default_and_0_switches_it_off(fake, capsys):
     run, out, repo, data = fake
     assert run("ok") == 0
-    assert "no state" in _summary(capsys)["tool_budget"]["error"]  # the fake runs no plugin
-    assert run("ok", "--tool-budget", "0") == 0
+    s = _summary(capsys)
+    assert s["tool_budget"]["budget"] == oc.TOOL_BUDGET and s["failures"] == []
+    assert run("ok", "--tool-budget", "0", "--budget-override") == 0
     assert "tool_budget" not in _summary(capsys)
+
+
+def test_a_plugin_that_did_not_load_fails_the_run(fake, capsys):
+    """No state file from the plugin: the session ran without its budget."""
+    run, out, repo, data = fake
+    (out / oc.TOOL_BUDGET_STATE).parent.mkdir(parents=True, exist_ok=True)
+    (out / oc.TOOL_BUDGET_STATE).write_text('{"ended": true}')  # an old one goes
+    assert run("noplugin") != 0
+    s = _summary(capsys)
+    assert any("plugin did not load" in f for f in s["failures"])
+
+
+@pytest.mark.parametrize("flags", [("--tool-budget", "50"), ("--tool-warn", "5"),
+                                   ("--tool-budget", "x")])
+def test_a_budget_other_than_the_prompts_is_refused(fake, flags):
+    run, out, repo, data = fake
+    with pytest.raises(SystemExit):
+        run("ok", *flags)
 
 
 PLUGIN = Path(__file__).resolve().parents[1] / "policy_finder/opencode_plugins/tool-budget.js"
