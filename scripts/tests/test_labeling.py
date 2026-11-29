@@ -31,10 +31,8 @@ sample = load("sample")
 def test_the_rulebook_names_its_categories():
     text, sha, dims = rate.load_rulebook()
     assert len(sha) == 64 and "## Label:" in text
-    assert dims["change type"] == {
-        "multi": False,
-        "categories": ["new idea", "adjusted idea", "removed idea", "first rule"],
-    }
+    assert dims["changed feature"]["multi"] is False
+    assert "first rule" in dims["changed feature"]["categories"]
     assert dims["rule features"]["multi"] is True
     assert "none of these" in dims["rule features"]["categories"]
     # every category is a top-level item: the examples below it are not

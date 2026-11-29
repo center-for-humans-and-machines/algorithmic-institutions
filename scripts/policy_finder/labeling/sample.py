@@ -1,7 +1,7 @@
 """A stratified random sample of labelled versions for the human check.
 
     python sample.py --labels labels.csv --versions versions.jsonl
-        --out sample.json [--dimension "change type"] [--per-stratum 2] [--seed 0]
+        --out sample.json [--dimension "changed feature"] [--per-stratum 2] [--seed 0]
 
 Strata: the model that wrote the version (origin_model), its mode, and its
 majority label of --dimension (default: the rulebook's first choose-one
