@@ -2,13 +2,12 @@
 # Exercise campaign.slurm.sh's stages loop with stubbed commands (no GPU, no
 # model, no agents): a fake common.sh (server = a sleep process), curl,
 # nvidia-smi, taskset, cpu_slots.py, preflight.py, campaign.py,
-# campaign_check.py and reevaluate.py; the real kill_job_children.py. In a
+# and campaign_check.py; the real kill_job_children.py. In a
 # Slurm job, because the server watch kills every process of the job's
 # cgroup but its own. Scenarios:
-#   A  two healthy stages (one with a re-evaluation, one with finished/10)
+#   A  two healthy stages (one with finished/10)
 #   B  a failing first stage: the job stops there, exit 1
 #   C  the server dies during a stage: the watch kills the campaign, exit 3
-#   D  a re-evaluation already done is skipped; a partial one moved aside
 #   E  a kill test whose campaign ends before any agent ran fails at once
 #   F  a kill test done in an earlier job (its marker) is skipped
 #   G  a server across 2 nodes (SERVER_NODES) in a job of 1 fails at once
@@ -100,12 +99,6 @@ sys.exit(1 if os.environ.get("STUB_FAIL", "-") in name else 0)
 EOF
   echo 'import sys; print("check", sys.argv[1:]); sys.exit(0)' \
     > "$T/repo/infra/dais/campaign_check.py"
-  cat > "$T/repo/infra/dais/reevaluate.py" <<'EOF'
-import os, sys
-os.makedirs(sys.argv[2], exist_ok=True)
-open(os.path.join(sys.argv[2], "summary.json"), "w").write('{"improvement": 1}\n')
-print("reevaluated", sys.argv[1:])
-EOF
   chmod +x "$T/bin"/*
 }
 
@@ -131,20 +124,11 @@ expect() {  # expect <name> <exit code> <got> <grep pattern> [<absent pattern>]
 make_tree
 run_job A "run scored 20 20 a.yml
 # a comment
-run finished/10 default default b.yml:2 c.yml"
-expect A 0 $? "re-evaluation exit 0" "stage .* failed"
+run finished/10 default default b.yml c.yml"
+expect A 0 $? "campaign c: driver exit 0" "stage .* failed"
 grep -q -- "'--min-first-scored', '10', '--no-endpoint-runs'" "$T/A.log" \
   && echo "PASS A passes finished/10 to the check" \
   || { echo "FAIL A: no --min-first-scored"; fails=$((fails + 1)); }
-
-make_tree  # a setting with a reference list re-evaluates with it
-mkdir -p "$T/repo/infra/dais/references"
-echo "zero: null" > "$T/repo/infra/dais/references/exp2.yml"
-printf 'prefix: r\nsetting: exp2\n' > "$T/repo/r.yml"
-run_job R "run scored 20 20 r.yml:2"
-grep -q "re-evaluation in 2 slices .*--references .*references/exp2.yml" "$T/R.log" \
-  && echo "PASS R the setting's references are passed" \
-  || { echo "FAIL R: no --references"; fails=$((fails + 1)); sed 's/^/     | /' "$T/R.log" | tail -15; }
 
 make_tree
 run_job B "run scored 20 20 a.yml
@@ -158,16 +142,6 @@ run scored 20 20 b.yml" STUB_SECONDS=60
 expect C 3 $? "the model server went down" "campaign b: start"
 grep -q "^kill .*campaign.py" "$T/C.log" && echo "PASS C killed the campaign" \
   || { echo "FAIL C: campaign not killed"; fails=$((fails + 1)); }
-
-make_tree
-mkdir -p "$T/scratch/pf_runs/reevaluate/a" "$T/scratch/pf_runs/reevaluate/b"
-echo '{}' > "$T/scratch/pf_runs/reevaluate/a/summary.json"
-run_job D "run scored 20 20 a.yml:2 b.yml:2"
-expect D 0 $? "campaign a: re-evaluation already done"
-ls -d "$T/scratch/pf_runs/reevaluate/b.partial."* >/dev/null 2>&1 \
-  && [ -f "$T/scratch/pf_runs/reevaluate/b/summary.json" ] \
-  && echo "PASS D partial moved aside, new result at the expected path" \
-  || { echo "FAIL D"; fails=$((fails + 1)); }
 
 make_tree
 run_job E "killtest 20 20 a.yml

@@ -34,12 +34,11 @@
 #
 # Stages: a file of lines, run in order behind one server, each only if the
 # one before succeeded (# starts a comment):
-#   run <expect> <sweep episodes> <final episodes> <campaign.yml>[:<slices>] ...
+#   run <expect> <sweep episodes> <final episodes> <campaign.yml> ...
 #       the campaigns at once; each checked with campaign_check.py --expect
-#       <expect> (scored or finished; /<n>: campaign_stage) and,
-#       with :<slices>, re-evaluated by reevaluate.py into
-#       $PF_RUNS/reevaluate/<campaign> (seed 100000), with the limit report
-#       (limits.json) beside it
+#       <expect> (scored or finished; /<n>: campaign_stage), its run report
+#       in the run folder (<campaign>.limits.json); the re-evaluation is a
+#       CPU job of its own afterwards (infra/dais/README.md)
 #   killtest <sweep episodes> <final episodes> <campaign.yml>
 #       the resume test: starts the campaign, and once an agent has run for
 #       KILL_AFTER seconds (default 90) kills every process of the job but the
@@ -375,16 +374,15 @@ driver() {  # driver <command...>: on the driver's CPUs
   OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 taskset -c "$DRIVER_CPUS" "$@"
 }
 
-# campaign_stage <expect> <campaign.yml>[:<slices>]: run, check, re-evaluate.
+# campaign_stage <expect> <campaign.yml>: run, check.
 # A resubmitted job can use the same stages file: campaign.py resumes an
 # unfinished campaign from its state files and returns at once for a finished
-# one, a finished re-evaluation is not rerun, and a kill test that was done
+# one, and a kill test that was done
 # (its marker beside the campaign's state) is skipped. But a stage is judged
 # again on rerun: after a passed smoke stage, resubmit the run's own stages
 # file (stages/one-change.txt, stages/zero-shot.txt), not smoke.txt.
 campaign_stage() {
-  local expect="$1" file="${2%%:*}" slices="" name rc=0 t0=$SECONDS
-  [[ "$2" == *:* ]] && slices="${2##*:}"
+  local expect="$1" file="$2" name rc=0 t0=$SECONDS
   name=$(basename "$file" .yml)
   echo "[$(date +%T)] campaign $name: start"
   driver "$PF_PYTHON" scripts/policy_finder/campaign.py run "$file" \
@@ -398,33 +396,6 @@ campaign_stage() {
   [[ "$expect" == */* ]] && check+=(--min-first-scored "${expect#*/}" --no-endpoint-runs)
   check+=(--json-out "$PF_RUN/$name.limits.json")
   "$PF_PYTHON" "$PF_HERE/campaign_check.py" campaign "$file" "${check[@]}" || rc=1
-  local out="$PF_RUNS/reevaluate/$name"
-  if [ "$rc" = 0 ] && [ -n "$slices" ] && [ -f "$out/summary.json" ]; then
-    echo "[$(date +%T)] campaign $name: re-evaluation already done ($out)"
-  elif [ "$rc" = 0 ] && [ -n "$slices" ]; then
-    # an earlier, partial re-evaluation is moved aside; this one starts anew
-    # at the expected path
-    if [ -e "$out" ]; then
-      mv "$out" "$out.partial.$(date +%Y%m%d-%H%M%S)"
-    fi
-    # the setting's fixed reference managers beside the versions, when it has
-    # a list (infra/dais/references/<setting>.yml)
-    local setting refs=()
-    setting=$(sed -n 's/^setting: *\([A-Za-z0-9_]*\).*/\1/p' "$file" 2>/dev/null \
-              | head -n 1) || setting=""
-    [ -n "$setting" ] && [ -f "$PF_HERE/references/$setting.yml" ] \
-      && refs=(--references "$PF_HERE/references/$setting.yml")
-    echo "[$(date +%T)] campaign $name: re-evaluation in $slices slices into $out" \
-      "${refs[*]}"
-    driver "$PF_PYTHON" "$PF_HERE/reevaluate.py" "$PF_RUNS/campaign/$name.json" \
-      "$out" --slices "$slices" --seed 100000 "${refs[@]}" \
-      >> "$PF_RUN/$name.reevaluate.log" 2>&1 || rc=$?
-    echo "[$(date +%T)] campaign $name: re-evaluation exit $rc"
-    cat "$out/summary.json" 2>/dev/null || true
-    # the run report beside the re-evaluation: how each session ended, the
-    # attempts per version, the run times
-    cp "$PF_RUN/$name.limits.json" "$out/limits.json" 2>/dev/null || true
-  fi
   return "$rc"
 }
 
