@@ -132,3 +132,24 @@ def test_a_version_cut_by_the_tail_rule_is_finished(tmp_path, monkeypatch, capsy
     report = json.loads(out.read_text())
     assert report["time_limit_stops"] == [] and report["tail_cut_runs"] == ["pfx-1 apt-1"]
     assert report["agent_run_seconds"] == {}  # the stopped run is in no count
+
+
+def test_runs_at_the_tool_budget_are_counted_not_failed(tmp_path, monkeypatch, capsys):
+    import sys
+    wt = tmp_path / "worktrees"
+    (wt / "pfb-1/.claude").mkdir(parents=True)
+    (wt / "pfb-1/.claude/policy_finder.json").write_text(json.dumps({"version": 1}))
+    runs = [{"run_id": "apt-9", "status": "succeeded", "result": {
+        "seconds": 300, "tool_budget": {"budget": 100, "calls": 100, "reached": True,
+                                        "ended": True, "rejected": 2}}}]
+    (wt / "pfb-1.state.json").write_text(json.dumps({
+        "status": "scored", "done": DONE, "data": {"agent_runs": runs,
+                                                   "score": {"pool": 60.0}}}))
+    monkeypatch.setenv("PF_RUNS", str(tmp_path))
+    out = tmp_path / "limits.json"
+    monkeypatch.setattr(sys, "argv", ["campaign_check.py", "resume", "pfb-1",
+                                      "--no-limit-stops", "--json-out", str(out)])
+    assert cc.main() == 0
+    assert json.loads(out.read_text())["tool_budget_ended"] == ["pfb-1 apt-9"]
+    assert "used their whole tool budget: 1, of which the budget ended 1" in \
+        capsys.readouterr().out
