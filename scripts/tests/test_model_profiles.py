@@ -49,10 +49,12 @@ def test_hy4_sampling_and_compaction(monkeypatch):
     model = conf["provider"]["local"]["models"]["tencent/Hy4-FP8"]
     # the model card's; the effort is the server's default, not set here
     assert model["options"] == {"temperature": 0.9, "top_p": 1.0}
-    assert model["limit"] == {"context": 262144, "input": 262144, "output": 32768}
+    # an answer of 65,536 tokens: one step's reasoning was cut at 32,768 in
+    # every failed attempt of the first real runs
+    assert model["limit"] == {"context": 294912, "input": 294912, "output": 65536}
     # sessions get through a version before OpenCode compacts (they peaked
     # at 120k-133k in the smoke campaigns)
-    assert 262144 - conf["compaction"]["reserved"] == 163840
+    assert 294912 - conf["compaction"]["reserved"] == 163840
 
 
 STAGE_FILES = sorted((ROOT / "infra/dais/stages").glob("node-hy4h-*.txt"))

@@ -338,14 +338,14 @@ LOCAL_MODELS = {
     # parameters": temperature 0.9, top_p 1.0 (also generation_config.json).
     # The effort is the server's default, chosen per job (REASONING_EFFORT;
     # high or no_think, the profile's default high), as is the context
-    # (262,144: infra/dais/model_profiles/hy4-fp8.sh). The card gives no
-    # output limit; 32,768 per step is ours (the largest step of the smoke
-    # sessions of job 995184 was 25,902 tokens with reasoning): OpenCode
-    # compacts at 262,144 - 32,768 - 65,536 = 163,840 tokens, above the
-    # 120k-133k those sessions peaked at (each compacted once).
+    # (294,912: infra/dais/model_profiles/hy4-fp8.sh). The card gives no
+    # output limit; 65,536 per step is ours: at 32,768 every failed agent
+    # attempt of the first real runs was one step's reasoning cut at the
+    # limit (94 of 270 attempts). OpenCode compacts at 294,912 - 65,536 -
+    # 65,536 = 163,840 tokens, as at 262,144 and 32,768 before.
     "tencent/Hy4-FP8": {
         "options": {"temperature": 0.9, "top_p": 1.0},
-        "limit": {"context": 262144, "output": 32768},
+        "limit": {"context": 294912, "output": 65536},
     },
     # huggingface.co/moonshotai/Kimi-K3.1-Pro (revision 80aff651), "Evaluation
     # Results": temperature 1.0, top_p 0.95, reasoning effort max; its

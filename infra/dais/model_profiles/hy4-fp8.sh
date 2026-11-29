@@ -34,10 +34,19 @@ REASONING_PARSER=hy_v4
 # it with the sink, but neither the model card nor vLLM's recipe has run Hy4
 # with it on NVIDIA (the recipe offers it on ROCm only), and a backend that
 # cannot apply the sink disables it with a warning only, so it stays off.
-# Served 262,144 with an output limit of 32,768 (LOCAL_MODELS): OpenCode
-# compacts at 262,144 - 32,768 - 65,536 = 163,840 (job 995184's smoke
-# sessions peaked at 120k-133k and each compacted once under the earlier
-# 65,536, two at the compaction point 131,072).
+# Served 294,912 with an output limit of 65,536 (LOCAL_MODELS): OpenCode
+# compacts at 294,912 - 65,536 - 65,536 = 163,840, as before, and a request
+# at the compaction point plus one step's tool output (65,536) plus a whole
+# answer still fits the served context. Raised on 2026-11-29 from 262,144
+# and 32,768: in the first real runs every failed agent attempt (23 of 138
+# in pf_runs_hy4h, 71 of 132 in pf_runs_single_hy4_c5x10) was one step cut
+# at 32,768 tokens, all of them reasoning (zero answer tokens), and not a
+# loop (the cut reasoning compresses like prose, 99% distinct lines). The
+# model card states no output limit; the model takes 1,048,576 positions;
+# the KV cache (504,256 tokens) holds a 294,912-token sequence. Whether
+# 65,536 is enough is not known: the cut steps were stopped at 32,768.
+# (Before: job 995184's smoke sessions peaked at 120k-133k and each
+# compacted once at an output limit of 65,536 with 262,144 served.)
 # Agent slots: 4 (PF_AGENT_SLOTS=4, AGENT_CORES=4), measured, in both steps
 # (step 2: 5 chains x 10 changes per experiment, PF_CHAINS=5).
 # The cache holds about 10 sessions of 50k tokens, but with 10 agents the
@@ -51,7 +60,7 @@ REASONING_PARSER=hy_v4
 # that when the tail rule ends one campaign early the other takes its slots;
 # the slots only queue versions.
 MODEL_VLLM_ARGS=""
-MAX_MODEL_LEN="${MAX_MODEL_LEN:-262144}"
+MAX_MODEL_LEN="${MAX_MODEL_LEN:-294912}"
 MOE_BACKEND=auto
 # the reasoning effort (reasoning_effort.sh): the chat template
 # (chat_template.jinja at this revision) takes high (its default) or no_think
