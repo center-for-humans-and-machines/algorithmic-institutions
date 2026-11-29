@@ -176,9 +176,18 @@ echo "run tag: '${RUN_TAG:-none}' (prefix suffix '${PF_RUN_TAG}')"
 # the agents' tool budget per session (opencode_run.py --tool-budget, through
 # agent_runner.runner_options; 0: none), recorded in each campaign's state
 # (campaign.py refuses a resume with another)
-export PF_TOOL_BUDGET="${PF_TOOL_BUDGET:-100}"
-[[ "$PF_TOOL_BUDGET" =~ ^[0-9]+$ ]] || { echo "FATAL: PF_TOOL_BUDGET is a whole number" >&2; exit 2; }
-echo "tool budget: $PF_TOOL_BUDGET calls per agent session"
+export PF_TOOL_BUDGET="${PF_TOOL_BUDGET:-100}" PF_TOOL_WARN="${PF_TOOL_WARN:-10}"
+for v in "$PF_TOOL_BUDGET" "$PF_TOOL_WARN"; do
+  [[ "$v" =~ ^[0-9]+$ ]] || { echo "FATAL: PF_TOOL_BUDGET and PF_TOOL_WARN are whole numbers" >&2; exit 2; }
+done
+# the prompt states 100 and 10: another value (a leftover in the submitting
+# environment) would run agents against what their prompt says
+if [ "$PF_TOOL_BUDGET/$PF_TOOL_WARN" != 100/10 ] && [ "${PF_TOOL_BUDGET_OVERRIDE:-}" != 1 ]; then
+  echo "FATAL: PF_TOOL_BUDGET=$PF_TOOL_BUDGET PF_TOOL_WARN=$PF_TOOL_WARN, but the prompt" \
+    "states 100 and 10: set PF_TOOL_BUDGET_OVERRIDE=1 if that is meant" >&2
+  exit 2
+fi
+echo "tool budget: $PF_TOOL_BUDGET calls per agent session, reminder at $PF_TOOL_WARN left"
 if [ "$MODE" = stages ]; then
   mapfile -t JOB_CAMPAIGNS < <(grep -v '^[[:space:]]*#' "$STAGES" \
     | grep -o '[^[:space:]]*\.yml' | sort -u)

@@ -266,12 +266,18 @@ def test_a_campaign_runs_at_one_reasoning_effort(tmp_path, monkeypatch):
 
 def test_a_campaign_runs_at_one_tool_budget(tmp_path, monkeypatch):
     monkeypatch.delenv("PF_TOOL_BUDGET", raising=False)
+    monkeypatch.delenv("PF_TOOL_WARN", raising=False)
     campaign, _ = make(tmp_path, monkeypatch, **OPEN)
     campaign.run()
     assert campaign.state["tool_budget"] == 100  # the default, recorded
     assert "tool budget 100" in (campaign.dir / "test-campaign.summary.md").read_text()
+    assert campaign.state["tool_warn"] == 10
     monkeypatch.setenv("PF_TOOL_BUDGET", "50")
-    with pytest.raises(cm.CampaignError, match="tool budget of 100"):
+    with pytest.raises(cm.CampaignError, match="tool_budget 100"):
+        make(tmp_path, monkeypatch, **OPEN)[0].run()
+    monkeypatch.delenv("PF_TOOL_BUDGET")
+    monkeypatch.setenv("PF_TOOL_WARN", "5")
+    with pytest.raises(cm.CampaignError, match="tool_warn 10"):
         make(tmp_path, monkeypatch, **OPEN)[0].run()
 
 

@@ -241,10 +241,12 @@ class Campaign:
         # the agents' tool budget (PF_TOOL_BUDGET, agent_runner.runner_options;
         # 100 when unset), as the effort: one per campaign
         budget = int(os.environ.get("PF_TOOL_BUDGET", "").strip() or 100)
-        if self.state.get("tool_budget", budget) != budget:
-            raise CampaignError(f"{self.path}: its state ran with a tool budget of "
-                                f"{self.state['tool_budget']}; this run's is {budget}")
-        self.state["tool_budget"] = budget
+        warn = int(os.environ.get("PF_TOOL_WARN", "").strip() or 10)
+        for key, value in (("tool_budget", budget), ("tool_warn", warn)):
+            if self.state.get(key, value) != value:
+                raise CampaignError(f"{self.path}: its state ran with {key} "
+                                    f"{self.state[key]}; this run's is {value}")
+            self.state[key] = value
         if "reasoning_effort" not in self.state:
             if self.state["generations"] and effort is not None:
                 raise CampaignError(f"{self.path}: its state started without a recorded "
