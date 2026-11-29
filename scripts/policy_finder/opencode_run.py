@@ -112,6 +112,16 @@ TOOL_BUDGET = 100
 TOOL_WARN = 10
 
 
+def message_args(prompt):
+    """The prompt as `opencode run`'s message arguments, so that the model
+    receives it as it is: OpenCode 1.19.6 (cli/cmd/run.ts) wraps every
+    argument that holds a space in double quotes and joins them with
+    spaces, so a prompt passed whole arrived as `"Design your rule."`. Words
+    without spaces, after `--` (none is read as an option), join back to the
+    prompt exactly."""
+    return prompt.split(" ")
+
+
 def tool_budget_record(path, events_path):
     """The plugin's state (calls counted, reminded at, refused, ended) and the
     tool calls in the event stream, a check of the plugin's count. The
@@ -802,7 +812,7 @@ def main(argv=None):
             watch = LoopWatch(args.loop_limit)
             code = run_watched(
                 ["opencode", "run", "--agent", "policy-finder", "--format", "json",
-                 "--title", args.title, args.prompt],
+                 "--title", args.title, "--", *message_args(args.prompt)],
                 args.timeout, events, watch, cwd=args.repo, stdout=out, stderr=err,
                 env=opencode_env)
         summary["seconds"] = round(time.time() - started)
