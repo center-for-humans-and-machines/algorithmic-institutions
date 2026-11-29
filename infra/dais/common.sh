@@ -41,8 +41,10 @@ EXPECT_VLLM_TAG="${EXPECT_VLLM_TAG:-vllm/vllm-openai:v0.25.1}"
 # otherwise, go there too.
 if [ -n "${VLLM_CACHE_SHARED:-}" ]; then
   VLLM_CACHE_HOST="$VLLM_CACHE_SHARED/$(printf '%s' "$EXPECT_VLLM_TAG" | tr -c 'A-Za-z0-9._-' '_')"
-  VLLM_CACHE_HOST+="/sm$( (nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null \
-    || echo unknown) | head -1 | tr -cd 'a-z0-9')"
+  _cap=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null || true)
+  _cap="${_cap%%$'\n'*}"
+  _cap="${_cap//./}"
+  VLLM_CACHE_HOST+="/sm${_cap:-unknown}"
   VLLM_CACHE_IN=/vllm-cache
 else
   VLLM_CACHE_HOST="$PF_SCRATCH/cache"
