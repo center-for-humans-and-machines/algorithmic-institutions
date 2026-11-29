@@ -414,9 +414,8 @@ def opencode_config(conf):
 SWEEP_FILES = ("sweep.json", "landscapes.json", "final/sweep.json")
 
 
-#: Significant digits of the compact files (Levin, 2026-11-29: three, for size;
-#: scores closer than that, well inside their standard errors, then tie)
-SLIM_DIGITS = 3
+#: Significant digits of the compact files (Levin, 2026-11-29)
+SLIM_DIGITS = 4
 
 
 def _round(x, digits=SLIM_DIGITS):
@@ -466,16 +465,52 @@ def _dump(x):
     return opening + ",\n".join(lines) + closing
 
 
+#: A point's name in a sweep file: `<version>_s<index>`
+POINT_NAME = re.compile(r"(?:^|_)(s\d+)$")
+
+
+def _table(head, entries):
+    """`entries` as a table: (columns, rows), or None when they do not share
+    one layout. A row is the point (`s<index>`, the end of its name), its
+    params in order, then its other values; `n_episodes` goes when the head
+    holds it with the value every point has."""
+    if "columns" in head or not entries or not all(isinstance(e, dict) for e in entries):
+        return None
+    keys = list(entries[0])
+    params = list(entries[0].get("params") or {}) if "params" in keys else []
+    if any(list(e) != keys or (params and list(e["params"]) != params) for e in entries):
+        return None
+    names = [POINT_NAME.search(str(e.get("name", ""))) for e in entries]
+    if "name" not in keys or not all(names):
+        return None
+    values = [k for k in keys if k not in ("name", "params")]
+    if "n_episodes" in values and all(
+            e["n_episodes"] == head.get("n_episodes") for e in entries):
+        values.remove("n_episodes")
+    if set(params) & set(values + ["point"]):
+        return None  # a param named like a column: no table
+    rows = [[m.group(1), *[e["params"][p] for p in params], *[e[v] for v in values]]
+            for e, m in zip(entries, names)]
+    return ["point", *params, *values], rows
+
+
 def slim_json(data, rows="points", sort_by=None):
-    """A sweep file as the agent gets it: the same keys and entries, floats to
-    SLIM_DIGITS significant digits, compact, one entry of
-    `rows` per line (sorted by `sort_by`, highest first, when given), and no
-    line over LINE_CHARS where it can be broken (the read tool cuts lines at
-    2000 characters)."""
+    """A sweep file as the agent gets it: the same keys, floats to SLIM_DIGITS
+    significant digits, compact, the head first and then `rows` as a table
+    (Levin, 2026-11-29): `columns` once, each point one JSON array in that
+    order on its own line (sorted by `sort_by`, highest first, when given);
+    without a common layout, one point's object per line. No line over
+    LINE_CHARS where it can be broken (the read tool cuts lines at 2000
+    characters)."""
     head = {k: v for k, v in data.items() if k != rows}
     entries = list(data.get(rows) or [])
-    if sort_by and all(isinstance(e.get(sort_by), (int, float)) for e in entries):
+    if sort_by and all(isinstance(e, dict) and isinstance(e.get(sort_by), (int, float))
+                       for e in entries):
         entries.sort(key=lambda e: -e[sort_by])
+    table = _table(head, entries) if rows in data else None
+    if table:
+        head = {**head, "columns": table[0]}
+        entries = table[1]
     compact = _dump(_round(head))
     if rows not in data:
         return compact + "\n"
