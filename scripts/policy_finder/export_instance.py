@@ -33,8 +33,9 @@ setting. OpenCode loads AGENTS.md and CLAUDE.md into the context from the
 working directory up; the export holds neither (the sparse checkout leaves
 CLAUDE.md out), and the build removes any that turns up. A one-change
 version's export holds the earlier versions' notes cut to NOTE_CAPS
-(cut_notes); the worktree keeps them whole. The earlier versions' results
-are as the pipeline wrote them.
+(cut_notes) and their sweep results in a compact form (slim_sweep_files),
+fewer tool calls to read; the worktree keeps both whole. On the handover
+path the results are as the pipeline wrote them.
 
 `collect` copies the version's rule and notes and the instance's scripts
 folder back into the worktree, and returns the files in the write folders
@@ -49,8 +50,10 @@ Usage:
 
 import argparse
 import fnmatch
+import glob
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -412,6 +415,113 @@ def opencode_config(conf):
     }
 
 
+#: The sweep results an agent reads, under each earlier version's sweep
+#: folder: written for the agent in a compact form (slim_sweep_files)
+SWEEP_FILES = ("sweep.json", "landscapes.json", "final/sweep.json")
+
+
+def _round(x, digits=4):
+    """`x` with every float rounded to `digits` significant digits."""
+    if isinstance(x, float):
+        return float(f"{x:.{digits}g}") if math.isfinite(x) else x
+    if isinstance(x, dict):
+        return {k: _round(v, digits) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_round(v, digits) for v in x]
+    return x
+
+
+#: OpenCode's read tool returns at most 2000 lines or 50 KB of a file
+READ_LIMIT_BYTES = 50 * 1000
+READ_LIMIT_LINES = 2000
+
+
+#: OpenCode's read tool also cuts every line at 2000 characters
+READ_LIMIT_LINE_CHARS = 2000
+#: Lines this file writes stay under it, with room to spare
+LINE_CHARS = 1500
+
+
+def _dump(x):
+    """Compact JSON of `x` in lines of at most LINE_CHARS where it can: a
+    dict or list too long for one line puts its items on lines of their
+    own, short items grouped (only an atom longer than that, a long
+    string, keeps a long line)."""
+    one = json.dumps(x, separators=(",", ":"))
+    if len(one) <= LINE_CHARS or not isinstance(x, (dict, list)) or not x:
+        return one
+    if isinstance(x, dict):
+        items = [json.dumps(k) + ":" + _dump(v) for k, v in x.items()]
+        opening, closing = "{", "}"
+    else:
+        items = [_dump(v) for v in x]
+        opening, closing = "[", "]"
+    lines, line = [], ""
+    for item in items:
+        if line and ("\n" in item or len(line) + 1 + len(item) > LINE_CHARS):
+            lines.append(line)
+            line = item
+        else:
+            line = f"{line},{item}" if line else item
+    lines.append(line)
+    return opening + ",\n".join(lines) + closing
+
+
+def slim_json(data, rows="points", sort_by=None):
+    """A sweep file as the agent gets it: the same keys and entries, floats to
+    4 significant digits (fewer would merge the points' scores: exp1's pools
+    of 630 to 660 at 2 digits take 4 distinct values), compact, one entry of
+    `rows` per line (sorted by `sort_by`, highest first, when given), and no
+    line over LINE_CHARS where it can be broken (the read tool cuts lines at
+    2000 characters)."""
+    head = {k: v for k, v in data.items() if k != rows}
+    entries = list(data.get(rows) or [])
+    if sort_by and all(isinstance(e.get(sort_by), (int, float)) for e in entries):
+        entries.sort(key=lambda e: -e[sort_by])
+    compact = _dump(_round(head))
+    if rows not in data:
+        return compact + "\n"
+    lines = ",\n".join(_dump(_round(e)) for e in entries)
+    sep = ",\n" if head else ""
+    return f'{compact[:-1]}{sep}"{rows}":[\n{lines}\n]}}\n'
+
+
+def slim_sweep_files(export):
+    """Rewrite the earlier versions' sweep results in the export compactly:
+    the agent reads them whole (a pretty-printed sweep.json of 256 points was
+    over 3,000 lines and 90k characters, cut by the read tool at 50 KB). The
+    worktree keeps the full files for the pipeline (fit_surrogate.py,
+    generate_sim_config.py --final, merge_sweeps.py, reevaluate.py), and
+    collect() never copies these back: they are outside the write folders.
+    Returns {path: (characters before, after)}."""
+    sizes = {}
+    root = os.path.join(export, "plots/simulation/policy_finder")
+    for sweep in sorted(glob.glob(os.path.join(root, "*_sweep"))):
+        for rel in SWEEP_FILES:
+            path = os.path.join(sweep, rel)
+            if not os.path.isfile(path):
+                continue
+            try:
+                with open(path) as f:
+                    text = f.read()
+                data = json.loads(text)
+            except (OSError, ValueError):
+                continue  # not ours to judge: left as it is
+            sort_by = "pool" if rel.endswith("sweep.json") else "mean"
+            slim = slim_json(data, "points", sort_by)
+            if (len(slim.encode()) > READ_LIMIT_BYTES
+                    or slim.count("\n") >= READ_LIMIT_LINES):
+                # the read tool cuts the tail, the lowest-scoring points
+                # (best first); fewer digits would merge the scores instead
+                print(f"WARNING: {os.path.relpath(path, export)} is {len(slim.encode())} "
+                      f"bytes, over the agent's read limit of {READ_LIMIT_BYTES}: its "
+                      f"lowest points are cut when read", file=sys.stderr, flush=True)
+            with open(path, "w") as f:
+                f.write(slim)
+            sizes[os.path.relpath(path, export)] = (len(text), len(slim))
+    return sizes
+
+
 #: The tool budget's OpenCode plugin (opencode_run.py --tool-budget)
 TOOL_BUDGET_PLUGIN = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                   "opencode_plugins", "tool-budget.js")
@@ -630,6 +740,7 @@ def build(wt, main, exports):
     _prune(export, name, setting["deny"])
     if open_weight:
         cut_notes(export, conf)
+        slim_sweep_files(export)
     found = leaks(export, name, setting.get("leak_terms", ()))
     if found:
         listing = ", ".join(f"{p} ({n})" for p, n in found[:20])
