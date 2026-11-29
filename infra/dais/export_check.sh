@@ -34,7 +34,7 @@ for setting in "${@:-exp2 exp1}"; do
     grep -v '^#' "$MAIN/scripts/policy_finder/instance_paths" \
       | git -C "$wt" sparse-checkout set --no-cone --stdin
     "$PY" "$MAIN/scripts/policy_finder/instance_settings.py" "$wt" "$name" \
-      --version 1 --start-commit "$(git -C "$wt" rev-parse HEAD)" --min-params 1 \
+      --version 1 --start-commit "$(git -C "$wt" rev-parse HEAD)" --min-params 0 \
       --max-params 5 --sobol-points 256 --python "${PF_AGENT_PYTHON:-python3}" \
       --setting "$s" --mode free \
       --harness opencode --model Qwen/Qwen3-Coder-Next --base-url '{env:PF_LLM_BASE_URL}'
@@ -66,7 +66,7 @@ print(c["python"], c["rule_name"], c["min_params"],
       "none" if c["max_params"] is None else c["max_params"], c["sobol_points"])' \
       "$export_dir/policy_finder/policy_finder.json")
     # a 5-parameter rule of the reference campaign of the setting (the
-    # campaigns' bounds are 1 to 5)
+    # campaigns' bounds are 0 to 5)
     ref=$([ "$s" = exp1 ] && echo pf-20261105-8-v7 || echo pf-20261104-5-v7)
     cp "$MAIN/configs/managers/rule_based/$ref.yml" "$export_dir/configs/managers/rule_based/$rule.yml"
     mkdir -p "$TMP/home-$name" "$TMP/tmp-$name"
