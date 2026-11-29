@@ -33,24 +33,39 @@ EXPECT_VLLM_TAG="${EXPECT_VLLM_TAG:-vllm/vllm-openai:v0.25.1}"
 
 # The model server's start-up caches (compiled kernels, autotuning results):
 # by default $PF_SCRATCH/cache, bound at its own path, as before. With
-# VLLM_CACHE_SHARED=<dir> (opt-in, e.g. /dais/fs/scratch/$USER/vllm-cache)
-# every project of the user shares one folder per vLLM image and GPU type,
-# <dir>/<EXPECT_VLLM_TAG made a file name>/sm<compute capability>, bound at the fixed path
-# /vllm-cache, so that entries that record absolute paths (Triton's) hit
-# from any project; TileLang's and the CUDA JIT's caches, in the job's home
-# otherwise, go there too.
+# VLLM_CACHE_SHARED=<dir> (opt-in, an absolute path of the user's own, e.g.
+# /dais/fs/scratch/$USER/vllm-cache) every project of the user shares one
+# folder per vLLM image and GPU type,
+#   <dir>/<EXPECT_VLLM_TAG made a file name>/sm<compute capability>,
+# bound at the fixed path /vllm-cache, so that entries that record absolute
+# paths (Triton's) hit from any project; TileLang's and the CUDA JIT's
+# caches, in the job's home otherwise, go there too. serve_model refuses a
+# folder that is not the user's or that others can write (its entries are
+# code the server runs), and before the server starts fetches what a
+# published seed (VLLM_CACHE_SEED, below) has and the folder lacks.
+# docs/reports/dais_shared_vllm_cache.md has the reasons.
+VLLM_CACHE_CAP=""
 if [ -n "${VLLM_CACHE_SHARED:-}" ]; then
   VLLM_CACHE_HOST="$VLLM_CACHE_SHARED/$(printf '%s' "$EXPECT_VLLM_TAG" | tr -c 'A-Za-z0-9._-' '_')"
-  _cap=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null) || _cap=""
-  _cap="${_cap%%$'\n'*}"
-  _cap="${_cap//./}"
-  [[ "$_cap" =~ ^[0-9]+$ ]] || _cap=""
-  VLLM_CACHE_HOST+="/sm${_cap:-unknown}"
+  # the GPUs' compute capability (90 H200, 100 B200); not fatal here (CPU
+  # jobs and tests source this file), but serve_model refuses an unknown one
+  VLLM_CACHE_CAP=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null) \
+    || VLLM_CACHE_CAP=""
+  VLLM_CACHE_CAP="${VLLM_CACHE_CAP%%$'\n'*}"
+  VLLM_CACHE_CAP="${VLLM_CACHE_CAP//./}"
+  [[ "$VLLM_CACHE_CAP" =~ ^[0-9]+$ ]] || VLLM_CACHE_CAP=""
+  VLLM_CACHE_HOST+="/sm${VLLM_CACHE_CAP:-unknown}"
   VLLM_CACHE_IN=/vllm-cache
 else
   VLLM_CACHE_HOST="$PF_SCRATCH/cache"
   VLLM_CACHE_IN="$VLLM_CACHE_HOST"
 fi
+# a published, read-only copy of someone's warm cache with the same layout
+# (publish_vllm_cache.sh writes it), fetched into the user's own folder when
+# VLLM_CACHE_SHARED is set; empty turns the fetch off. Fetching runs the
+# publisher's compiled code under the user's account: the same trust as
+# using their image.
+VLLM_CACHE_SEED="${VLLM_CACHE_SEED-/dais/fs/scratch/levinb/vllm-cache-seed}"
 
 # Sim image: a byte copy of Raven's shared algoinst.sif (torch 1.11.0+cu113).
 # It has no kernels for H200/B200, so sims run on the CPUs.
@@ -103,6 +118,10 @@ fi
 # a profile's environment for vLLM in the container, VAR=value words split on
 # spaces (such as a longer VLLM_ENGINE_READY_TIMEOUT_S for a slow load)
 MODEL_VLLM_ENV="${MODEL_VLLM_ENV:-}"
+# a profile's caches under the old cache folder go to the bound one (with a
+# shared cache, $PF_SCRATCH/cache is not bound); unset, this changes nothing
+_old_cache="$PF_SCRATCH/cache"
+MODEL_VLLM_ENV="${MODEL_VLLM_ENV//$_old_cache/$VLLM_CACHE_IN}"
 # the nodes the model server spans (a profile's SERVER_NODES; serve_model):
 # 1, the server on this node alone, or more: pipeline parallel over the job's
 # first SERVER_NODES nodes, tensor parallel over each one's SERVER_GPUS, the
@@ -166,6 +185,95 @@ free_port() {
   python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'
 }
 
+# vllm_hashes_key: whether the image hashes VLLM_API_KEY into its compile
+# cache's key: vLLM before v0.34 (v0.25.1, the group image, does; v0.34.0
+# ignores the key and VLLM_CONFIG_ROOT, envs.py compile_factors). Other tags
+# (nightlies, other registries) are taken as v0.34 or later.
+vllm_hashes_key() {
+  [[ "$EXPECT_VLLM_TAG" =~ ^vllm/vllm-openai:v0\.([0-9]+)\. ]] \
+    && (( 10#${BASH_REMATCH[1]} < 34 ))
+}
+
+# check_vllm_cache: the shared cache folder is safe to run code from: a known
+# GPU type, an absolute path without ':', a umask that keeps group and others
+# from writing what the server adds, and each level (the folder, the image's,
+# the GPU type's) the user's own, writable, and not writable by others.
+check_vllm_cache() {
+  local d
+  if [ -z "$VLLM_CACHE_CAP" ]; then
+    echo "FATAL: VLLM_CACHE_SHARED is set, but nvidia-smi gave no compute capability" \
+      "on $(hostname -s): the cache folder would not name the GPU type" >&2
+    return 1
+  fi
+  if [[ "$VLLM_CACHE_SHARED" != /* || "$VLLM_CACHE_SHARED" == *:* ]]; then
+    echo "FATAL: VLLM_CACHE_SHARED must be an absolute path without ':'" \
+      "($VLLM_CACHE_SHARED)" >&2
+    return 1
+  fi
+  if (( (8#$(umask) & 8#022) != 8#022 )); then
+    echo "FATAL: the job's umask $(umask) lets group or others write the shared cache" >&2
+    return 1
+  fi
+  (umask 022; mkdir -p "$VLLM_CACHE_HOST") || return 1
+  for d in "$VLLM_CACHE_SHARED" "${VLLM_CACHE_HOST%/*}" "$VLLM_CACHE_HOST"; do
+    if [ ! -O "$d" ] || [ ! -w "$d" ]; then
+      echo "FATAL: the shared vLLM cache folder $d is not the user's own or not writable" >&2
+      return 1
+    fi
+    if [ -n "$(find "$d" -maxdepth 0 -perm /022 2>/dev/null)" ]; then
+      echo "FATAL: others can write the shared vLLM cache folder $d (chmod go-w)" >&2
+      return 1
+    fi
+  done
+}
+
+# fetch_vllm_cache: copy what the published seed (VLLM_CACHE_SEED) has for
+# this image and GPU type and the user's folder lacks, once per job on the
+# head before the server starts. Never fails the job: a missing seed, no
+# rsync, the user's own folder, a seed others can write (refused), a busy
+# lock or an rsync error only print a line. Never writes into the seed, never
+# overwrites the user's entries (--ignore-existing), never copies write bits
+# for others (--chmod=go-w); rsync writes each file under a temporary name
+# and renames it, so a killed fetch leaves no torn file and the next job
+# completes it. A mkdir lock keeps two jobs of the user from fetching at once.
+fetch_vllm_cache() {
+  ( set +e
+    [ -n "${VLLM_CACHE_SEED:-}" ] || exit 0
+    local src="$VLLM_CACHE_SEED/${VLLM_CACHE_HOST#"$VLLM_CACHE_SHARED"/}"
+    local lock="$VLLM_CACHE_HOST/.fetch.lock" waited=0 t0=$SECONDS rc
+    if [ ! -d "$src" ] || [ ! -r "$src" ]; then
+      echo "vLLM cache seed: none readable at $src"; exit 0
+    fi
+    if [ "$src" -ef "$VLLM_CACHE_HOST" ] || [ "$VLLM_CACHE_SEED" -ef "$VLLM_CACHE_SHARED" ]; then
+      echo "vLLM cache seed: $src is this folder"; exit 0
+    fi
+    command -v rsync > /dev/null || { echo "vLLM cache seed: no rsync, not fetched"; exit 0; }
+    if [ -n "$(find "$src" -perm /022 -print -quit 2>/dev/null)" ]; then
+      echo "WARN: vLLM cache seed $src has files others can write: not fetched"; exit 0
+    fi
+    until mkdir "$lock" 2> /dev/null; do
+      if [ -n "$(find "$lock" -maxdepth 0 -mmin +15 2>/dev/null)" ]; then
+        rmdir "$lock" 2> /dev/null; continue  # a stale lock of a killed job
+      fi
+      if (( waited >= 300 )); then
+        echo "vLLM cache seed: another job is fetching; not fetched"; exit 0
+      fi
+      sleep 10; waited=$((waited + 10))
+    done
+    timeout 600 rsync -rlt --safe-links --ignore-existing --chmod=go-w \
+      --exclude=.fetch.lock "$src/" "$VLLM_CACHE_HOST/"
+    rc=$?
+    rmdir "$lock"
+    echo "vLLM cache seed: fetched from $src in $((SECONDS - t0)) s (rsync exit $rc)"
+  ) || true
+}
+
+# log_tail <lines> <file>: the end of a server log for the job log, without
+# vLLM's "non-default args" line (v0.25.1 writes a --config key there)
+log_tail() {
+  grep -v 'non-default args' "$2" | tail -n "$1"
+}
+
 # serve_model and wait_ready follow serve() and wait_ready() of the sister
 # project ../understanding (scripts/slurm/lib/evo_common.sh, used by
 # evo_dais.slurm.sh): the same image, `apptainer exec --nv`, a home that is not
@@ -180,10 +288,12 @@ free_port() {
 # this node: SERVER_PID and, across nodes, each worker's srun), SERVER_PORT,
 # SERVER_URL, SERVER_KEY_FILE and SERVER_AUTH_HEADER (both mode 600; the key
 # is never printed and never on a command line: vLLM reads it from its
-# environment, curl from the header file).
+# environment, or, with a shared cache on an image that hashes the key
+# (vllm_hashes_key), from a mode-600 config file; curl from the header file).
 #
 # The container: --containall, the weights read-only, a home of the job's own
-# ($PF_RUN/home) and one cache folder shared by all jobs ($PF_SCRATCH/cache:
+# ($PF_RUN/home) and one cache folder shared by all jobs ($PF_SCRATCH/cache,
+# or with VLLM_CACHE_SHARED the user's folder for this image and GPU type:
 # torch.compile, Triton and FlashInfer caches are keyed by content).
 #
 # Across nodes (SERVER_NODES > 1, a profile): tensor parallel over <tp> GPUs
@@ -218,15 +328,24 @@ serve_model() {
   (umask 077
    python3 -c 'import secrets; print(secrets.token_hex(24))' > "$SERVER_KEY_FILE"
    echo "Authorization: Bearer $(cat "$SERVER_KEY_FILE")" > "$SERVER_AUTH_HEADER")
-  mkdir -p "$PF_RUN/home" "$VLLM_CACHE_HOST"
-  # with a shared cache, the key reaches vLLM in a config file (mode 600, the
-  # job's home), not its environment: vLLM v0.25.1 hashes every VLLM_*
-  # variable, the key included, into its compile cache's key and writes them
-  # into the cache (cache_key_factors.json), so no job could reuse another's
   local keyconf=()
   if [ -n "${VLLM_CACHE_SHARED:-}" ]; then
-    (umask 077; echo "api-key: $(cat "$SERVER_KEY_FILE")" > "$PF_RUN/home/.vllm_serve.yaml")
-    keyconf=(--config "$PF_RUN/home/.vllm_serve.yaml")
+    mkdir -p "$PF_RUN/home"
+    check_vllm_cache || return 1
+    echo "vLLM cache: $VLLM_CACHE_HOST (shared; $VLLM_CACHE_IN in the container)"
+    [ "${SERVE_DRY_RUN:-0}" = 1 ] || fetch_vllm_cache
+    if vllm_hashes_key; then
+      # this image hashes the key into its compile cache's key (and writes
+      # it there): it reads the key from a config file instead (mode 600, the
+      # job's home), and logs it in its "non-default args" line, so its log
+      # is mode 600 too and the scripts print it through log_tail
+      (umask 077
+       printf "api-key: '%s'\n" "$(cat "$SERVER_KEY_FILE")" > "$PF_RUN/home/.vllm_serve.yaml"
+       [ "${SERVE_DRY_RUN:-0}" = 1 ] || : > "$log")
+      keyconf=(--config "$PF_RUN/home/.vllm_serve.yaml")
+    fi
+  else
+    mkdir -p "$PF_RUN/home" "$VLLM_CACHE_HOST"
   fi
   local pin=()
   [ -n "${SERVER_CPUS:-}" ] && pin=(taskset -c "$SERVER_CPUS")

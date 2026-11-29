@@ -70,7 +70,8 @@ SERVER_NET_IF="${SERVER_NET_IF:-ib0}"
 # server mounts read-only (job 999501: "Read-only file system:
 # '/dais/fs/scratch/levinb/models/modules'"); tiktoken caches the tokenizer's
 # vocabulary under TIKTOKEN_CACHE_DIR (else /tmp). Both in the jobs' writable
-# cache ($PF_SCRATCH/cache, bound on every node), the weights stay read-only.
+# cache ($PF_SCRATCH/cache, bound on every node; with VLLM_CACHE_SHARED,
+# common.sh moves them to the shared folder), the weights stay read-only.
 MODEL_VLLM_ENV="VLLM_ENGINE_READY_TIMEOUT_S=5400"
 MODEL_VLLM_ENV+=" HF_MODULES_CACHE=$PF_SCRATCH/cache/hf_modules"
 MODEL_VLLM_ENV+=" TIKTOKEN_CACHE_DIR=$PF_SCRATCH/cache/tiktoken"

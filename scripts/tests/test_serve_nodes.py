@@ -27,7 +27,8 @@ module() { :; }
 apptainer() { printf '%q ' apptainer "$@"; echo; }
 srun() { printf '%q ' srun "$@"; echo; }
 taskset() { printf 'taskset %q %q ' "$1" "$2"; shift 2; "$@"; }
-export -f apptainer srun taskset
+nvidia-smi() { [ -n "${NVSMI:-}" ] && echo "$NVSMI"; }
+export -f apptainer srun taskset nvidia-smi
 """
 
 
@@ -103,15 +104,102 @@ def test_one_node_needs_no_node_list(tmp_path):
     assert "worker" not in out and "--nnodes" not in out and "infiniband" not in out
 
 
-def test_a_shared_cache_is_per_image_at_a_fixed_path_and_keeps_the_key_out(tmp_path):
-    env = {"VLLM_CACHE_SHARED": f"{tmp_path}/shared", "SERVE_DRY_RUN": "1"}
-    out, err, rc = serve(tmp_path, env, 'serve_model 0.90 2 "$PF_RUN/vllm.log"\n'
-                         'stat -c %a "$PF_RUN/home/.vllm_serve.yaml"')
+SHARED = {"NVSMI": "9.0", "VLLM_CACHE_SEED": ""}
+
+
+def shared_env(tmp_path, **extra):
+    return {**SHARED, "VLLM_CACHE_SHARED": f"{tmp_path}/shared", **extra}
+
+
+def test_a_shared_cache_is_per_image_and_gpu_at_a_fixed_path(tmp_path):
+    env = shared_env(tmp_path, SERVE_DRY_RUN="1")
+    out, err, rc = serve(tmp_path, env, 'serve_model 0.90 2 "$PF_RUN/vllm.log"')
     assert rc == 0, err
-    assert "--bind OUT/shared/vllm_vllm-openai_v0.25.1/smunknown:/vllm-cache" in out
+    assert "vLLM cache: OUT/shared/vllm_vllm-openai_v0.25.1/sm90 (shared" in out
+    assert "--bind OUT/shared/vllm_vllm-openai_v0.25.1/sm90:/vllm-cache" in out
     for part in ("XDG_CACHE_HOME=/vllm-cache", "VLLM_CACHE_ROOT=/vllm-cache/vllm",
-                 "TRITON_CACHE_DIR=/vllm-cache/triton", "TILELANG_CACHE_DIR=/vllm-cache/tilelang",
-                 "VLLM_CONFIG_ROOT=/vllm-cache/config", "--config OUT/scratch/runs/t.1/home/.vllm_serve.yaml"):
+                 "TRITON_CACHE_DIR=/vllm-cache/triton",
+                 "TILELANG_CACHE_DIR=/vllm-cache/tilelang",
+                 "VLLM_CONFIG_ROOT=/vllm-cache/config",
+                 "--config OUT/scratch/runs/t.1/home/.vllm_serve.yaml"):
         assert part in out, part
-    assert "VLLM_API_KEY" not in out and out.strip().endswith("600")
+    assert "VLLM_API_KEY" not in out and "/scratch/cache" not in out
+
+
+def key_files(tmp_path):
+    """Every file under the test's folders that holds the job's key."""
+    key = next(tmp_path.glob("scratch/runs/*/api_key")).read_text().strip()
+    return {p for p in tmp_path.rglob("*") if p.is_file() and key in p.read_text(errors="replace")}
+
+
+@pytest.mark.parametrize("profile, via_config", [("default", True),
+                                                 ("deepseek-v4.1-flash-1017", False)])
+def test_the_key_is_only_in_the_key_files(tmp_path, profile, via_config):
+    # v0.25.1 hashes the key into its compile cache: a config file; v0.34
+    # ignores it there: the environment, as without a shared cache
+    env = shared_env(tmp_path)
+    if profile != "default":
+        env["MODEL_PROFILE"] = profile
+    out, err, rc = serve(tmp_path, env, 'serve_model 0.90 2 "$PF_RUN/vllm.log"\nwait')
+    assert rc == 0, err
+    run = next(tmp_path.glob("scratch/runs/*"))
+    allowed = {run / "api_key", run / "auth_header"} | (
+        {run / "home/.vllm_serve.yaml"} if via_config else set())
+    assert key_files(tmp_path) == allowed
+    assert all(oct(p.stat().st_mode & 0o777) == "0o600" for p in allowed)
+    log = (run / "vllm.log").read_text()
+    assert ("--config" in log) == via_config
+    if via_config:
+        assert oct((run / "vllm.log").stat().st_mode & 0o777) == "0o600"
+        assert (run / "home/.vllm_serve.yaml").read_text().startswith("api-key: '")
+
+
+def test_kimi_caches_follow_the_shared_folder(tmp_path):
+    out, err, rc = serve(tmp_path, {**TWO, **shared_env(tmp_path)},
+                         'serve_model 0.90 8 "$PF_RUN/vllm.log" --x')
+    assert rc == 0, err
+    assert "HF_MODULES_CACHE=/vllm-cache/hf_modules" in out
+    assert "TIKTOKEN_CACHE_DIR=/vllm-cache/tiktoken" in out
     assert "/scratch/cache" not in out
+
+
+@pytest.mark.parametrize("case, setup, message", [
+    ("unknown GPU", "", "no compute capability"),
+    ("umask", "umask 002", "umask"),
+    ("group-writable", 'mkdir -p "$VLLM_CACHE_SHARED"; chmod 775 "$VLLM_CACHE_SHARED"',
+     "others can write"),
+    ("relative", "VLLM_CACHE_SHARED=rel/cache", "absolute path"),
+])
+def test_an_unsafe_shared_cache_is_refused(tmp_path, case, setup, message):
+    env = shared_env(tmp_path, SERVE_DRY_RUN="1")
+    if case == "unknown GPU":
+        env["NVSMI"] = ""
+    out, err, rc = serve(tmp_path, env, setup + '\nserve_model 0.90 2 "$PF_RUN/vllm.log"')
+    assert rc != 0 and message in err and "head on" not in out
+
+
+def test_the_seed_is_fetched_without_write_bits_and_never_over_own_files(tmp_path):
+    seed = tmp_path / "seed/vllm_vllm-openai_v0.25.1/sm90"
+    (seed / "triton/k").mkdir(parents=True)
+    (seed / "triton/k/kernel.cubin").write_text("seed")
+    (seed / "triton/k/own.json").write_text("seed")
+    own = tmp_path / "shared/vllm_vllm-openai_v0.25.1/sm90/triton/k"
+    own.mkdir(parents=True)
+    (own / "own.json").write_text("mine")
+    for p in (tmp_path / "shared").rglob("*"):
+        p.chmod(0o755 if p.is_dir() else 0o644)
+    (tmp_path / "shared").chmod(0o755)
+    env = shared_env(tmp_path, VLLM_CACHE_SEED=f"{tmp_path}/seed")
+    out, err, rc = serve(tmp_path, env, 'serve_model 0.90 2 "$PF_RUN/vllm.log"\nwait')
+    assert rc == 0, err
+    assert "fetched from" in out
+    assert (own / "kernel.cubin").read_text() == "seed"
+    assert (own / "own.json").read_text() == "mine"
+    assert not (own / "kernel.cubin").stat().st_mode & 0o022
+    assert (seed / "triton/k/own.json").read_text() == "seed"
+    # a seed others can write is refused, and the job goes on
+    (seed / "triton/k/kernel.cubin").chmod(0o666)
+    (own / "kernel.cubin").unlink()
+    out, err, rc = serve(tmp_path, env, 'serve_model 0.90 2 "$PF_RUN/vllm.log"\nwait')
+    assert rc == 0, err
+    assert "not fetched" in out and not (own / "kernel.cubin").exists()

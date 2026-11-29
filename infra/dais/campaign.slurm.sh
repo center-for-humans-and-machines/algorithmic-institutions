@@ -268,7 +268,7 @@ export PF_REASONING_EFFORT="${REASONING_EFFORT:-}"
 # file that requires an effort runs on a model without any (campaign.py)
 export PF_MODEL_EFFORTS="${REASONING_EFFORT_LEVELS:-}"
 echo "reasoning effort ${REASONING_EFFORT:-none (the model has none)}${REASONING_EFFORT:+ (prompt: $PROMPT_MUST_CONTAIN)}"
-wait_ready "${READY_TIMEOUT:-1800}" || { tail -50 "$PF_RUN/vllm.log"; exit 1; }
+wait_ready "${READY_TIMEOUT:-1800}" || { log_tail 50 "$PF_RUN/vllm.log"; exit 1; }
 export PF_LLM_BASE_URL="$SERVER_URL" PF_LLM_API_KEY_FILE="$SERVER_KEY_FILE"
 # the agents' OpenCode config takes the served context from here
 # (export_instance.local_model), so it compacts before the server refuses
@@ -289,7 +289,7 @@ server_report() {
       | grep -E '^vllm:(request_success_total|num_requests_running|num_requests_waiting|generation_tokens_total|prompt_tokens_total|num_preemptions_total)' \
       | sed 's/model_name="[^"]*"//; s/^/   metrics /'
     echo "   vllm.log lines with error/exception: $(grep -ciE 'error|exception|traceback' "$PF_RUN/vllm.log")"
-    tail -3 "$PF_RUN/vllm.log" | cut -c1-300 | sed 's/^/   vllm.log | /'
+    log_tail 3 "$PF_RUN/vllm.log" | cut -c1-300 | sed 's/^/   vllm.log | /'
     for log in "$PF_RUN"/vllm.node*.log; do  # the workers' (across nodes)
       [ -f "$log" ] || continue
       echo "   $(basename "$log") lines with error/exception: $(grep -ciE 'error|exception|traceback' "$log")"

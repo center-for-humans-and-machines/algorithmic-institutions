@@ -35,7 +35,13 @@ assert_vllm_image
 nvidia-smi --query-gpu=name,driver_version --format=csv,noheader | sed 's/^/GPU /'
 echo "model $MODEL@$MODEL_REV${MODEL_PROFILE:+ (profile $MODEL_PROFILE)}," \
   "effort ${REASONING_EFFORT:-none}, env: ${MODEL_VLLM_ENV:-none}"
-mkdir -p "$PF_RUN/home" "$PF_SCRATCH/cache"
+mkdir -p "$PF_RUN/home"
+if [ -n "${VLLM_CACHE_SHARED:-}" ]; then  # the user's shared cache (common.sh)
+  check_vllm_cache || exit 1
+  fetch_vllm_cache
+else
+  mkdir -p "$VLLM_CACHE_HOST"
+fi
 vllm_container "$PF_RUN/home"
 vllm_argv 0.90 "${SERVER_GPUS:-1}" worker
 # the arguments after `vllm serve <model>`
