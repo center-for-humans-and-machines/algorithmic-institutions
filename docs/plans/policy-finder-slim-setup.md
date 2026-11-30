@@ -29,11 +29,11 @@ Make the difference between the handover version (commit `324293f1`, 2026-11-26)
 A version is accepted when both hold:
 
 1. **Template:** the note has the required headings and fields of its mode.
-2. **Rule:** it loads, passes `validate-rule`, and its simulations run.
+2. **Rule:** it loads and passes `validate-rule`. A rule whose simulations then fail is recorded as a failed version; that is not part of acceptance.
 
 Removed from the decision: counting operation words, base names and idea lines; the requirement that the paper or analysis field is non-empty; discarding an attempt because a step reached the output limit, the context overflowed, or the loop guard fired. Limits remain as protection against stalls: they end a session; the result is then judged by the two facts above.
 
-One attempt count for every harness. Two failure classes: the model server or the cluster was down (retried, not counted), and everything else.
+Three attempts per version with OpenCode; the handover path keeps its two (see the later decisions below). Two failure classes: the model server or the cluster was down (retried, not counted), and everything else.
 
 ### Prompts short enough for the supplement
 
@@ -91,16 +91,44 @@ The Prompts tab of the manuscript draft (Google Doc "Manuscript draft v2") is th
 
 - **Zero-shot size:** as many independent first rules as there are chains. The paper is not about showing that accumulation is more efficient per rule.
 - **The rerun starts with DeepSeek only:** 20 chains of 20 changes, and 20 zero-shot rules, per setting.
-- **Three attempts per version.** An attempt is one agent session for a version; a session that ends without a working rule and notes is followed by a fresh one, up to three. The paper reports, per model, how many versions needed more than one.
+- **Three attempts per version** on the open-weight path. An attempt is one agent session for a version; a session that ends without a working rule and notes is followed by a fresh one, up to three. The paper reports, per model, how many versions needed more than one.
 - **The new prompts exist only on the open-weight path.** Opus is not rerun, so the handover definitions under `.claude/agents/` stay exactly as they are: no new headings, no generated files, no model-line change there. The handover path is untouched in code and in prompts.
 - **What later versions read is said in the one-change prompt only;** a zero-shot agent has no later version.
 
+## Decided during the build (Levin, 2026-11-29 and 30)
+
+- **One-change mode is open-weight only.** A shared seed broke the Claude one-change path, and Opus is not rerun, so the mode was removed there.
+- **Attempts:** three with OpenCode, two on the handover path as before. A run lost to the model server or the cluster is not an attempt.
+- **Result files in table form on the open-weight path:** the column names once, one row per design point, best first, four significant digits. Three digits alone left 45 of 187 files over the size an agent reads in one call; the table form leaves none. The handover path gives the files as the pipeline wrote them.
+- **The OpenRouter path is removed** from the pull request.
+- **The start message is passed on standard input,** because OpenCode wrapped arguments with spaces in quotes.
+- **Instance creation takes a lock on node-local storage,** since two campaigns in one job raced on the repository's configuration. Two jobs therefore need separate checkouts and run folders.
+- **A References section in the notes** after the Rationale: the published work closest to each idea, at most one per idea, or "none". Required by acceptance; passed on with a cap of 1,000 characters. The other caps stay as decided.
+- **Acceptance validates the rule in the simulation image on DAIS** (torch 1.11). The agent's environment (torch 2.5) accepts code the image rejects. Implemented after the DeepSeek rerun started; tested, not yet run in a campaign.
+- **The pull request for review is #263** (`policy-finder-dais-review`), cut to the changes the new setup needs, in five parts; #262 and #246 are closed.
+- **Labelling:** one rulebook with features (choose all that apply), applied to rules and to changes; raters see code only; ratings by DeepSeek, Hy4 and GLM. Rule ratings are primary. Branch `policy-finder-labeling`; the rulebook is preliminary.
+
+## The DeepSeek rerun (2026-11-29/30)
+
+20 chains of 20 changes and 20 zero-shot rules per setting, reasoning effort high, 100 tool calls, three attempts. Scores re-evaluated on common seeds.
+
+| | One-change, selected rule | Zero-shot, selected rule | Never punishing |
+|---|---|---|---|
+| Two groups | 72.83 ± 0.29 | 67.98 ± 0.26 | 60.62 ± 0.25 |
+| One group | 652.17 ± 0.19 | 649.40 ± 0.21 | 588.21 ± 0.22 |
+
+- **Versions:** 791 of 800 one-change versions scored; 9 failed the check in the simulation image, as did 2 of 40 zero-shot rules. 12 versions needed more than one attempt.
+- **Sessions:** 813, median 65 tool calls, none reached 100; 6 ended at the 80-minute limit.
+- **Against the run of 28 November (longer prompt, examples of ideas):** the best two-group rule is level (72.83 against 73.01), but the median chain ends about 3 points lower (68.1 against 71.2). In the one-group setting the median chain ends about 1.3 points higher. Which change of the setup causes the two-group gap is not yet tested.
+- **References:** the notes list a median of four works per change, mostly carried forward, not one per idea.
+- **Rulebook pilot** (DeepSeek as rater, 1,542 items, all valid): the eight features are too coarse; in the one-group setting nearly every rule has a graded amount and a round dependence. Proposed: keep the eight as families and add sub-features. Parked (Levin, 2026-11-30).
+
 ## Still open
 
-- **Hy4's raised output limit** (65,536) has not run on a real server; it is checked when Hy4 follows DeepSeek.
-- **Settled by the small run, not by decision:** whether agents read the separate technical reference, and whether sessions end empty at the tool budget.
-- **To confirm in the code before the rerun:** what a chain does when a version fails for good after three attempts (expected: it carries on from its best version).
-- **After the rerun:** the idea analysis is redone, with the coding instructions kept in the repository.
+- **Hy4 and GLM runs** are not started (parked, Levin, 2026-11-30). Hy4's raised output limit (65,536) has not run on a real server.
+- **The rulebook** is to be revised and approved before any labels are used.
+- **The two-group gap** to the run of 28 November is unexplained.
+- **After the labelling:** the idea analysis and the manuscript's panel b are redone.
 
 ## Work packages (after sign-off)
 
