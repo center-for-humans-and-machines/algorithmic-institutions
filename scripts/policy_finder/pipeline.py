@@ -9,16 +9,23 @@ without redoing finished steps or resubmitting jobs it already submitted.
 Steps (STEPS):
   export        the agent's copy of the instance (export_instance.py)
   agent         the agent in its container (agent_runner.py); its report in
-                <stem>.report.md, its run (cost, tokens, models) in the state
+                <stem>.report.md, its run (cost, tokens, models) in the state,
+                its transcripts copied to <stem>.transcripts/<run id>/ (the
+                spawner's run homes are not kept for good); the instance's
+                `harness` (claude, the default, or opencode) picks the agent
   collect       the rule, notes and scripts back into the worktree; a file
                 written anywhere else in the write folders fails the version
+                (version 1 of a single-idea instance has no agent: these
+                three steps write the seed rule of seeds/ and its notes)
   check         check_instance.sh --commit: the acceptance check, and the
                 commit of the agent's work on policy-finder/<name>
   sweep_config  the sweep's sim configs (generate_sim_config.py), committed
   sweep_snap    the commit published as a Raven snapshot (cluster_proxy.py)
   image_check   validate-rule in the Raven image (torch 1.11) on the snapshot
   sweep_jobs    one sim job per part, then waiting for them
-  sweep_fetch   each part's output; a part without sweep.json is rerun once
+  sweep_fetch   each part's output; parts without a whole sweep.json are
+                rerun together, once (a sim that died with its runner, the
+                local backend's Slurm job, is rerun without counting)
   fit           merge the parts, fit the Gaussian process, commit the sweep
   final_config  the final run's config: the GP peak and the 5 best measured
                 points (generate_sim_config.py --final), committed
@@ -30,7 +37,7 @@ Steps (STEPS):
 Paths come from PF_RUNS (the root the container spawner's `pf_exports` root
 is the `exports` folder of): worktrees and side files in PF_RUNS/worktrees
 (PF_WORKTREE_ROOT overrides), exports in PF_RUNS/exports, agent slot locks in
-PF_RUNS/locks.
+PF_RUNS/locks (PF_LOCKS overrides).
 
 Usage:
     python scripts/policy_finder/pipeline.py run <name> [--prompt TEXT]
@@ -60,6 +67,7 @@ import export_instance  # noqa: E402
 import usage  # noqa: E402
 
 MAIN = HERE.parents[1]
+SEEDS = HERE / "seeds"
 STEPS = (
     "export", "agent", "collect", "check",
     "sweep_config", "sweep_snap", "image_check", "sweep_jobs", "sweep_fetch", "fit",
@@ -79,18 +87,65 @@ OPPONENTS = "configs/simulation/opponents/{}.yml"
 MAX_JOB_EPISODES = 125000
 OUT_DIR = "plots/simulation/policy_finder"
 CONFIG_DIR = "configs/simulation/policy_finder"
-#: Agent runs and sim parts tried this many times
-AGENT_ATTEMPTS = 2
+#: Agent attempts per version with harness opencode. An attempt is one agent
+#: session; it fails unless it left a rule and notes that pass the acceptance
+#: check (Version.accept). Not attempts: a run lost with the job that ran it,
+#: a run on a failing model server (agent_runner.EndpointError), and with
+#: harness claude a run that hit the plan's limit (usage.py)
+AGENT_ATTEMPTS = 3
+#: Harness claude: the handover's count (commit 324293f1)
+CLAUDE_ATTEMPTS = 2
 #: validate-rule on the Raven login node: at most this many at once, tries
 #: when it does not run (not a verdict), seconds between them (times the try)
 IMAGE_CHECK_SLOTS = 2
 IMAGE_CHECK_TRIES = 4
 IMAGE_CHECK_RETRY = int(os.environ.get("PF_IMAGE_CHECK_RETRY", "120"))
+#: Sim jobs per part (a part without sweep.json is rerun once)
 JOB_ATTEMPTS = 2
+#: Jobs lost with their runner (the local backend's sims die with their Slurm
+#: job): rounds of reruns within one pipeline run, the pause before each, and
+#: the most a config may lose over all runs. Within one run a lost job is not
+#: a kill of the Slurm job (that would have taken the pipeline too): its
+#: worker was killed on its own or died before it could record anything
+#: (its own setup failures, a wrong PF_POOL_CPUS or an unusable
+#: PF_POOL_LOCKS, are recorded as failed jobs, exit code 125). If that
+#: recurs, the version fails instead of looping.
+LOST_ROUNDS = 2
+LOST_PAUSE = int(os.environ.get("PF_LOST_PAUSE", "30"))
+LOST_LIMIT = 6
+
+
+#: A version whose sims all failed in its own rule's code: the agent's failure
+#: (campaign_check), not the backend's
+RULE_CODE_FAILED = "the rule's code failed in the {what}: "
+
+
+def rule_code_error(logs, stem):
+    """The exception line when every sim log in `logs` ends in a traceback
+    whose last frame is the version's own rule file
+    (configs/managers/rule_based/<stem>.yml), else None. A rule can pass
+    validate-rule and still fail in the batched sims (other input shapes)."""
+    rule = f"configs/managers/rule_based/{stem}.yml"
+    last = None
+    for log in logs:
+        lines = [line for line in (log or "").splitlines() if line.strip()]
+        if "Traceback (most recent call last):" not in lines:
+            return None
+        tail = lines[len(lines) - lines[::-1].index("Traceback (most recent call last):"):]
+        frames = [line for line in tail if line.lstrip().startswith('File "')]
+        if not frames or rule not in frames[-1] or tail[-1].startswith(" "):
+            return None
+        last = tail[-1].strip()
+    return last
 
 
 class Failed(Exception):
     pass
+
+
+class AgentRunsLost(Exception):
+    """Agent runs keep ending with the job that ran them: the cluster's
+    trouble, a resumable error (status `error`), not a failed version."""
 
 
 def roots():
@@ -107,7 +162,9 @@ class Version:
     def __init__(self, name):
         self.pf_runs, self.wt_root = roots()
         self.exports = self.pf_runs / "exports"
-        self.locks = self.pf_runs / "locks"
+        # PF_LOCKS: node-local slot locks when all pipelines share one node
+        # (a DAIS job: flock on GPFS does not exclude reliably)
+        self.locks = Path(os.environ.get("PF_LOCKS") or self.pf_runs / "locks")
         self.name = name
         self.wt = self.wt_root / name
         conf_path = self.wt / ".claude/policy_finder.json"
@@ -118,6 +175,14 @@ class Version:
         # the game (manager/rule.py SETTINGS); absent: exp2
         self.setting = self.conf.get("setting", "exp2")
         self.version = self.conf.get("version", 1)
+        # version 1 of a single-idea instance is the given seed rule
+        self.seeded = self.conf.get("mode") == "single_idea" and self.version == 1
+        # the agent's harness (agent_runner.py): claude, or opencode with `model`
+        self.harness = self.conf.get("harness", "claude")
+        # the sims on DAIS (cluster_proxy's local backend) rather than Raven.
+        # With harness claude on Raven every step runs as at the handover
+        # (commit 324293f1); test_handover_path.py compares them
+        self.local = cluster_proxy.BACKEND == "local"
         self.rule = f"configs/managers/rule_based/{self.stem}.yml"
         self.sweep = f"{OUT_DIR}/{self.stem}_sweep"
         self.final = f"{self.sweep}/final"
@@ -182,13 +247,18 @@ class Version:
 
     def run(self, prompt=None):
         # one pipeline per version: a second one waits, then sees its state
+        # a POSIX lock: GPFS honours it across nodes (flock it may not). It
+        # is held by this process until it exits; nothing else here opens
+        # the file (closing any descriptor of it would release the lock)
+        # (on DAIS, where flock on GPFS may not exclude across nodes)
         self.lock_path = self.wt_root / f"{self.stem}.lock"
         self._lock = open(self.lock_path, "w")
+        lock = fcntl.lockf if self.local else fcntl.flock
         try:
-            fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+            lock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError if not self.local else OSError:  # lockf: OSError
             self.log("another pipeline runs this version: waiting for it")
-            fcntl.flock(self._lock, fcntl.LOCK_EX)
+            lock(self._lock, fcntl.LOCK_EX)
             self.state = json.loads(self.state_path.read_text())
         if self.state["status"] in ("scored", "failed"):
             self.log(f"already {self.state['status']}")
@@ -219,6 +289,8 @@ class Version:
                 self.save()
             self.state["status"] = "scored"
             self.log(f"scored: {json.dumps(self.data.get('score'))}")
+            if self.local:
+                self.release_snapshots()
         except Failed as e:
             self.state["status"] = "failed"
             self.state["error"] = str(e)[-6000:]
@@ -231,36 +303,121 @@ class Version:
         self.save()
         return self.state
 
+    def release_snapshots(self):
+        """A scored version's snapshots: its results are fetched and
+        committed, so the backend may remove them (cluster_proxy.cleanup; a
+        failed version's stay, for debugging). Never fails the version."""
+        for key in ("sweep_sha", "final_sha"):
+            sha = self.data.get(key)
+            try:
+                if sha and cluster_proxy.cleanup(sha):
+                    self.log(f"snapshot {sha[:12]} removed")
+            except Exception as e:  # noqa: BLE001 - only disk space is at stake
+                self.log(f"snapshot {sha[:12]} not removed: {e}")
+
     def step_export(self):
+        if self.seeded:
+            notes = self.wt / f"notes/policy_finder/{self.stem}.md"
+            for path in (self.wt / self.rule, notes):
+                path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(SEEDS / "single_idea.yml", self.wt / self.rule)
+            notes.write_text((SEEDS / "single_idea.md").read_text()
+                             .replace("{stem}", self.stem))
+            self.log("seed rule written, no agent")
+            return
         try:
             export_instance.build(self.wt, MAIN, self.exports)
         except export_instance.ExportError as e:
             raise Failed(str(e)) from None
 
     def step_agent(self):
+        if self.seeded:
+            return
         write_dirs = export_instance.write_dirs(self.name, self.stem)
         attempts = self.data.setdefault("agent_runs", [])
-        while len(attempts) < AGENT_ATTEMPTS:
+        limit = CLAUDE_ATTEMPTS if self.harness == "claude" else AGENT_ATTEMPTS
+        if self.harness != "claude" and attempts and attempts[-1].get("accepted") and (
+                not self.data.get("agent_current")):
+            # the pipeline died after recording an accepted attempt, before
+            # the step was saved: its files are collected, no new session
+            return
+        while len(attempts) < limit:
             with agent_runner.slot(self.locks):
                 run_id = self.data.get("agent_current")
                 if run_id:
                     self.log(f"attaching to agent run {run_id}")
                 else:
-                    if attempts or self.data.get("limited_runs"):
+                    # a fresh copy for every run after the first: an earlier
+                    # run (failed, expired, lost, on a failing endpoint, or one
+                    # whose start failed after its worker was launched) may
+                    # have written into this one
+                    again = attempts or self.data.get("limited_runs")
+                    if self.harness != "claude":
+                        again = (again or self.data.get("lost_runs")
+                                 or self.data.get("endpoint_runs")
+                                 or self.data.get("agent_starts"))
+                    if again:
+                        if self.harness != "claude":
+                            # an acceptance check cut short (a kill between
+                            # collect and uncollect) may have left an attempt's
+                            # files in the worktree, which the export copies
+                            self.uncollect()
                         # a fresh copy for the retry: the failed run may have written
                         export_instance.build(self.wt, MAIN, self.exports)
-                    # the plan's usage: wait while a window is over its ceiling
-                    self.log(f"usage: {usage.describe(usage.gate(log=self.log))}")
-                    run_id = agent_runner.start(self.stem, write_dirs, self.data["prompt"])
+                    if self.harness == "claude":
+                        # the plan's usage: wait while a window is over its ceiling
+                        self.log(f"usage: {usage.describe(usage.gate(log=self.log))}")
+                    if self.harness != "claude":
+                        self.data["agent_starts"] = self.data.get("agent_starts", 0) + 1
+                        self.save()
+                    run_id = agent_runner.start(self.stem, write_dirs, self.data["prompt"],
+                                                harness=self.harness)
                     self.data["agent_current"] = run_id
                     self.save()
                     self.log(f"agent run {run_id} started")
-                record = agent_runner.finish(run_id, log=self.log)
+                try:
+                    record = agent_runner.finish(run_id, log=self.log, harness=self.harness)
+                except agent_runner.EndpointError as e:
+                    # the model server failed, not the agent: not one of its
+                    # attempts; the version stops as an error, resumable
+                    e.record.pop("report", None)
+                    e.record["transcripts"] = self.keep_transcripts(run_id)
+                    self.data.setdefault("endpoint_runs", []).append(e.record)
+                    self.data.pop("agent_current", None)
+                    self.save()
+                    raise
             report = record.pop("report")
+            if self.harness != "claude":
+                record["transcripts"] = self.keep_transcripts(run_id)
+            if record["status"] == "lost":
+                # the run ended with the job that ran it (agent_apptainer.py):
+                # not one of the agent's attempts; a fresh run takes its place
+                lost = self.data.setdefault("lost_runs", [])
+                lost.append(record)
+                self.data.pop("agent_current", None)
+                self.save()
+                self.log(f"agent run {run_id} lost (its job ended); starting a new one")
+                # the cluster's trouble, not a verdict: after more lost runs
+                # than attempts in this pipeline run, the version stops as a
+                # resumable error (the campaign retries it, then stops)
+                self._lost_here = getattr(self, "_lost_here", 0) + 1
+                if self._lost_here > limit:
+                    raise AgentRunsLost(f"{self._lost_here} agent runs lost in a row:"
+                                        f" {record.get('error')}")
+                continue
             rule_written = (self.exports / self.stem / self.rule).exists()
-            ok = record["status"] == "succeeded" and report.strip() and rule_written
-            home = os.path.join(agent_runner.SPAWNER_STATE, "runs", run_id, "home")
-            hits = [] if ok else usage.limited({**record, "report": report}, home)
+            if self.harness == "claude":
+                ok = record["status"] == "succeeded" and report.strip() and rule_written
+            else:
+                # judged by what the session left, however it ended (a limit
+                # included): the runner's summary without failures
+                # (opencode_run.failures: the session itself was not valid)
+                # and the rule; then the acceptance check
+                summary = record.get("result") or {}
+                ok = bool(summary) and not summary.get("failures") and rule_written
+            home = agent_runner.run_home(run_id, self.harness)
+            hits = ([] if ok or self.harness != "claude"
+                    else usage.limited({**record, "report": report}, home))
             if hits:
                 # the account's limit, not the agent: not one of its attempts
                 self.data.setdefault("limited_runs", []).append(record)
@@ -268,20 +425,127 @@ class Version:
                 self.save()
                 usage.wait_after_limit(hits, log=self.log)
                 continue
+            if ok and self.harness != "claude":
+                # what the acceptance check would reject makes a failed
+                # attempt, retried on a fresh export, not a failed version
+                reasons = self.accept()
+                if reasons:
+                    ok = False
+                    record["rejected"] = reasons
+                    self.log(f"agent run {run_id}: rejected by the acceptance check: "
+                             + "; ".join(reasons))
+            if ok and self.harness != "claude":
+                record["accepted"] = True
             attempts.append(record)
             self.data.pop("agent_current", None)
             self.save()
+            if self.harness == "opencode":
+                cost = f"tokens {record['result'].get('tokens')}"
+                for warning in record["result"].get("warnings") or []:
+                    self.log(f"WARNING: {warning}")
+                if record.get("error"):
+                    self.log(f"agent run {run_id} failed: {record['error']}")
+            else:
+                cost = (f"API-equivalent cost $ {record['result'].get('total_cost_usd')}"
+                        " (plan, not billed)")
             self.log(
                 f"agent run {run_id}: {record['status']}, models {record['models']},"
-                f" API-equivalent cost $ {record['result'].get('total_cost_usd')} (plan, not billed),"
-                f" rule {'written' if rule_written else 'missing'}"
+                f" {cost}, rule {'written' if rule_written else 'missing'}"
             )
+            if "network_audit" in record:
+                found = record["network_audit"]["findings"]
+                self.log(f"network audit of {run_id}: {len(found)} finding(s)"
+                         + "".join(f"\n  {f['kind']}: {f.get('matches') or f.get('text')}"
+                                   for f in found[:10]))
             if ok:
                 (self.wt_root / f"{self.stem}.report.md").write_text(report + "\n")
                 return
-        raise Failed(f"the agent failed {AGENT_ATTEMPTS} times: {attempts[-1]}")
+        raise Failed(f"the agent failed {limit} times: {attempts[-1]}")
+
+    def accept(self):
+        """The acceptance check on an attempt's files, before they count: the
+        rule, notes and scripts collected into the worktree, then
+        check_instance.sh (the notes' template, the rule passing
+        validate-rule, nothing written elsewhere). Returns why it fails, []
+        when it passes; a rejected attempt's files are taken out of the
+        worktree again (the collect and check steps then run as ever)."""
+        reasons = [f"wrote outside its paths: {path}"
+                   for path in export_instance.collect(self.wt, self.exports)]
+        if not reasons:
+            result = self.sh(
+                "bash", MAIN / "scripts/policy_finder/check_instance.sh", self.name,
+                cwd=MAIN, check=False,
+                env={"PF_RUNS": str(self.pf_runs), "PF_WORKTREE_ROOT": str(self.wt_root),
+                     # on DAIS, validate-rule in the sims' image (torch 1.11):
+                     # a rule only the agent's newer torch accepts fails here
+                     **({"PF_VALIDATE_PYTHON": str(MAIN / "infra/dais/sim_python.sh")}
+                        if self.local else {})},
+            )
+            if result.returncode != 0:
+                out = (result.stdout + result.stderr).splitlines()
+                # the check's FAIL lines, and validate-rule's own reason (its
+                # Invalid: line, or an exception's last line), so the
+                # rejection can be read afterwards
+                reasons = ([line[len("FAIL: "):] for line in out if line.startswith("FAIL: ")]
+                           + [line.strip() for line in out
+                              if re.match(r"(Invalid|[A-Za-z_.]*(Error|Exception)): ",
+                                          line.strip())]
+                           or [f"check_instance.sh exited {result.returncode}: "
+                               + " / ".join(out[-3:])])
+        if reasons:
+            self.uncollect()
+        return reasons
+
+    def uncollect(self):
+        """The worktree's write paths back as committed (collect undone)."""
+        for rel in export_instance.write_paths(self.name, self.stem):
+            path = self.wt / rel
+            if path.is_dir():
+                shutil.rmtree(path)
+            elif path.exists():
+                path.unlink()
+            tracked = self.sh("git", "ls-tree", "--name-only", "HEAD", "--", rel,
+                              check=False).stdout.strip()
+            if tracked:
+                self.sh("git", "checkout", "HEAD", "--", rel)
+
+    def keep_transcripts(self, run_id):
+        """Copy an agent run's session transcripts next to the state file.
+
+        Every attempt is kept, also a failed one: they are the record of what
+        the agent ran. Returns the number of files copied (0, with a log line,
+        when the run home is not mounted here).
+        """
+        source, paths = agent_runner.transcripts(run_id, self.harness)
+        target = self.wt_root / f"{self.stem}.transcripts" / run_id
+        count, copied = 0, []
+        try:
+            for path in paths:
+                dest = target / os.path.relpath(path, source)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, dest)
+                copied.append(dest)
+                count += 1
+        except OSError as e:
+            self.log(f"transcripts of {run_id} not copied: {e}")
+        # the key, should the runner not have redacted it (killed, say)
+        _, hits = agent_runner.scrub(run_id, self.harness, copied, log=self.log)
+        if hits:
+            self.log(f"the key was in {len(hits)} transcript file(s) of {run_id}: redacted")
+        if not count:
+            self.log(f"no transcripts of {run_id} under {source}")
+        return count
 
     def step_collect(self):
+        if self.seeded:
+            return
+        if self.harness != "claude":
+            # the accepted attempt's files were collected, and checked for
+            # strays, by Version.accept: only the export goes. Removing it is
+            # idempotent, so a kill while it is removed resumes cleanly (a
+            # collect from a half-removed export would read strays)
+            export_instance.remove(self.exports, self.stem)
+            return
         strays = export_instance.collect(self.wt, self.exports)
         if strays:
             raise Failed("the agent wrote outside its paths: " + ", ".join(strays))
@@ -314,24 +578,66 @@ class Version:
             return 1
         return 2 * len(yaml.safe_load(path.read_text()))
 
+    def design_points(self):
+        """The most points the sweep's design holds: the instance's
+        `sobol_points`, or one for a rule without a ranged param (the seed of
+        a single-idea instance), whose design is a single point."""
+        rule = self.wt / self.rule
+        if rule.exists():
+            sweep = (yaml.safe_load(rule.read_text()) or {}).get("sweep_config") or {}
+            if not any(isinstance(spec, list) for spec in sweep.values()):
+                return 1
+        return self.conf.get("sobol_points", 256)
+
     def parts(self):
-        sobol = self.conf.get("sobol_points", 256)
-        per_point = self.pairings() * self.data["episodes"]["sweep"]
-        n = -(-sobol * per_point // MAX_JOB_EPISODES)
+        if not self.local:  # Raven: the handover's split of sobol_points
+            sobol = self.conf.get("sobol_points", 256)
+            per_point = self.pairings() * self.data["episodes"]["sweep"]
+            n = -(-sobol * per_point // MAX_JOB_EPISODES)
+            if n == 1:
+                return [f"{self.stem}_sweep"]
+            return [f"{self.stem}_sweep_p{k}of{n}" for k in range(1, n + 1)]
+        # DAIS: the backend's split (cluster_proxy.sweep_parts) of the real
+        # design (step_sweep_config counts it), kept in the state so that a
+        # resumed version keeps its parts
+        if "n_parts" not in self.data:
+            per_point = self.pairings() * self.data["episodes"]["sweep"]
+            points = self.data.get("design_points") or self.design_points()
+            self.data["n_parts"], self.data["parts_aligned"] = cluster_proxy.sweep_parts(
+                points, per_point, self.setting, MAX_JOB_EPISODES)
+        n = self.data["n_parts"]
         if n == 1:
             return [f"{self.stem}_sweep"]
         return [f"{self.stem}_sweep_p{k}of{n}" for k in range(1, n + 1)]
 
-    def step_sweep_config(self):
+    def _generate_sweep(self, n_parts, *extra):
         upper = self.conf["max_params"]
         self.py(
             "generate_sim_config.py", "--root", self.wt, "--config", self.wt / self.rule,
             "--sobol-points", self.conf.get("sobol_points", 256),
-            "--n-episodes", self.data["episodes"]["sweep"], "--n-parts", len(self.parts()),
+            "--n-episodes", self.data["episodes"]["sweep"], "--n-parts", n_parts,
             "--min-params", self.conf["min_params"],
             "--max-params", "none" if upper is None else upper,
-            "--setting", self.setting,
+            "--setting", self.setting, *extra,
         )
+
+    def count_design(self):
+        """The sweep's distinct points (the Sobol design merges equal ones, so
+        a rule with few int values has fewer than sobol_points), from the
+        sweep config generate_sim_config.py writes for it whole."""
+        whole = self.wt_root / f"{self.stem}.design.yml"
+        try:
+            self._generate_sweep(1, "--out", whole)
+            managers = yaml.safe_load(whole.read_text())["managers"]
+        finally:
+            whole.unlink(missing_ok=True)
+        pattern = re.compile(rf"{re.escape(self.stem)}_s\d+$")
+        return sum(1 for name in managers if pattern.match(name))
+
+    def step_sweep_config(self):
+        if self.local and "n_parts" not in self.data:
+            self.data["design_points"] = self.count_design()
+        self._generate_sweep(len(self.parts()))
         configs = [f"{CONFIG_DIR}/{p}.yml" for p in self.parts()]
         self.data["sweep_commit"] = self.commit(configs, "sweep configs")
 
@@ -363,20 +669,134 @@ class Version:
             f"validate-rule did not run in the Raven image ({IMAGE_CHECK_TRIES} tries):"
             f"\n{log[-2000:]}")
 
+    def _submit(self, key, sha, config, why="submitted"):
+        jobs = self.data[key]
+        jobs.setdefault(config, []).append(
+            cluster_proxy.submit(config, sha, run_group=self.stem))
+        self.save()
+        self.log(f"{why} {config}: job {jobs[config][-1]}")
+
+    def _drop_lost(self, key, config):
+        """A job that died with its runner (the local backend's sims die with
+        their Slurm job) is moved aside: it is rerun, not counted as one of
+        the config's JOB_ATTEMPTS, up to LOST_LIMIT times."""
+        jobs = self.data[key]
+        if jobs.get(config) and cluster_proxy.lost(jobs[config][-1]):
+            job = jobs[config].pop()
+            lost = self.data.setdefault(f"{key}_lost", {}).setdefault(config, [])
+            lost.append(job)
+            self.save()
+            if len(lost) > LOST_LIMIT:
+                raise Failed(f"{config}: {len(lost)} jobs died without a status {lost}"
+                             " (killed, or their worker died before it could record"
+                             " anything): see their worker.log (the pool's PF_POOL_LOCKS,"
+                             " PF_POOL_CPUS)")
+            self.log(f"job {job} of {config} died with its runner: rerun, not an attempt")
+            return True
+        return False
+
+    def _lost_round(self, configs):
+        """Before rerunning jobs lost within this run: fail after LOST_ROUNDS
+        such rounds, else pause."""
+        self._lost_rounds = getattr(self, "_lost_rounds", 0) + 1
+        if self._lost_rounds > LOST_ROUNDS:
+            raise Failed(
+                f"jobs keep dying without a status while the pipeline runs (their"
+                f" workers killed, or dying before they can record anything)"
+                f" ({self._lost_rounds - 1} rounds; last {configs[:3]}...): the"
+                " workers fail before they can record it; see their worker.log"
+                " (the pool's PF_POOL_LOCKS, PF_POOL_CPUS)")
+        self.log(f"{len(configs)} jobs died while the pipeline ran: rerun in"
+                 f" {LOST_PAUSE} s (round {self._lost_rounds} of {LOST_ROUNDS})")
+        time.sleep(LOST_PAUSE)
+
     def _jobs(self, key, sha, configs):
-        """Submit each config not yet submitted (ids kept in data[key]), wait."""
+        """Submit each config not yet submitted (ids kept in data[key]), wait;
+        jobs lost with their runner are resubmitted together, until none is."""
         jobs = self.data.setdefault(key, {})
-        for config in configs:
-            if config not in jobs:
-                jobs[config] = [cluster_proxy.submit(config, sha, run_group=self.stem)]
-                self.save()
-                self.log(f"submitted {config}: job {jobs[config][-1]}")
-        pending = [j[-1] for j in jobs.values()]
-        self.log(f"waiting for jobs {pending}")
-        cluster_proxy.wait(pending)
+        if not self.local:  # Raven: the handover's
+            for config in configs:
+                if config not in jobs:
+                    jobs[config] = [cluster_proxy.submit(config, sha, run_group=self.stem)]
+                    self.save()
+                    self.log(f"submitted {config}: job {jobs[config][-1]}")
+            pending = [j[-1] for j in jobs.values()]
+            self.log(f"waiting for jobs {pending}")
+            cluster_proxy.wait(pending)
+            return
+        while True:
+            for config in configs:
+                self._drop_lost(key, config)  # lost before this run (a resume)
+                if not jobs.get(config):
+                    self._submit(key, sha, config)
+            pending = [jobs[c][-1] for c in configs]
+            self.log(f"waiting for jobs {pending}")
+            cluster_proxy.wait(pending)
+            lost = [c for c, job in zip(configs, pending) if cluster_proxy.lost(job)]
+            if not lost:
+                return
+            self._lost_round(lost)
+
+    def _complete(self, local, config):
+        """Has the fetched output a whole sweep.json: parseable, with every
+        point of its config? (A sim killed while writing leaves a truncated
+        one: treated as missing.)"""
+        try:
+            sweep = json.loads((Path(local) / "sweep.json").read_text())
+            names = {p["name"] for p in sweep["points"]}
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+        path = self.wt / config
+        if not path.exists():
+            return bool(names)
+        pattern = re.compile(rf"{re.escape(self.stem)}_(s\d+|gp)$")
+        wanted = {m for m in yaml.safe_load(path.read_text())["managers"] if pattern.match(m)}
+        return bool(names) and wanted <= names
+
+    def _fetch_all(self, key, sha, items):
+        """Fetch each sim's output, (config, remote, local) in `items`; rerun
+        every one without a whole sweep.json, all together, once each (a job
+        lost with its runner is rerun without counting, within the limits of
+        _drop_lost and _lost_round).
+
+        A fetch that could not run (Raven unreachable) raises ClusterError,
+        resumable, and costs no job attempt.
+        """
+        jobs = self.data[key]
+        todo, first = list(items), True
+        while True:
+            missing = []
+            for config, remote, local in todo:
+                try:
+                    size = cluster_proxy.fetch(sha, remote, local,
+                                               key=f"{self.stem}/{Path(remote).name}")
+                    self.log(f"fetched {remote}: {size / 1e6:.1f} MB")
+                except cluster_proxy.NoOutput as e:
+                    self.log(f"{e}")
+                if not self._complete(local, config):
+                    missing.append((config, remote, local))
+            if not missing:
+                return
+            lost = [c for c, _, _ in missing if jobs[c] and cluster_proxy.lost(jobs[c][-1])]
+            if lost and not first:  # lost while this run waited for them
+                self._lost_round(lost)
+            first = False
+            for config, _, local in missing:
+                if not self._drop_lost(key, config) and len(jobs[config]) >= JOB_ATTEMPTS:
+                    error = self._rule_code_error([c for c, _, _ in missing])
+                    if error:
+                        what = "final run's sims" if key == "final_jobs" else "sweep sims"
+                        raise Failed(RULE_CODE_FAILED.format(what=what) + error)
+                    raise Failed(f"{config} wrote no sweep.json in {JOB_ATTEMPTS} jobs"
+                                 f" {jobs[config]}")
+                shutil.rmtree(local, ignore_errors=True)  # a partial or truncated copy
+                self._submit(key, sha, config, why="resubmitted")
+            cluster_proxy.wait([jobs[c][-1] for c, _, _ in missing])
+            todo = missing
 
     def _fetch(self, key, sha, config, remote, local):
-        """Fetch one sim's output; rerun its job once if it has no sweep.json.
+        """Raven (the handover's): fetch one sim's output; rerun its job once
+        if it has no sweep.json.
 
         Only a job that left no output (or no sweep.json) is rerun; a fetch
         that could not run (Raven unreachable) raises ClusterError, resumable,
@@ -398,6 +818,34 @@ class Version:
             self.log(f"resubmitted {config}: job {jobs[config][-1]}")
             cluster_proxy.wait([jobs[config][-1]])
 
+    def _fetch_each(self, key, sha, items):
+        """Each sim's output: _fetch_all on DAIS, _fetch one by one on Raven."""
+        if self.local:
+            return self._fetch_all(key, sha, items)
+        for config, remote, local in items:
+            self._fetch(key, sha, config, remote, local)
+
+    def _rule_code_error(self, configs):
+        """rule_code_error over every job of the failed `configs` (the local
+        backend's sim logs; None on another backend)."""
+        if cluster_proxy.BACKEND != "local":
+            return None
+        import local_cluster
+
+        logs = []
+        for config in configs:
+            for job in self.data_jobs(config):
+                try:
+                    logs.append((local_cluster.job_dir(job) / "sim.log").read_text(
+                        errors="replace"))
+                except OSError:
+                    return None
+        return rule_code_error(logs, self.stem) if logs else None
+
+    def data_jobs(self, config):
+        return [job for key in ("sweep_jobs", "final_jobs")
+                for job in (self.data.get(key) or {}).get(config, [])]
+
     def part_dir(self, part):
         if len(self.parts()) == 1:
             return self.wt / self.sweep
@@ -408,24 +856,49 @@ class Version:
         self._jobs("sweep_jobs", self.data["sweep_sha"], configs)
 
     def step_sweep_fetch(self):
-        for part in self.parts():
-            self._fetch("sweep_jobs", self.data["sweep_sha"], f"{CONFIG_DIR}/{part}.yml",
-                        f"{OUT_DIR}/{part}", self.part_dir(part))
+        self._fetch_each("sweep_jobs", self.data["sweep_sha"], [
+            (f"{CONFIG_DIR}/{part}.yml", f"{OUT_DIR}/{part}", self.part_dir(part))
+            for part in self.parts()])
 
     def step_fit(self):
+        """Merge the parts, fit, commit. On DAIS the parts are removed only
+        after the commit, so a fit cut short (a job killed) runs again from
+        them; parts missing on a resume (removed by an older pipeline before
+        its fit was done) are fetched or rerun, as sweep_fetch does."""
         parts = self.parts()
+        if not self.local:  # Raven: the handover's
+            if len(parts) > 1:
+                self.py("merge_sweeps.py", *[self.part_dir(p) for p in parts],
+                        "--out", self.wt / self.sweep / "sweep.json")
+                for part in parts:
+                    source = self.part_dir(part) / "per_round.parquet"
+                    if source.exists():
+                        shutil.move(source, self.wt / self.sweep /
+                                    f"per_round_{part.rsplit('_sweep_', 1)[1]}.parquet")
+                shutil.rmtree(self.wt_root / f"{self.stem}.sweep_parts", ignore_errors=True)
+            self.py("fit_surrogate.py", self.wt / self.sweep)
+            self.data["fit_commit"] = self.commit([self.sweep], "sweep")
+            return
         if len(parts) > 1:
+            items = [(f"{CONFIG_DIR}/{part}.yml", f"{OUT_DIR}/{part}", self.part_dir(part))
+                     for part in parts]
+            missing = [i for i in items if not self._complete(i[2], i[0])]
+            if missing:
+                self.log(f"{len(missing)} of {len(parts)} sweep parts missing before the "
+                         "fit: fetched again or rerun")
+                self._fetch_all("sweep_jobs", self.data["sweep_sha"], missing)
             self.py("merge_sweeps.py", *[self.part_dir(p) for p in parts],
                     "--out", self.wt / self.sweep / "sweep.json")
             # each part's per-round data beside the sweep (not in git: *.parquet)
             for part in parts:
                 source = self.part_dir(part) / "per_round.parquet"
                 if source.exists():
-                    shutil.move(source, self.wt / self.sweep /
-                                f"per_round_{part.rsplit('_sweep_', 1)[1]}.parquet")
-            shutil.rmtree(self.wt_root / f"{self.stem}.sweep_parts", ignore_errors=True)
+                    shutil.copy2(source, self.wt / self.sweep /
+                                 f"per_round_{part.rsplit('_sweep_', 1)[1]}.parquet")
         self.py("fit_surrogate.py", self.wt / self.sweep)
         self.data["fit_commit"] = self.commit([self.sweep], "sweep")
+        if len(parts) > 1:
+            shutil.rmtree(self.wt_root / f"{self.stem}.sweep_parts", ignore_errors=True)
 
     # -- final run -----------------------------------------------------------
 
@@ -445,9 +918,8 @@ class Version:
                    [f"{CONFIG_DIR}/{self.stem}_sweep_final.yml"])
 
     def step_final_fetch(self):
-        self._fetch("final_jobs", self.data["final_sha"],
-                    f"{CONFIG_DIR}/{self.stem}_sweep_final.yml", self.final,
-                    self.wt / self.final)
+        self._fetch_each("final_jobs", self.data["final_sha"], [
+            (f"{CONFIG_DIR}/{self.stem}_sweep_final.yml", self.final, self.wt / self.final)])
         self.py("generate_sim_config.py", "--score-final", self.wt / self.final / "sweep.json")
         final = json.loads((self.wt / self.final / "sweep.json").read_text())
         points = {p["name"]: p for p in final["points"]}

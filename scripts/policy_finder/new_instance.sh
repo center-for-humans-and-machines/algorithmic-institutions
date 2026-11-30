@@ -4,6 +4,8 @@
 # Usage:
 #   scripts/policy_finder/new_instance.sh <name> [--max-params N] [--min-params N]
 #       [--sobol-points N] [--prompt TEXT] [--setting exp2|exp1|exp2_multi|exp2_diff]
+#       [--mode free|single_idea] [--harness claude|opencode --model NAME
+#       --base-url URL]
 #   scripts/policy_finder/new_instance.sh --iterate-on <name> [--after-failure]
 #       [the same options]
 #
@@ -26,6 +28,17 @@
 # (a power of two, default 256) sets the size of the sweep's design, which
 # validate-rule, check_instance.sh and the pipeline read from the instance.
 # --prompt replaces the agent's prompt (default: design your rule).
+# --mode single_idea (the one-change mode; the open-weight path only, settings
+# exp2 and exp1) makes version 1 the seed rule of scripts/policy_finder/seeds/,
+# written without an agent, and every later version one change to the
+# instance's best earlier version, with the one-change prompt of
+# scripts/policy_finder/prompts/; an instance keeps its mode across versions.
+# --harness opencode runs the agent with OpenCode against the OpenAI-compatible
+# model server --base-url of our own (the DAIS job's vLLM), --model its served
+# name (agent_apptainer.py, instance_settings.py); a later version keeps them
+# unless they are given again. The open-weight path
+# (harness opencode) takes 0 to 5 params in both modes, which its prompts
+# print: those are its defaults, and instance_settings.py refuses others.
 #
 # --iterate-on <name> starts the next version of an existing instance on its
 # own branch and worktree instead: the worktree must be clean and its current
@@ -42,13 +55,15 @@
 #
 # The agent's container is its only sandbox: it sees its copy of the instance
 # (read-only but for the version's rule, notes and scripts folder) and has no
-# network but the Anthropic API. PF_RUNS must be the folder whose exports/ is
+# network but the Anthropic API (with --harness opencode, on DAIS: the
+# network rule of infra/dais/README.md). PF_RUNS
+# must be the folder whose exports/ is
 # the container spawner's pf_exports root.
 
 set -euo pipefail
 
 usage() {
-    sed -n '4,7p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '4,8p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -58,11 +73,14 @@ MIN_PARAMS=1
 SOBOL_POINTS=256
 SETTING=exp2
 SETTING_GIVEN=0
+MODE=free
 PROMPT=""
 ITERATE=0
 PARAMS_GIVEN=0
 SOBOL_GIVEN=0
 AFTER_FAILURE=0
+HARNESS_ARGS=()
+HARNESS=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --iterate-on) [[ -z "$NAME" ]] || usage; ITERATE=1; NAME="${2:-}"; shift 2 ;;
@@ -71,7 +89,11 @@ while [[ $# -gt 0 ]]; do
         --sobol-points) SOBOL_POINTS="${2:-}"; SOBOL_GIVEN=1; shift 2 ;;
         --prompt) PROMPT="${2:-}"; shift 2 ;;
         --setting) SETTING="${2:-}"; SETTING_GIVEN=1; shift 2 ;;
+        --mode) MODE="${2:-}"; shift 2 ;;
         --after-failure) AFTER_FAILURE=1; shift ;;
+        --harness|--model|--base-url)
+            [[ "$1" != --harness ]] || HARNESS="${2:-}"
+            HARNESS_ARGS+=("$1" "${2:-}"); shift 2 ;;
         -h|--help) usage ;;
         -*) echo "unknown option: $1" >&2; usage ;;
         *) [[ -z "$NAME" ]] || usage; NAME="$1"; shift ;;
@@ -84,8 +106,8 @@ if [[ ! "$NAME" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
     exit 2
 fi
 for n in "$MAX_PARAMS" "$MIN_PARAMS"; do
-    if [[ ! "$n" =~ ^[1-9][0-9]*$ ]]; then
-        echo "--max-params and --min-params must be positive integers: $n" >&2
+    if [[ ! "$n" =~ ^[0-9]+$ ]]; then
+        echo "--max-params and --min-params must be integers from 0: $n" >&2
         exit 2
     fi
 done
@@ -108,6 +130,10 @@ WT_ROOT="${PF_WORKTREE_ROOT:-$PF_RUNS/worktrees}"
 export PF_WORKTREE_ROOT="$WT_ROOT"
 WT="$WT_ROOT/$NAME"
 PYTHON="${PF_PYTHON:-python3}"
+# the python the AGENT is told to use (the instance file's `python`): one that
+# exists where the agent runs; PF_AGENT_PYTHON when the driver's (PF_PYTHON)
+# is a host path the agent's container does not have (DAIS: python3)
+AGENT_PYTHON="${PF_AGENT_PYTHON:-$PYTHON}"
 
 git -C "$MAIN" rev-parse --verify --quiet "$BASE" >/dev/null \
     || { echo "no branch $BASE" >&2; exit 1; }
@@ -120,13 +146,15 @@ if [[ "$ITERATE" == 1 ]]; then
         || { echo "no instance $NAME: no worktree at $WT" >&2; exit 1; }
     WT="$(cd "$WT" && pwd -P)"
     git -C "$MAIN" worktree lock --reason "policy finder: outside the command server's view" "$WT" 2>/dev/null || true
-    { read -r PREV_VERSION; read -r PREV_STEM; read -r PREV_SOBOL; read -r PREV_SETTING; } < <(
+    { read -r PREV_VERSION; read -r PREV_STEM; read -r PREV_SOBOL; read -r PREV_SETTING
+      read -r MODE; read -r PREV_HARNESS; } < <(
         python3 -c 'import json, sys
 c = json.load(open(sys.argv[1]))
 print(c.get("version", 1), c.get("rule_name") or sys.argv[2],
-      c.get("sobol_points", 256), c.get("setting", "exp2"), sep="\n")' "$WT/.claude/policy_finder.json" "$NAME"
+      c.get("sobol_points", 256), c.get("setting", "exp2"), c.get("mode", "free"),
+      c.get("harness", "claude"), sep="\n")' "$WT/.claude/policy_finder.json" "$NAME"
     )
-    # an instance keeps its game across versions
+    # an instance keeps its game and its mode across versions
     if [[ "$SETTING_GIVEN" == 1 && "$SETTING" != "$PREV_SETTING" ]]; then
         echo "$NAME is a $PREV_SETTING instance: --setting $SETTING does not apply" >&2
         exit 2
@@ -155,6 +183,7 @@ print(c.get("version", 1), c.get("rule_name") or sys.argv[2],
         echo "cannot merge $BASE into $BRANCH" >&2
         exit 1
     fi
+    HARNESS="${HARNESS:-$PREV_HARNESS}"
     if [[ "$PARAMS_GIVEN" == 0 ]]; then
         MIN_PARAMS=1
         MAX_PARAMS=none
@@ -174,6 +203,11 @@ else
     git -C "$MAIN" worktree lock --reason "policy finder: outside the command server's view" "$WT"
     VERSION=1
 fi
+# the open-weight path's limits, which its prompts print
+if [[ "$HARNESS" == opencode && "$PARAMS_GIVEN" == 0 ]]; then
+    MIN_PARAMS=0
+    MAX_PARAMS=5
+fi
 # only what the agent may see (an earlier version's worktree is stripped too)
 grep -v '^#' "$MAIN/scripts/policy_finder/instance_paths" \
     | git -C "$WT" sparse-checkout set --no-cone --stdin
@@ -181,11 +215,13 @@ grep -v '^#' "$MAIN/scripts/policy_finder/instance_paths" \
 "$PYTHON" "$MAIN/scripts/policy_finder/instance_settings.py" "$WT" "$NAME" \
     --version "$VERSION" --start-commit "$(git -C "$WT" rev-parse HEAD)" \
     --min-params "$MIN_PARAMS" --max-params "$MAX_PARAMS" \
-    --sobol-points "$SOBOL_POINTS" --python "$PYTHON" --setting "$SETTING"
+    --sobol-points "$SOBOL_POINTS" --python "$AGENT_PYTHON" --setting "$SETTING" \
+    --mode "$MODE" ${HARNESS_ARGS[@]+"${HARNESS_ARGS[@]}"}
 STEM="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["rule_name"])' \
     "$WT/.claude/policy_finder.json")"
 
 echo "instance $NAME, version $VERSION ($STEM): branch $BRANCH, worktree $WT," \
-    "params $MIN_PARAMS-$MAX_PARAMS, $SOBOL_POINTS Sobol points, setting $SETTING"
+    "params $MIN_PARAMS-$MAX_PARAMS, $SOBOL_POINTS Sobol points, setting $SETTING," \
+    "mode $MODE"
 exec "$PYTHON" "$MAIN/scripts/policy_finder/pipeline.py" run "$NAME" \
     ${PROMPT:+--prompt "$PROMPT"}

@@ -1,0 +1,25 @@
+# The one-change mode on DAIS, experiment 1 (one group of 4, no switching), for the model of the
+# job's MODEL_PROFILE (infra/dais/campaign.slurm.sh sets PF_LLM_MODEL and
+# PF_MODEL_TAG from it; give each model's job its own PF_RUNS, the state is
+# named after this file). PF_CHAINS chains (20 when unset), each the seed
+# (punishment = 0, no parameters) and PF_CHANGES changes (20), each change
+# built on its chain's best version so far; every chain runs on its own.
+# Another size than 20 x 20 joins the prefix (PF_SIZE_TAG, -c<chains>x<changes>).
+# Versions declare 0 to 5 parameters (new_instance.sh). Three attempts per
+# version (pipeline.py), effort high, the tool budget PF_TOOL_BUDGET (100),
+# both recorded in the campaign's state. Stage line: default default.
+prefix: "pfoc-exp1-{env:PF_MODEL_TAG}{env:PF_SIZE_TAG:-}{env:PF_RUN_TAG:-}"
+setting: exp1
+mode: single_idea
+n_fresh: "{env:PF_CHAINS:-20}"
+generations: "{env:PF_CHANGES:-20}"
+# required for a model that has efforts; a model without any (Qwen3-Coder-
+# Next, debugging only) runs the file as it is
+reasoning_effort: high
+sobol_points: 256
+parallel: "{env:PF_CHAINS:-20}"
+error_retries: 3
+retry_wait: 600
+harness: opencode
+model: "{env:PF_LLM_MODEL}"
+base_url: "{env:PF_LLM_BASE_URL}"

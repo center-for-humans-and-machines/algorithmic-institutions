@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import threading
 from pathlib import Path
 
 import pytest
@@ -179,3 +180,276 @@ def test_a_version_run_ahead_is_adopted(tmp_path, monkeypatch):
     campaign.run()
     rows = {r["stem"] for r in campaign.rows()}
     assert "pf-20990101-3-v2" not in rows  # never selected: an extra, outside the campaign
+
+
+def test_harness_opencode_reaches_new_instance(tmp_path, monkeypatch):
+    campaign, fake = make(tmp_path, monkeypatch, harness="opencode", generations=0,
+                          model="qwen/qwen3-coder-next", base_url="http://x/v1")
+    command = [str(a) for a in campaign.start_command("pf-20990101-1", 1)]
+    i = command.index("--harness")
+    assert command[i:i + 6] == ["--harness", "opencode", "--model", "qwen/qwen3-coder-next",
+                                "--base-url", "http://x/v1"]
+    # the default campaign passes no harness
+    plain, _ = make(tmp_path / "plain", monkeypatch)
+    assert "--harness" not in [str(a) for a in plain.start_command("pf-20990101-1", 1)]
+
+
+@pytest.mark.parametrize("settings, match", [
+    ({"harness": "opencode", "base_url": "http://x"}, "needs model"),
+    ({"harness": "opencode", "model": "q/c"}, "needs base_url"),
+    ({"harness": "codex"}, "claude or opencode"),
+])
+def test_harness_settings_are_validated(tmp_path, monkeypatch, settings, match):
+    with pytest.raises(cm.CampaignError, match=match):
+        make(tmp_path, monkeypatch, **settings)
+
+
+def test_an_opencode_summary_shows_tokens_and_catalogue_cost(tmp_path, monkeypatch):
+    campaign, fake = make(tmp_path, monkeypatch, harness="opencode", model="q/c",
+                          base_url="http://x", generations=0)
+    campaign.state["generations"] = [{"index": 1, "members": [
+        {"name": "pf-20990101-1", "version": 1}]}]
+    fake(["new_instance.sh", "pf-20990101-1"], None)
+    state_path = campaign.wt_root / "pf-20990101-1.state.json"
+    state = json.loads(state_path.read_text())
+    state["data"]["agent_runs"] = [{"result": {"cost_catalog_usd": 0.15, "tokens": {
+        "input": 290000, "cache_read": 1500000, "output": 13000}}}]
+    state_path.write_text(json.dumps(state))
+    text = campaign.write_summary()
+    assert "OpenCode catalogue $" in text and "0.15, 290 / 1500 / 13" in text
+    assert "needed more than one attempt: 0 of 1 with an agent" in text
+
+
+def test_prefix_and_model_from_the_environment(tmp_path, monkeypatch):
+    monkeypatch.setenv("PF_MODEL_TAG", "dsv41")
+    monkeypatch.setenv("PF_LLM_MODEL", "deepseek-ai/DeepSeek-V4.1-Flash-1017")
+    campaign, fake = make(tmp_path, monkeypatch, prefix="pfsi-exp2-{env:PF_MODEL_TAG}",
+                          harness="opencode", model="{env:PF_LLM_MODEL}",
+                          base_url="{env:PF_LLM_BASE_URL}", mode="single_idea")
+    assert campaign.lineages()[0] == "pfsi-exp2-dsv41-1"
+    command = [str(a) for a in campaign.start_command("pfsi-exp2-dsv41-1", 1)]
+    assert "deepseek-ai/DeepSeek-V4.1-Flash-1017" in command
+    # base_url stays for OpenCode to read from the agent's environment
+    assert campaign.settings["base_url"] == "{env:PF_LLM_BASE_URL}"
+    monkeypatch.delenv("PF_MODEL_TAG")
+    with pytest.raises(cm.CampaignError, match="PF_MODEL_TAG"):
+        make(tmp_path / "b", monkeypatch, prefix="pfsi-{env:PF_MODEL_TAG}")
+
+
+def test_every_campaign_file_loads(tmp_path, monkeypatch):
+    monkeypatch.setenv("PF_MODEL_TAG", "qwen3-coder-next")
+    monkeypatch.setenv("PF_LLM_MODEL", "Qwen/Qwen3-Coder-Next")
+    files = sorted((Path(cm.__file__).parent / "campaigns").glob("*.yml"))
+    assert files
+    for path in files:
+        cm.Campaign(path, pf_runs=tmp_path)
+
+
+OPEN = {"harness": "opencode", "model": "m/m", "base_url": "http://x", "generations": 0}
+
+
+def test_a_campaign_runs_at_one_reasoning_effort(tmp_path, monkeypatch):
+    monkeypatch.setenv("PF_REASONING_EFFORT", "high")
+    campaign, _ = make(tmp_path, monkeypatch, reasoning_effort="high", **OPEN)
+    campaign.run()
+    assert campaign.state["reasoning_effort"] == "high"  # recorded in its state
+    monkeypatch.setenv("PF_REASONING_EFFORT", "max")
+    with pytest.raises(cm.CampaignError, match="reasoning_effort high"):
+        make(tmp_path, monkeypatch, reasoning_effort="high", **OPEN)[0].run()  # the file's
+    with pytest.raises(cm.CampaignError, match="its state ran at reasoning effort high"):
+        make(tmp_path, monkeypatch, **OPEN)[0].run()  # a resume at another effort
+    # a Claude campaign records neither effort nor size (the handover's state)
+    claude, _ = make(tmp_path / "claude", monkeypatch)
+    claude.run()
+    assert set(claude.state) == {"generations"}
+
+
+def test_a_campaign_runs_at_one_tool_budget(tmp_path, monkeypatch):
+    monkeypatch.delenv("PF_TOOL_BUDGET", raising=False)
+    monkeypatch.delenv("PF_TOOL_WARN", raising=False)
+    campaign, _ = make(tmp_path, monkeypatch, **OPEN)
+    campaign.run()
+    assert campaign.state["tool_budget"] == 100  # the default, recorded
+    assert "tool budget 100" in (campaign.dir / "test-campaign.summary.md").read_text()
+    assert campaign.state["tool_warn"] == 10
+    monkeypatch.setenv("PF_TOOL_BUDGET", "50")
+    with pytest.raises(cm.CampaignError, match="tool_budget 100"):
+        make(tmp_path, monkeypatch, **OPEN)[0].run()
+    monkeypatch.delenv("PF_TOOL_BUDGET")
+    monkeypatch.setenv("PF_TOOL_WARN", "5")
+    with pytest.raises(cm.CampaignError, match="tool_warn 10"):
+        make(tmp_path, monkeypatch, **OPEN)[0].run()
+
+
+def test_a_state_of_another_prefix_or_without_an_effort_is_refused(tmp_path, monkeypatch):
+    campaign, _ = make(tmp_path, monkeypatch)
+    campaign.state = {"generations": [{"index": 1, "members": [
+        {"name": "pf-20990101-1", "version": 1}]}]}  # started before efforts
+    monkeypatch.setenv("PF_REASONING_EFFORT", "high")
+    with pytest.raises(cm.CampaignError, match="without a recorded reasoning effort"):
+        campaign.check_effort()
+    monkeypatch.delenv("PF_REASONING_EFFORT")
+    campaign.check_effort()  # a model without an effort resumes it
+    campaign.state["generations"][0]["members"][0]["name"] = "pf-other-1"
+    with pytest.raises(cm.CampaignError, match="another prefix"):
+        campaign.check_effort()
+
+
+# -- single-idea mode: each lineage on its own ----------------------------------
+
+def chains(tmp_path, monkeypatch, slow=None, outcomes=None, pools=None):
+    """4 single-idea lineages, 3 versions after the first; `slow`: the
+    lineage whose versions take longer (make() stubs time.sleep)."""
+    campaign, fake = make(tmp_path, monkeypatch, outcomes=outcomes, pools=pools, n_fresh=4,
+                          top_k=4, generations=3, parallel=4, mode="single_idea")
+    run = fake.__call__
+    starts = []
+
+    def execute(args, out):
+        stem = Path(out).name.replace(".campaign.out", "")
+        starts.append(stem)
+        if slow and (stem.startswith(slow + "-v") or stem == slow):
+            threading.Event().wait(0.3)
+        return run(args, out)
+    monkeypatch.setattr(campaign, "execute", execute)
+    return campaign, fake, starts
+
+
+def test_lineages_do_not_wait_for_each_other(tmp_path, monkeypatch):
+    campaign, _, starts = chains(tmp_path, monkeypatch, slow="pf-20990101-1")
+    campaign.run()
+    # the fast lineages finished all 4 versions before the slow one's second
+    assert starts.index("pf-20990101-2-v4") < starts.index("pf-20990101-1-v2")
+    assert all(g.get("finished") for g in campaign.state["generations"])
+    assert [sorted(g) for g in stems(campaign)][3] == sorted(
+        f"pf-20990101-{i}-v4" for i in range(1, 5))
+
+
+def test_a_failed_change_leaves_the_chain_on_its_best_version(tmp_path, monkeypatch):
+    # version 2 fails for good (its attempts used up): the chain goes on, the
+    # next version built with --after-failure (new_instance.sh then takes the
+    # best earlier version with a final run: instance_settings.base_version)
+    campaign, fake, _ = chains(tmp_path, monkeypatch,
+                               outcomes={"pf-20990101-1-v2": [("failed",)]})
+    campaign.run()
+    iterate = [c for c in fake.commands if c[1:3] == ["--iterate-on", "pf-20990101-1"]]
+    assert len(iterate) == 3
+    assert "--after-failure" not in iterate[0] and "--after-failure" in iterate[1]
+    rows = {r["stem"]: r["status"] for r in campaign.rows()}
+    assert rows["pf-20990101-1-v2"] == "failed" and rows["pf-20990101-1-v4"] == "scored"
+    import instance_settings
+
+    wt = tmp_path / "wt"
+    final = "plots/simulation/policy_finder/{}_sweep/final/sweep.json"
+    for stem, pool in (("pf-20990101-1", 50.0), ("pf-20990101-1-v3", 49.0)):
+        path = wt / final.format(stem)
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"best_name": "p", "points": [{"name": "p",
+                                                                   "pool": pool}]}))
+    # v2 failed (no final): v4 is built on the seed, the best with a final
+    assert instance_settings.base_version(str(wt), "pf-20990101-1", 4) == "pf-20990101-1"
+
+
+def test_a_resume_continues_each_lineage_where_it_was(tmp_path, monkeypatch):
+    # lineage 3's second version fails to start: the campaign stops with the
+    # lineages at different versions
+    outcomes = {"pf-20990101-3-v2": [("crash",), ("scored", 61.0)]}
+    campaign, fake, _ = chains(tmp_path, monkeypatch, outcomes=outcomes)
+    with pytest.raises(cm.CampaignError, match="pf-20990101-3-v2: start failed"):
+        campaign.run()
+    campaign, fake, starts = chains(tmp_path, monkeypatch, outcomes=outcomes)
+    campaign.run()
+    assert all(g.get("finished") for g in campaign.state["generations"])
+    assert len(campaign.state["generations"]) == 4
+    # every version started once in all (the crashed one twice)
+    ran = [c[1:] for c in fake.commands]
+    assert sum(1 for s in starts if s == "pf-20990101-3-v2") == 1
+    assert len(ran) == len(starts)
+
+
+def test_removed_settings_and_open_weight_free_mode_are_refused(tmp_path, monkeypatch):
+    opencode = {"harness": "opencode", "model": "m/m", "base_url": "http://x"}
+    for key, value in (("scheduling", "lineages"), ("stop_when_finished", 0.75)):
+        with pytest.raises(cm.CampaignError, match="no longer a setting"):
+            make(tmp_path / key, monkeypatch, generations=0, **opencode, **{key: value})
+        # a Claude campaign ignores them, as at the handover
+        make(tmp_path / f"claude-{key}", monkeypatch, **{key: value})
+    with pytest.raises(cm.CampaignError, match="zero-shot only"):
+        make(tmp_path / "free", monkeypatch, **opencode)  # generations 2
+    campaign, fake = make(tmp_path / "zero", monkeypatch, generations=0, **opencode)
+    campaign.run()
+    assert stems(campaign) == [[f"pf-20990101-{i}" for i in range(1, 5)]]
+
+
+def test_the_rerun_files_are_sized_by_the_submission(tmp_path, monkeypatch):
+    campaigns = Path(__file__).resolve().parents[1] / "policy_finder/campaigns"
+    real = campaigns / "dais-one-change-exp1.yml"
+    monkeypatch.setenv("PF_MODEL_TAG", "glm-5-3")
+    monkeypatch.setenv("PF_LLM_MODEL", "zai-org/GLM-5.3")
+    for var in ("PF_CHAINS", "PF_CHANGES", "PF_SIZE_TAG", "PF_RUN_TAG"):
+        monkeypatch.delenv(var, raising=False)
+    c = cm.Campaign(real, pf_runs=tmp_path / "a")
+    s = c.settings
+    assert (s["prefix"], s["n_fresh"], s["parallel"], s["generations"]) == (
+        "pfoc-exp1-glm-5-3", 20, 20, 20)  # the default: 20 x 20 (top_k: not read)
+    assert (s["mode"], s["reasoning_effort"], s["sobol_points"]) == ("single_idea", "high", 256)
+    zero = cm.Campaign(campaigns / "dais-zero-shot-exp2.yml", pf_runs=tmp_path / "z").settings
+    assert (zero["prefix"], zero["mode"], zero["n_fresh"], zero["generations"],
+            zero["reasoning_effort"]) == ("pfzs-exp2-glm-5-3", "free", 20, 0, "high")
+    monkeypatch.setenv("PF_CHAINS", "10")
+    monkeypatch.setenv("PF_CHANGES", "10")
+    monkeypatch.setenv("PF_SIZE_TAG", "-c10x10")  # campaign.slurm.sh's
+    c = cm.Campaign(real, pf_runs=tmp_path / "b")
+    s = c.settings
+    assert (s["prefix"], s["n_fresh"], s["parallel"], s["generations"]) == (
+        "pfoc-exp1-glm-5-3-c10x10", 10, 10, 10)
+    monkeypatch.setenv("PF_RUN_TAG", "-r2")  # campaign.slurm.sh's, from RUN_TAG=r2
+    assert cm.Campaign(real, pf_runs=tmp_path / "r").settings["prefix"] == (
+        "pfoc-exp1-glm-5-3-c10x10-r2")
+    monkeypatch.delenv("PF_RUN_TAG")
+    monkeypatch.setenv("PF_CHAINS", "ten")
+    with pytest.raises(cm.CampaignError, match="not a whole number"):
+        cm.Campaign(real, pf_runs=tmp_path / "c")
+
+
+def test_a_started_campaign_keeps_its_size(tmp_path, monkeypatch):
+    opencode = {"harness": "opencode", "model": "m/m", "base_url": "http://x",
+                "mode": "single_idea"}
+    campaign, _ = make(tmp_path, monkeypatch, top_k=4, **opencode)
+    campaign.run()
+    assert campaign.state["size"] == {"lineages": 4, "generations": 2}
+    with pytest.raises(cm.CampaignError, match="ran with 4 lineages and 2 generations"):
+        make(tmp_path, monkeypatch, top_k=4, generations=3, **opencode)[0].run()
+
+
+def test_the_single_idea_files_require_high_on_a_model_with_efforts(tmp_path, monkeypatch):
+    real = Path(__file__).resolve().parents[1] / "policy_finder/campaigns/dais-one-change-exp2.yml"
+    monkeypatch.setenv("PF_MODEL_TAG", "m")
+    monkeypatch.setenv("PF_LLM_MODEL", "m/m")
+    # a model with efforts whose job forgot REASONING_EFFORT: refused
+    monkeypatch.setenv("PF_MODEL_EFFORTS", "low=Low high=High max=Max")
+    monkeypatch.setenv("PF_REASONING_EFFORT", "max")
+    with pytest.raises(cm.CampaignError, match="reasoning_effort high"):
+        cm.Campaign(real, pf_runs=tmp_path / "a").check_effort()
+    monkeypatch.setenv("PF_REASONING_EFFORT", "high")
+    cm.Campaign(real, pf_runs=tmp_path / "b").check_effort()
+    # Qwen3-Coder-Next has none: it runs the same file
+    monkeypatch.setenv("PF_MODEL_EFFORTS", "")
+    monkeypatch.setenv("PF_REASONING_EFFORT", "")
+    c = cm.Campaign(real, pf_runs=tmp_path / "c")
+    c.check_effort()
+    assert c.state["reasoning_effort"] is None
+
+
+def test_states_of_the_removed_tail_rule_are_refused(tmp_path, monkeypatch):
+    campaign, _ = make(tmp_path, monkeypatch)
+    campaign.state_path.write_text(json.dumps({"generations": [], "scheduling": "lineages"}))
+    with pytest.raises(cm.CampaignError, match="removed tail rule or scheduling"):
+        make(tmp_path, monkeypatch)
+    campaign.state_path.unlink()
+    campaign, fake = make(tmp_path, monkeypatch)
+    campaign.wt_root.mkdir(parents=True, exist_ok=True)
+    (campaign.wt_root / "pf-20990101-1.state.json").write_text(json.dumps(
+        {"status": "stopped_tail", "done": ["export"], "data": {}}))
+    with pytest.raises(cm.CampaignError, match="removed tail rule"):
+        campaign.run_version("pf-20990101-1", 1)
