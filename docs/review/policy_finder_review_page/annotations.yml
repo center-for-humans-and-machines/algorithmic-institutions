@@ -1,7 +1,7 @@
 # Annotations for the policy-finder review page (build_review_page.py).
 #
 # The remaining delta after the slimming: the handover 324293f1 against
-# 6ec9d53b (branch policy-finder-dais-review, draft PR #263).
+# 5dc09f7a (branch policy-finder-dais-review, draft PR #263).
 #
 # Each item: id (stable; the storage key is a hash of it, so do not rename an
 # item that has answers), title, where, tag (all | open_weight | single_idea |
@@ -13,8 +13,8 @@ meta:
   head_name: policy-finder-dais-review
   refs:
     baseline: 324293f1
-    head: 6ec9d53b
-  export_instance: {ref: 6ec9d53b, path: scripts/policy_finder/export_instance.py}
+    head: 5dc09f7a
+  export_instance: {ref: 5dc09f7a, path: scripts/policy_finder/export_instance.py}
   notice: "The code book and the check of 60 coded changes are no longer on this page: that analysis belongs to the earlier runs and will be redone after the rerun."
 
 sections:
@@ -25,7 +25,11 @@ sections:
   tab: "1. Acceptance"
   title: "1. What decides that a version counts"
   intro: |
-    At the handover a Claude version counted when its session succeeded with a report and a rule, the notes had four headings in order, and the rule passed `validate-rule`. That path is unchanged. On the open-weight path an attempt now counts when it left notes in the mode's template and a working rule, however the session ended; three attempts per version; two failure classes. The word checks on the change note, the tail rule, the comparable subset and the 70% bar are gone from the code.
+    At the handover a Claude version counted when its session succeeded with a report and a rule, the notes had four headings in order, and the rule passed `validate-rule`. That path is unchanged. On the open-weight path an attempt now counts when it left notes in the mode's template and a working rule, however the session ended; three attempts per version; two failure classes. The word checks on the change note, the tail rule, the comparable subset and the 70% bar are gone from the code. The last two commits of the pull request add to this: the notes must now end with a References section (`befef467`), and on the DAIS cluster the rule is tried in the same software the simulations run in (`5dc09f7a`).
+  boxes:
+    - title: "The newest acceptance change has not yet run in a campaign"
+      text: |
+        The check of the rule in the simulations' software (`5dc09f7a`, item 5 below) passes its tests, but no real campaign has run with it yet. The DeepSeek rerun of 29 and 30 November ran on the commit before it and lost 9 of its 800 versions to exactly the problem this change addresses.
   items:
 
   - id: ow-template-check
@@ -34,7 +38,7 @@ sections:
     tag: open_weight
     blocks:
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: scripts/policy_finder/change_note.py
         new_file: true
         ranges:
@@ -42,13 +46,42 @@ sections:
           - {start: "def check_notes(text, conf):", end: "    return reasons"}
       - kind: diff
         old: 324293f1
-        new: 6ec9d53b
+        new: 5dc09f7a
         path: scripts/policy_finder/check_instance.sh
         grep: ["if [[ \"$HARNESS\" == opencode ]]; then"]
     annotation: |
-      On the open-weight path the notes must have Explorations, Findings, Rule and Rationale (one-change versions from version 2 on also Change, before Rule), each an exact heading line, in order, each followed by some text. Nothing reads what a section says: whether the change is one change, names the right base version or cites a real paper is left to review after the fact (plan: "acceptance by hard facts only"). Other headings may come between. The handover path keeps its check of four headings, order only, unchanged.
+      On the open-weight path the notes must have Explorations, Findings, Rule, Rationale and References (one-change versions from version 2 on also Change, before Rule), each an exact heading line, in order, each followed by some text. Nothing reads what a section says: whether the change is one change, names the right base version or cites a real paper is left to review after the fact (plan: "acceptance by hard facts only"). Other headings may come between. The handover path keeps its check of four headings, order only, unchanged.
 
       What to ask: the one-change claim of the paper now rests entirely on the agents following the prompt and on a check after the run; nothing in the pipeline records whether a version made one change.
+
+  - id: ow-references
+    title: "A References section at the end of the notes, required for the attempt to count"
+    where: "`scripts/policy_finder/prompts/core.md`; `change_note.py`: `HEADINGS`; `export_instance.py`: `NOTE_CAPS`; `seeds/single_idea.md` (commit `befef467`)"
+    tag: open_weight
+    blocks:
+      - kind: excerpt
+        ref: 5dc09f7a
+        path: scripts/policy_finder/prompts/core.md
+        new_file: true
+        start: "## Rationale"
+        end: "Write \"none\" if you know of none.>"
+      - kind: excerpt
+        ref: 5dc09f7a
+        path: scripts/policy_finder/export_instance.py
+        start: "NOTE_CAPS = {\"## Explorations\": 6000"
+        count: 2
+      - kind: excerpt
+        ref: 5dc09f7a
+        path: scripts/policy_finder/seeds/single_idea.md
+        new_file: true
+        start: "## References"
+        count: 3
+    annotation: |
+      Since commit `befef467` the notes end with a References section, after Rationale, in both modes. The prompt asks the agent for the published work closest to each idea it introduced: at most one work per idea, one per line, as authors, year and title, or "none" if it knows of none. The Rationale section no longer mentions papers. The acceptance check (item 1) requires the heading and some text under it, so "none" is enough; notes without the section make a rejected attempt, which is retried. Later versions receive each earlier version's References, cut after 1,000 characters like the other sections (item on the notes, tab 3). The seed note, every chain's version 1, ends with "none", so it meets the new template.
+
+      Why: reviewers get one fixed place to look up which published work each idea comes closest to, instead of papers scattered through the Rationale.
+
+      What to check: nothing tests whether a cited work exists or matches the idea, and language models do invent references. The section is a pointer for the researchers to check by hand, not evidence. It is also one more required heading at the very end of the notes, the part an agent short of tool calls writes last.
 
   - id: ow-session-end
     title: "How a session ended is not judged, with two exceptions"
@@ -56,7 +89,7 @@ sections:
     tag: open_weight
     blocks:
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: scripts/policy_finder/opencode_run.py
         new_file: true
         ranges:
@@ -64,14 +97,14 @@ sections:
           - {start: "def failures(summary, code, stderr, expected_model, event_error", end: "    return out"}
       - kind: diff
         old: 324293f1
-        new: 6ec9d53b
+        new: 5dc09f7a
         path: scripts/policy_finder/pipeline.py
         context: 1
         grep: ["ok = bool(summary) and not summary.get(\"failures\") and rule_written"]
     annotation: |
       An open-weight attempt is judged by what it left: the runner's list of failures must be empty, the rule file must exist, and then the acceptance check runs (next item). A session ended by one of the limits (tool budget, loop guard, time limit, context overflow, output limit) is not a failure by itself. Unlike the handover's Claude path, no final report text is required.
 
-      Two exceptions remain, so "not judged" is not absolute: a session that ended in an error **without** a limit having ended it, and faults of the harness (OpenCode crashed, the wrong agent or model ran, the tool-budget plugin did not load) fail the attempt even if it left valid files. The first can be excused as the model server's fault (item 4).
+      Two exceptions remain, so "not judged" is not absolute: a session that ended in an error **without** a limit having ended it, and faults of the harness (OpenCode crashed, the wrong agent or model ran, the tool-budget plugin did not load) fail the attempt even if it left valid files. The first can be excused as the model server's fault (item 6, on the two failure classes).
 
   - id: ow-working-rule
     title: "A working rule: checked per attempt, before the attempt counts"
@@ -79,20 +112,62 @@ sections:
     tag: open_weight
     blocks:
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: scripts/policy_finder/pipeline.py
         start: "    def accept(self):"
         end: "        return reasons"
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: scripts/policy_finder/pipeline.py
         ranges:
           - {start: "def rule_code_error(logs, stem):", end: "    return last"}
         note: "New since the handover; applied on the DAIS backend only (`_rule_code_error`)."
     annotation: |
-      After each open-weight attempt the pipeline collects its files into the worktree and runs `check_instance.sh`: nothing written outside the allowed paths, the notes' template, and `validate-rule` (the rule loads and runs at rounds 0, 11 and 23 on every design point). A rejected attempt's files are taken out again and the next attempt starts on a fresh copy. At the handover the same check ran once, after the agent step, and a failure failed the version.
+      After each open-weight attempt the pipeline collects its files into the worktree and runs `check_instance.sh`: nothing written outside the allowed paths, the notes' template, and `validate-rule` (the rule loads and runs at rounds 0, 11 and 23 on every design point; on DAIS in the simulations' own software, next item). A rejected attempt's files are taken out again and the next attempt starts on a fresh copy. At the handover the same check ran once, after the agent step, and a failure failed the version.
 
       What to ask (a difference from the plan): the plan counts "its simulations run" as part of acceptance. In the code a rule that passes `validate-rule` but crashes in the batched sims is caught later, at the sweep: on DAIS the version fails as "the rule's code failed" and there is no further attempt.
+
+  - id: ow-sim-image-validate
+    title: "On DAIS the rule is tried in the simulations' own software before the attempt counts (not yet run in a campaign)"
+    where: "`scripts/policy_finder/pipeline.py`: `Version.accept`; `check_instance.sh`: `PF_VALIDATE_PYTHON`; `infra/dais/sim_python.sh` (new; commit `5dc09f7a`)"
+    tag: open_weight
+    blocks:
+      - kind: excerpt
+        ref: 5dc09f7a
+        path: scripts/policy_finder/pipeline.py
+        start: "                     # on DAIS, validate-rule in the sims' image (torch 1.11):"
+        count: 4
+      - kind: diff
+        old: 324293f1
+        new: 5dc09f7a
+        path: scripts/policy_finder/check_instance.sh
+        grep: ["${PF_VALIDATE_PYTHON:-$PY}"]
+        window: {start: "-if ! (cd \"$WT\"", end: "--sobol-points"}
+      - kind: excerpt
+        ref: 5dc09f7a
+        path: infra/dais/sim_python.sh
+        new_file: true
+        start: "#!/bin/bash"
+        end: "python \"$@\""
+      - kind: excerpt
+        ref: 5dc09f7a
+        path: docs/reports/dais_open_weight_setup.md
+        start: "- The agent's image runs torch 2.5, the sims torch 1.11"
+        count: 1
+      - kind: excerpt
+        ref: 5dc09f7a
+        path: scripts/tests/test_pipeline_agent.py
+        start: "def test_on_dais_the_acceptance_check_validates_in_the_sim_image"
+        end: "    assert not local or"
+    annotation: |
+      Part of the acceptance check is `validate-rule`, which loads the rule and runs it on test inputs. Until commit `5dc09f7a` it ran with a newer version of PyTorch (2.5, as in the agent's environment) than the software image the simulations run in (PyTorch 1.11). Code that the newer version accepts can fail in the older one: the setup report (excerpt above) records two rules of the DeepSeek rerun of 29 and 30 November that mixed single- and double-precision numbers in a way only the newer version allows. Such a rule passed acceptance and then failed the second check, in the simulations' image just before the sweep, and a failure there ends the version without another attempt. The rerun lost 9 of its 800 versions to this mismatch.
+
+      Now, on DAIS only, the acceptance check runs `validate-rule` inside the simulations' image, through the new script `infra/dais/sim_python.sh`. A rule that the simulations' PyTorch rejects becomes a rejected attempt: its files are removed and a fresh session tries again, within the three attempts per version. On Raven, and on the handover path, the check runs as before.
+
+      **This change has passed its tests but has not yet run in a real campaign.** The rerun above ran on the commit before it. The new test checks only that the pipeline hands the script to the check on DAIS and not elsewhere, and that the script exists; it does not start the image. Whether the script runs `validate-rule` correctly on a DAIS node (the image named in `PF_SIM_SIF`, the worktree made visible inside it, the path to the project's code) will first show in the next campaign.
+
+      What to check: the later step that commits the version's files runs `check_instance.sh` once more without this setting, so with the newer PyTorch. A rule that passes in PyTorch 1.11 but fails in 2.5 would fail the version there; no such case is known. The check in the simulations' image just before the sweep stays, and now repeats a check the rule has already passed.
+    unsure: "which Python the acceptance check used before this commit is taken from the commit message and the setup report (the agent's PyTorch 2.5); on DAIS `check_instance.sh` takes the pipeline's own `PF_PYTHON`, whose PyTorch version I did not look up on the cluster"
 
   - id: ow-failure-classes
     title: "Two failure classes: the server or cluster, and everything else"
@@ -100,7 +175,7 @@ sections:
     tag: open_weight
     blocks:
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: scripts/policy_finder/agent_apptainer.py
         new_file: true
         ranges:
@@ -109,7 +184,7 @@ sections:
           - {start: "def endpoint_trouble(result, health_only=False):", end: "    return \"\""}
       - kind: diff
         old: 324293f1
-        new: 6ec9d53b
+        new: 5dc09f7a
         path: scripts/policy_finder/pipeline.py
         context: 1
         grep: ["if record[\"status\"] == \"lost\":"]
@@ -125,7 +200,7 @@ sections:
     blocks:
       - kind: diff
         old: 324293f1
-        new: 6ec9d53b
+        new: 5dc09f7a
         path: scripts/policy_finder/pipeline.py
         context: 1
         grep: ["CLAUDE_ATTEMPTS = 2", "limit = CLAUDE_ATTEMPTS if self.harness == \"claude\" else AGENT_ATTEMPTS"]
@@ -140,7 +215,7 @@ sections:
     tag: single_idea
     blocks:
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: scripts/policy_finder/campaign.py
         ranges:
           - {start: "Single-idea mode: each lineage starts its next version when its own last one", end: "each other; generation g is every lineage at version g."}
@@ -155,10 +230,10 @@ sections:
     blocks:
       - kind: diff
         old: 324293f1
-        new: 6ec9d53b
+        new: 5dc09f7a
         path: src/aimanager/manager/rule.py
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: scripts/policy_finder/campaign.py
         start: "OPEN_WEIGHT_PARAMS = {"
         count: 1
@@ -184,7 +259,7 @@ sections:
     tag: open_weight
     blocks:
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: infra/dais/reevaluate.py
         new_file: true
         ranges:
@@ -201,7 +276,7 @@ sections:
     tag: open_weight
     blocks:
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: infra/dais/reevaluate.py
         new_file: true
         ranges:
@@ -217,7 +292,7 @@ sections:
     tag: open_weight
     blocks:
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: infra/dais/reevaluate.py
         new_file: true
         start: "def combine(slices):"
@@ -231,7 +306,7 @@ sections:
     tag: open_weight
     blocks:
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: infra/dais/reevaluate.py
         new_file: true
         start: "def version_files(ref, stem):"
@@ -246,7 +321,7 @@ sections:
     blocks:
       - kind: diff
         old: 324293f1
-        new: 6ec9d53b
+        new: 5dc09f7a
         path: scripts/policy_finder/instance_settings.py
         grep: ["def base_version("]
         window: {start: "+def final_pool(", end: "+    return best"}
@@ -261,13 +336,13 @@ sections:
     tag: open_weight
     blocks:
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: infra/dais/references/exp2.yml
         new_file: true
         start: "# Levin's rule at #219's common-pool optimum"
         end: "ah: null"
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: infra/dais/references/exp1.yml
         new_file: true
         start: "zero:"
@@ -282,11 +357,11 @@ sections:
     blocks:
       - kind: nochange
         old: 324293f1
-        new: 6ec9d53b
+        new: 5dc09f7a
         paths: [src/aimanager/simulation, configs, scripts/policy_finder/generate_sim_config.py, scripts/policy_finder/merge_sweeps.py]
       - kind: diff
         old: 324293f1
-        new: 6ec9d53b
+        new: 5dc09f7a
         path: scripts/policy_finder/fit_surrogate.py
     annotation: |
       The score of a rule (exp2: its group's common pool against `ah`; exp1: the average payoff), the sweep (256 Sobol points, 500 episodes) and the final run (the GP peak and the 5 best points, 2,000 episodes) are unchanged; the build checks that the diff is empty. A rule without a ranged parameter has a one-point design: the fit is skipped and the "peak" is that point as measured, where the handover raised an error. On DAIS the sweep is split into parts differently (same games, per the setup report); that is behind the DAIS gate.
@@ -306,23 +381,23 @@ sections:
     tag: open_weight
     blocks:
       - kind: diff
-        old: 6ec9d53b
-        new: 6ec9d53b
+        old: 5dc09f7a
+        new: 5dc09f7a
         old_path: scripts/policy_finder/prompts/built/zero_shot-exp2.md
         path: scripts/policy_finder/prompts/built/one_change-exp2.md
         context: 9999
         nofold: true
         note: "The whole one-change prompt (two-group setting). Green lines are only in the one-change prompt; red lines are what the zero-shot prompt has instead. Unmarked lines are in both."
       - kind: diff
-        old: 6ec9d53b
-        new: 6ec9d53b
+        old: 5dc09f7a
+        new: 5dc09f7a
         old_path: scripts/policy_finder/prompts/built/one_change-exp2.md
         path: scripts/policy_finder/prompts/built/one_change-exp1.md
         note: "The one-group prompt differs from the two-group one only in the description and the game section (the setting block)."
     annotation: |
-      The prompt as the agent receives it (about 1,250 words for one-change, 1,000 for zero-shot). The one-change prompt adds the Change section of the notes, the paragraph on what later versions receive, and its task (one change to the base version; an idea defined as "one mechanism with one reading" with no list of examples; four operations including replace). Both modes explore the data freely; the earlier one-change rule of "a paper or one analysis, run once" is gone.
+      The prompt as the agent receives it (about 1,250 words for one-change, 1,000 for zero-shot). The one-change prompt adds the Change section of the notes, the paragraph on what later versions receive, and its task (one change to the base version; an idea defined as "one mechanism with one reading" with no list of examples; four operations including replace). Both modes explore the data freely; the earlier one-change rule of "a paper or one analysis, run once" is gone. Both modes' notes now end with a References section (commit `befef467`, tab 1): the Rationale no longer asks about papers, and the prompt asks instead for the closest published work per idea, or "none".
 
-      What to ask: the wording is Levin's (plan: the manuscript's Prompts tab is the ground truth); review here is whether the prompt agrees with what the code enforces: 0 to 5 parameters (yes, tab 1), the headings (yes, tab 1), the tool budget of 100 with a reminder at 10 (yes, item on the budget), the caps (yes, item on the notes).
+      What to ask: the wording is Levin's (plan: the manuscript's Prompts tab is the ground truth); review here is whether the prompt agrees with what the code enforces: 0 to 5 parameters (yes, tab 1), the headings including References (yes, tab 1), the tool budget of 100 with a reminder at 10 (yes, item on the budget), the caps including References at 1,000 characters (yes, item on the notes).
 
   - id: prompt-vs-handover
     title: "The handover definition against the new prompt, section by section"
@@ -331,7 +406,7 @@ sections:
     blocks:
       - kind: sections
         old: {ref: 324293f1, path: .claude/agents/policy-finder.md}
-        new: {ref: 6ec9d53b, path: scripts/policy_finder/prompts/built/one_change-exp2.md}
+        new: {ref: 5dc09f7a, path: scripts/policy_finder/prompts/built/one_change-exp2.md}
         rows:
           - label: "Opening"
             old: [{start: "You design a punishment policy for a manager", end_before: "## The game"}]
@@ -356,7 +431,7 @@ sections:
             old: [{start: "## Your notes", end_before: null}]
             new: [{start: "## Your notes", end_before: "## Your task"}]
     annotation: |
-      A line diff is unreadable here (about 1,900 words rewritten into about 1,250), so the two texts are set side by side by topic. The handover definition is the free-mode one (Opus's two-group campaign of 4 Nov ran an earlier version of it, without five lines on creating tensors on `c.device`). The handover never had a one-change mode; it was added later and is now only on the open-weight path. Main differences: the instance file, read paths and rule format moved to the reference; the game text is new wording (for instance "shared equally among the members who contributed", where the handover said "among the group's members"); the notes' sections are renamed (Key findings to Findings, Hypothesis to Rule, Justification to Rationale); a tool budget is stated; the free-mode "build on them, change any of their ideas or start afresh" becomes one change to a given base.
+      A line diff is unreadable here (about 1,900 words rewritten into about 1,250), so the two texts are set side by side by topic. The handover definition is the free-mode one (Opus's two-group campaign of 4 Nov ran an earlier version of it, without five lines on creating tensors on `c.device`). The handover never had a one-change mode; it was added later and is now only on the open-weight path. Main differences: the instance file, read paths and rule format moved to the reference; the game text is new wording (for instance "shared equally among the members who contributed", where the handover said "among the group's members"); the notes' sections are renamed (Key findings to Findings, Hypothesis to Rule, Justification to Rationale) and a References section is added at the end; a tool budget is stated; the free-mode "build on them, change any of their ideas or start afresh" becomes one change to a given base.
 
       What to ask: whether the game's new wording matches the simulator (the scoring code is unchanged, tab 2); I did not check the game semantics beyond comparing the texts.
     unsure: "the game text was compared between the two prompts, not against the simulator's code"
@@ -367,7 +442,7 @@ sections:
     tag: open_weight
     blocks:
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: scripts/policy_finder/prompts/built/reference-one_change-exp2.md
         new_file: true
         start: "# Technical reference"
@@ -375,7 +450,7 @@ sections:
     annotation: |
       The paths, file formats and the instance file's keys, which the handover definition held in its body, are now a separate file the prompt tells the agent to read first. It is not part of the printed prompt. The zero-shot reference leaves out the earlier versions' section. Whether agents actually read it is, per the plan, settled by the small run.
 
-      A point to fix (does not change behaviour): the block's comment in `prompts/reference.md` says it is written to `.claude/policy_finder_reference.md` on the handover path; the export writes it only on the open-weight path (`write_agent_dir`), and the handover path gets no reference, which is correct for an unchanged handover.
+      The reference is written only on the open-weight path (`write_agent_dir`); the handover path gets none, which is correct for an unchanged handover. The comment in `prompts/reference.md` that said otherwise was corrected in commit `befef467`. The heading check the reference asks the agent to run now lists References as the last required heading.
 
   - id: start-message
     title: "The start message"
@@ -383,13 +458,13 @@ sections:
     tag: all
     blocks:
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: scripts/policy_finder/prompts/start_message.md
         new_file: true
         start: "## Start message"
         end: "which no agent writes)."
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: scripts/policy_finder/pipeline.py
         start: "        self.data.setdefault(\"prompt\", prompt or ("
         end: "        ))"
@@ -402,7 +477,7 @@ sections:
     tag: open_weight
     blocks:
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: scripts/policy_finder/export_instance.py
         ranges:
           - {start: "AGENT_KEYS = (\"name\", \"version\", \"rule_name\", \"min_params\", \"max_params\",", count: 2}
@@ -417,12 +492,12 @@ sections:
     tag: single_idea
     blocks:
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: scripts/policy_finder/export_instance.py
         start: "NOTE_CAPS = {\"## Explorations\": 6000"
         end: "    return \"\".join(out).rstrip(\"\\n\") + \"\\n\""
     annotation: |
-      In a one-change version's copy every earlier version's notes are cut per section: Explorations 6,000 characters, Findings 2,500, Change 1,500, Rule 2,000, Rationale 2,000, each cut at a line end and marked; the Rule section only from the version built on; text before the first section is dropped with a marker. The worktree keeps the full notes. Length never rejects a version. The prompt states the same caps.
+      In a one-change version's copy every earlier version's notes are cut per section: Explorations 6,000 characters, Findings 2,500, Change 1,500, Rule 2,000, Rationale 2,000, References 1,000 (added in commit `befef467`), each cut at a line end and marked; the Rule section only from the version built on; text before the first section is dropped with a marker. The worktree keeps the full notes. Length never rejects a version. The prompt states the same caps.
 
       Known limit, accepted in review (docstring): only a heading's first occurrence starts a section, so a repeated `## Rule` line inside a later section passes a non-base version's rule text on within that section's cap.
 
@@ -432,14 +507,14 @@ sections:
     tag: open_weight
     blocks:
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: scripts/policy_finder/opencode_plugins/tool-budget.js
         new_file: true
         ranges:
           - {start: "// - Every tool call counts:", end: "//   ends it at once. Files written stay."}
           - {start: "export const REMINDER_TEXT = (left) =>", end: "export const END_TEXT = \"No tool calls left. The session ends here.\""}
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: scripts/policy_finder/opencode_run.py
         new_file: true
         start: "#: The tool budget (Levin, 2026-11-29): the calls a session may make, the"
@@ -455,7 +530,7 @@ sections:
     tag: open_weight
     blocks:
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: scripts/policy_finder/export_instance.py
         start: "def slim_json(data, rows=\"points\", sort_by=None):"
         end: "    return f'{compact[:-1]}{sep}\"{rows}\":[\\n{lines}\\n]}}\\n'"
@@ -476,19 +551,19 @@ sections:
     tag: single_idea
     blocks:
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: scripts/policy_finder/seeds/single_idea.yml
         new_file: true
         start: "params: {}"
         end: "  punishment = th.zeros_like(c[..., -1])"
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: scripts/policy_finder/seeds/single_idea.md
         new_file: true
         start: "# {stem}"
-        end: "None. The rule is the starting point"
+        end: "none"
     annotation: |
-      Version 1 of every one-change chain is written by the pipeline, not an agent: a rule that never punishes and has no parameters, and this note in the new template. As decided, the note's last sentence no longer lists dimensions a rule could depend on. One seed note serves both settings.
+      Version 1 of every one-change chain is written by the pipeline, not an agent: a rule that never punishes and has no parameters, and this note in the new template, ending with a References section that says "none". As decided, the note's last sentence no longer lists dimensions a rule could depend on. One seed note serves both settings.
 
 # ---------------------------------------------------------------------------
 - id: handover
@@ -505,13 +580,13 @@ sections:
     tag: handover
     blocks:
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: scripts/policy_finder/pipeline.py
         ranges:
           - {start: "        # the agent's harness (agent_runner.py): claude, or opencode with `model`", end: "        self.local = cluster_proxy.BACKEND == \"local\""}
           - {start: "        if not self.local:  # Raven: the handover's split of sobol_points", end: "            return [f\"{self.stem}_sweep_p{k}of{n}\" for k in range(1, n + 1)]"}
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: scripts/policy_finder/instance_settings.py
         start: "def open_weight(conf: dict) -> bool:"
         end: "    return conf.get(\"harness\") == \"opencode\""
@@ -524,7 +599,7 @@ sections:
     tag: handover
     blocks:
       - kind: excerpt
-        ref: 6ec9d53b
+        ref: 5dc09f7a
         path: scripts/tests/test_handover_path.py
         new_file: true
         ranges:
@@ -535,7 +610,7 @@ sections:
     annotation: |
       Each tree's `pipeline.py`, `agent_runner.py` and `cluster_proxy.py` run one Claude version on the Raven backend from export to final fetch, with the spawner, the command server, git and the scripts the pipeline calls stubbed; the requests, commands, written files, state and log are compared. A second test runs a version whose agent writes no rule (two attempts, then failed), and a third checks that `.claude/agents/` is the handover's.
 
-      What it cannot show (docstring): what the stubbed scripts do themselves (`export_instance.py`, `generate_sim_config.py`, `check_instance.sh`, `new_instance.sh`), other answers from the spawner or command server, the paths not taken (a resume, a rerun sim), and `campaign.py` (a separate test checks a Claude campaign's state). The docstring's list also names "a failed attempt", which the second test does run.
+      What it cannot show (docstring): what the stubbed scripts do themselves (`export_instance.py`, `generate_sim_config.py`, `check_instance.sh`, `new_instance.sh`), other answers from the spawner or command server, the paths not taken (a resume, a rerun sim), and `campaign.py` (a separate test checks a Claude campaign's state). (Commit `befef467` corrected the docstring, which had also listed "a failed attempt" though the second test runs one.)
 
   - id: known-differences
     title: "Known differences on the handover path"
@@ -545,7 +620,7 @@ sections:
       - kind: commitmsg
         ref: 8b32b12e
     annotation: |
-      Each only when a campaign file or the environment sets it: `campaign.py` expands `{env:NAME}` and converts numeric sizes, retries reading invalid JSON, and acts on `mode` and `iterate_max_params`; `fit_surrogate.py` writes an unfitted landscape for a rule without a ranged parameter where the handover raised (tab 2); `PF_LOCKS`, `PF_AGENT_BACKEND` and `PF_CLUSTER_BACKEND` switch behaviour only when set; `rule.py` accepts rules without parameters (tab 1). For a default Claude campaign none of these is reached except the last two, which change nothing for a rule with parameters.
+      Each only when a campaign file or the environment sets it: `campaign.py` expands `{env:NAME}` and converts numeric sizes, retries reading invalid JSON, and acts on `mode` and `iterate_max_params`; `fit_surrogate.py` writes an unfitted landscape for a rule without a ranged parameter where the handover raised (tab 2); `PF_LOCKS`, `PF_AGENT_BACKEND` and `PF_CLUSTER_BACKEND` switch behaviour only when set, and so does `PF_VALIDATE_PYTHON` in `check_instance.sh` (commit `5dc09f7a`, set by the pipeline on DAIS only); `rule.py` accepts rules without parameters (tab 1). For a default Claude campaign none of these is reached except the last two, which change nothing for a rule with parameters.
     unsure: "that none of the campaign.py differences is reached by a default Claude campaign follows from the commit message and the gates; the comparing test does not cover campaign.py"
 
   - id: unchanged-files
@@ -555,7 +630,7 @@ sections:
     blocks:
       - kind: sameblobs
         old: 324293f1
-        new: 6ec9d53b
+        new: 5dc09f7a
         paths: [.claude/agents/policy-finder.md, .claude/agents/policy-finder-exp1.md, .claude/agents/policy-finder-exp2-multi.md, .claude/agents/policy-finder-exp2-diff.md, .claude/agents/policy-finder-host.md]
     annotation: |
       The five definitions are byte-identical to the handover (the build checks the blobs). The one-change definitions that the earlier branch added under `.claude/agents/` are gone: the one-change mode exists only on the open-weight path.
