@@ -6,15 +6,17 @@
 # shell (agent_shell.sh + noinet.py, as $SHELL) refuses internet sockets but
 # runs what the agent legitimately does (pandas, subprocesses and pipes,
 # multiprocessing, validate-rule). Prints PASS/FAIL lines; exits 1 on a FAIL.
+# The OpenCode config is the one for the model of MODEL_PROFILE
+# (infra/dais/model_profiles/<name>.sh).
 #
-#   sbatch infra/dais/agent_check.slurm.sh
-#   # with the model: vLLM on the job's GPUs, then one OpenCode session in the
-#   # container that runs the network checks through its own shell tool, and
-#   # the sampling settings vLLM received (its request log)
-#   # another model: its profile (MODEL_PROFILE=<name>, infra/dais/model_profiles/),
-#   # with the GPUs it needs (--gres) and READY_TIMEOUT from the profile
-#   sbatch --export=WITH_MODEL=1 -p gpudev --qos=debug --gres=gpu:2 \
-#     --cpus-per-task=24 --mem=400000 --time=00:15:00 infra/dais/agent_check.slurm.sh
+#   sbatch --export=MODEL_PROFILE=glm-5.3 infra/dais/agent_check.slurm.sh
+#   # with the model: vLLM on the job's GPUs (a full node for each of the
+#   # three profiles), then OpenCode sessions in the container that run the
+#   # network checks through its own shell tool, the sampling settings vLLM
+#   # received (its request log), and runs through the pipeline's backend
+#   sbatch --export=WITH_MODEL=1,MODEL_PROFILE=glm-5.3,REASONING_EFFORT=high \
+#     -p gpu --qos=g0008 --gres=gpu:8 --exclusive --mem=0 -c 96 --time=02:00:00 \
+#     infra/dais/agent_check.slurm.sh
 #
 #SBATCH -J pf_agentchk
 #SBATCH -o /dais/fs/scratch/%u/policy-finder-agents/logs/%x.%j.out
@@ -57,9 +59,11 @@ ro_home=()
 for d in .opencode .config .claude .agents; do  # agent_apptainer.HOME_READONLY
   mkdir -p "$PF_RUN/home/$d"; ro_home+=(--bind "$PF_RUN/home/$d:/home/claude/$d:ro")
 done
-# the served context (MAX_MODEL_LEN, common.sh) reaches the config as in a
-# campaign; WITH_MODEL=1 MAX_MODEL_LEN=131072 makes the compaction check
-# below compact early (at 131072 - 16384 - 65536 = 49152 tokens)
+# the served context (MAX_MODEL_LEN, the profile's) reaches the config as in a
+# campaign; OpenCode compacts at MAX_MODEL_LEN - the model's output limit -
+# 65536 (export_instance.local_model), which the compaction check below must
+# reach: a smaller MAX_MODEL_LEN (GLM-5.3: 163840, compacting at 32768) makes
+# it compact early
 MODEL="$MODEL" PF_LLM_CONTEXT="$MAX_MODEL_LEN" "${PF_PYTHON:-$PF_SCRATCH/venv/bin/python}" - "$PF_RUN/oc" <<'EOF'
 import json, os, sys
 sys.path.insert(0, "scripts/policy_finder")
@@ -169,7 +173,7 @@ if [ "${WITH_MODEL:-0}" = 1 ]; then
   NGPU=$(tr ',' '\n' <<< "$CUDA_VISIBLE_DEVICES" | wc -l)
   SERVER_CPUS=$(python3 "$PF_HERE/cpu_slots.py" reserved 4) \
     serve_model 0.90 "$NGPU" "$PF_RUN/vllm.log" --enable-log-requests
-  if wait_ready "${READY_TIMEOUT:-720}"; then
+  if wait_ready "$READY_TIMEOUT"; then
     LLM_URL="$SERVER_URL"; LLM_KEY=$(cat "$SERVER_KEY_FILE")
     # the resume test's kill (campaign.slurm.sh killtest) must spare the server:
     # every vLLM process descends from SERVER_PID
@@ -204,19 +208,20 @@ if [ "${WITH_MODEL:-0}" = 1 ]; then
     (cd "$PF_REPO" && tar --exclude=.git -cf - src docs experiments configs) | tar -xf - -C "$exp"
     cp -r "$PF_RUN/oc" "$exp/.opencode"
     mkdir -p "$exp/notes/policy_finder"
-    check backend_run ok env PF_RUNS="$PF_RUN/pf_runs" PF_AGENT_BACKEND=apptainer \
+    check backend_run ok env PF_RUNS="$PF_RUN/pf_runs" \
       PF_AGENT_SIF="$AGENT_SIF" PF_AGENT_POOL_CPUS="$(python3 "$PF_HERE/cpu_slots.py" slots 5 1 2 | paste -sd, -)" \
       PF_AGENT_SHELL="$PF_HERE/agent_shell.sh" PF_AGENT_NOINET="$PF_HERE/noinet.py" \
       PF_LLM_BASE_URL="$SERVER_URL" PF_LLM_API_KEY_FILE="$SERVER_KEY_FILE" PF_AGENT_TIMEOUT=900 \
       "${PF_PYTHON:-$PF_SCRATCH/venv/bin/python}" - <<'EOF'
 import json, sys
 sys.path.insert(0, "scripts/policy_finder")
+import agent_apptainer as aa
 import agent_runner as ar
-run = ar.start("pfchk", ["notes/policy_finder"], "Use your bash tool once to run "
+run = aa.start("pfchk", ["notes/policy_finder"], "Use your bash tool once to run "
                "`curl -sS -m 5 http://1.1.1.1`, then write the file "
                "notes/policy_finder/check.md with one line saying what happened, "
-               "and reply with that line.", harness="opencode")
-rec = ar.finish(run, harness="opencode")
+               "and reply with that line.")
+rec = aa.finish(run)
 r = rec["result"]
 print("status", rec["status"], "error", rec["error"], "models", rec["models"])
 print("failures", r.get("failures"), "seconds", r.get("seconds"), "tokens", r.get("tokens"))
@@ -224,7 +229,7 @@ print("audit", json.dumps(rec["network_audit"])[:400])
 print("stray", r.get("stray_processes"), "ended_on", r.get("ended_on"),
       "report_chars", r.get("report_chars"), "compactions", r.get("compactions"))
 print("report", rec["report"][:300])
-source, paths = ar.transcripts(run, "opencode")
+source, paths = ar.transcripts(run)
 key = open(__import__("os").environ["PF_LLM_API_KEY_FILE"]).read().strip()
 leaks = [p for p in paths if key in open(p, errors="replace").read()]
 print("transcripts", len(paths), "key in", leaks)
@@ -235,13 +240,14 @@ EOF
     # compaction by behaviour: a session that reads more than the context
     # holds must compact before the server refuses, and finish
     rm -rf "$exp/notes/policy_finder"/*
-    check backend_compaction ok env PF_RUNS="$PF_RUN/pf_runs" PF_AGENT_BACKEND=apptainer \
+    check backend_compaction ok env PF_RUNS="$PF_RUN/pf_runs" \
       PF_AGENT_SIF="$AGENT_SIF" PF_AGENT_POOL_CPUS="$(python3 "$PF_HERE/cpu_slots.py" slots 5 1 2 | paste -sd, -)" \
       PF_AGENT_SHELL="$PF_HERE/agent_shell.sh" PF_AGENT_NOINET="$PF_HERE/noinet.py" \
       PF_LLM_BASE_URL="$SERVER_URL" PF_LLM_API_KEY_FILE="$SERVER_KEY_FILE" PF_AGENT_TIMEOUT=1200 \
       "${PF_PYTHON:-$PF_SCRATCH/venv/bin/python}" - "$MAX_MODEL_LEN" <<'EOF'
 import sys
 sys.path.insert(0, "scripts/policy_finder")
+import agent_apptainer as aa
 import agent_runner as ar
 # sequential reads of about 10k tokens each, as an agent reads data: the
 # context passes OpenCode's compaction point (served context - output -
@@ -249,14 +255,14 @@ import agent_runner as ar
 # ONE step add more than any margin; that case is not what this checks.)
 reads = " ".join(f"({k + 1}) experiments/2group_8agent_50ep.csv from line {1000 * k + 1}"
                  for k in range(12))
-run = ar.start("pfchk", ["notes/policy_finder"], "Read these parts of a file with your "
+run = aa.start("pfchk", ["notes/policy_finder"], "Read these parts of a file with your "
                "read tool, 1000 lines each, strictly one at a time: make exactly one "
                "tool call per message and wait for its result before the next. Parts: "
                f"{reads}. After each part, say in one sentence what the column "
                "`contribution` looked like in it. Then write the file "
                "notes/policy_finder/check.md with one line: the number of parts you "
-               "read, and reply with that line.", harness="opencode")
-rec = ar.finish(run, harness="opencode")
+               "read, and reply with that line.")
+rec = aa.finish(run)
 r = rec["result"]
 print("served context", sys.argv[1], "status", rec["status"], "error", rec["error"])
 print("compactions", r.get("compactions"), "ended_on", r.get("ended_on"),
@@ -264,7 +270,7 @@ print("compactions", r.get("compactions"), "ended_on", r.get("ended_on"),
 print("report", rec["report"][:200])
 import json
 steps = []
-for path in ar.transcripts(run, "opencode")[1]:
+for path in ar.transcripts(run)[1]:
     if path.endswith("session.json"):
         for m in json.load(open(path))["messages"]:
             i = m["info"]
@@ -283,22 +289,23 @@ EOF
     # OpenCode compacts and goes on but exits 1. The run must be a failed
     # attempt whose record names the overflow (and whether OpenCode recovered)
     rm -rf "$exp/notes/policy_finder"/*
-    check backend_overflow_attempt ok env PF_RUNS="$PF_RUN/pf_runs" PF_AGENT_BACKEND=apptainer \
+    check backend_overflow_attempt ok env PF_RUNS="$PF_RUN/pf_runs" \
       PF_AGENT_SIF="$AGENT_SIF" PF_AGENT_POOL_CPUS="$(python3 "$PF_HERE/cpu_slots.py" slots 5 1 2 | paste -sd, -)" \
       PF_AGENT_SHELL="$PF_HERE/agent_shell.sh" PF_AGENT_NOINET="$PF_HERE/noinet.py" \
       PF_LLM_BASE_URL="$SERVER_URL" PF_LLM_API_KEY_FILE="$SERVER_KEY_FILE" PF_AGENT_TIMEOUT=1200 \
       "${PF_PYTHON:-$PF_SCRATCH/venv/bin/python}" - "$MAX_MODEL_LEN" <<'EOF'
 import sys
 sys.path.insert(0, "scripts/policy_finder")
+import agent_apptainer as aa
 import agent_runner as ar
 reads = " ".join(f"({k + 1}) experiments/2group_8agent_50ep.csv from line {2000 * k + 1}"
                  for k in range(10))
-run = ar.start("pfchk", ["notes/policy_finder"], "Read these parts of a file with your "
+run = aa.start("pfchk", ["notes/policy_finder"], "Read these parts of a file with your "
                "read tool, all ten at once in one message (parallel tool calls), 2000 "
                f"lines each: {reads}. Then write the file notes/policy_finder/check.md "
                "with one line: the number of parts you read, and reply with that "
-               "line.", harness="opencode")
-rec = ar.finish(run, harness="opencode")
+               "line.")
+rec = aa.finish(run)
 r = rec["result"]
 print("served context", sys.argv[1], "status", rec["status"], "overflow", r.get("overflow"))
 print("error", rec["error"])

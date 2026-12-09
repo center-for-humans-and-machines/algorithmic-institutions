@@ -1,12 +1,11 @@
 #!/bin/bash -l
-# Build a vLLM image (the official vllm/vllm-openai Docker image of a release)
-# as a SIF on scratch, for a model the group's vllm.sif (v0.25.1) does not
-# support, and record its sha256 and vLLM version.
+# Build a vLLM image (the official vllm/vllm-openai Docker image of a release
+# or a nightly) as a SIF on scratch, and record its sha256 and vLLM version.
 #
 #   sbatch --export=VLLM_TAG=v0.34.0 infra/dais/vllm_image.slurm.sh
 #
-# Writes $PF_SCRATCH/images/vllm-<tag>.sif. Point VLLM_SIF at it (and
-# EXPECT_VLLM_TAG=vllm/vllm-openai:<tag>) to serve with it.
+# Writes $PF_SCRATCH/images/vllm-<tag>.sif. A model profile serves with it
+# through its VLLM_SIF and EXPECT_VLLM_TAG=vllm/vllm-openai:<tag>.
 #
 #SBATCH -J pf_vllmimg
 #SBATCH -o /dais/fs/scratch/%u/policy-finder-agents/logs/%x.%j.out

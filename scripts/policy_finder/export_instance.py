@@ -213,12 +213,6 @@ def _prune(export, name, deny=()):
 #: infra/dais/campaign.slurm.sh sets from MAX_MODEL_LEN; the value here when
 #: unset), so that OpenCode compacts a long session before the server refuses.
 LOCAL_MODELS = {
-    # huggingface.co/Qwen/Qwen3-Coder-Next, "Best Practices" (also its
-    # generation_config.json at revision a7fbcb5c); 262,144 tokens natively
-    "Qwen/Qwen3-Coder-Next": {
-        "options": {"temperature": 1.0, "top_p": 0.95, "top_k": 40},
-        "limit": {"context": 262144, "output": 16384},
-    },
     # huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017 (the dated card, at
     # revision 08c8657f), "Recommended sampling parameters": temperature 1.0,
     # top_p 1.0, max_tokens >= 256K, the same at every reasoning effort. The
@@ -248,21 +242,10 @@ LOCAL_MODELS = {
     # output limit; 65,536 per step is ours: at 32,768 every failed agent
     # attempt of the first real runs was one step's reasoning cut at the
     # limit (94 of 270 attempts). OpenCode compacts at 294,912 - 65,536 -
-    # 65,536 = 163,840 tokens, as at 262,144 and 32,768 before.
+    # 65,536 = 163,840 tokens.
     "tencent/Hy4-FP8": {
         "options": {"temperature": 0.9, "top_p": 1.0},
         "limit": {"context": 294912, "output": 65536},
-    },
-    # huggingface.co/moonshotai/Kimi-K3.1-Pro (revision 80aff651), "Evaluation
-    # Results": temperature 1.0, top_p 0.95, reasoning effort max; its
-    # generation_config.json sets no sampling. The effort is the server's
-    # default, chosen per job (REASONING_EFFORT; low, medium, high or max, the
-    # profile's default max; the campaigns run at high), as is the context
-    # (1M tokens: infra/dais/model_profiles/kimi-k3.1-pro.sh). The card states
-    # no output limit: 131072 here.
-    "moonshotai/Kimi-K3.1-Pro": {
-        "options": {"temperature": 1.0, "top_p": 0.95},
-        "limit": {"context": 1048576, "output": 131072},
     },
 }
 #: Tokens OpenCode keeps free before it compacts (its `compaction.reserved`),

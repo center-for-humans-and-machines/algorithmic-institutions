@@ -8,8 +8,8 @@ passes only if every trial does:
 - tool_stream: the same streamed; the argument deltas must join to JSON
 - tool_long: a tool call after one long user message
 - multi_turn / multi_turn_stream: a tool call after a long history of earlier
-  tool calls and tool results (the reported failure mode: the old qwen3_coder
-  parser looped on '!!!' after long inputs containing tool calls)
+  tool calls and tool results (a known failure mode of tool-call parsers:
+  looping on '!!!' after long inputs containing tool calls)
 
 A tool call passes if finish_reason is `tool_calls`, the tool is the expected
 one, its arguments parse as JSON with every required key, and the output has

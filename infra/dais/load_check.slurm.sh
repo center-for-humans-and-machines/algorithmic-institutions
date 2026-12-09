@@ -11,7 +11,6 @@
 #   sbatch -o <log> --export=MODEL_PROFILE=<name>,REASONING_EFFORT=<effort>,PF_SCRATCH=<scratch> \
 #     infra/dais/load_check.slurm.sh
 #
-#
 #SBATCH -J pf_loadcheck
 #SBATCH --account=mpib_inst
 #SBATCH --partition=gpudev
@@ -37,8 +36,8 @@ else
   mkdir -p "$VLLM_CACHE_HOST"
 fi
 vllm_container "$PF_RUN/home"
-vllm_argv 0.90 "${SERVER_GPUS:-1}" worker
-# the arguments after `vllm serve <model>`
+vllm_argv 0.90 "$SERVER_GPUS"
+# the arguments after `vllm serve <model>` (no --host or --port: no server)
 "${CONTAINER_ARGV[@]}" --bind "$PF_HERE:/opt/dais:ro" --env CUDA_VISIBLE_DEVICES="$CUDA_VISIBLE_DEVICES" \
   "$VLLM_SIF" python3 /opt/dais/load_check.py "$MODEL" "${PROMPT_MUST_CONTAIN:-}" \
   -- "${VLLM_ARGV[@]:3}"

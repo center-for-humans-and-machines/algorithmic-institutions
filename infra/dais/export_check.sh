@@ -5,7 +5,10 @@
 # placeholders) is in the export as a file or a non-empty folder. Leaves the
 # checkout as it was (a detached worktree in a temp folder, removed after).
 #
-#   bash infra/dais/export_check.sh [setting ...]
+#   MODEL_PROFILE=<name> bash infra/dais/export_check.sh [setting ...]
+#
+# The instance names the model of MODEL_PROFILE (its MODEL,
+# infra/dais/model_profiles/<name>.sh), as a campaign job's instances do.
 #
 # Then runs, inside the agent's container (AGENT_SIF, as agent_apptainer.py
 # starts it), the validate-rule command the definition tells the agent to run,
@@ -18,6 +21,13 @@ module load apptainer/1.5.2 >/dev/null 2>&1 || true
 AGENT_SIF="${AGENT_SIF:-/dais/fs/scratch/$USER/policy-finder-agents/images/algoinst_claude_opencode.sif}"
 MAIN="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 PY="${PF_PYTHON:-/dais/fs/scratch/$USER/policy-finder-agents/venv/bin/python}"
+PROFILE="$MAIN/infra/dais/model_profiles/${MODEL_PROFILE:-}.sh"
+if [ -z "${MODEL_PROFILE:-}" ] || [ ! -f "$PROFILE" ]; then
+  echo "FATAL: set MODEL_PROFILE to one of:" \
+    "$(cd "$MAIN/infra/dais/model_profiles" && ls -- *.sh | sed 's/\.sh$//' | paste -sd' ' -)" >&2
+  exit 2
+fi
+MODEL=$(PF_SCRATCH=/unused bash -c 'source "$1"; echo "$MODEL"' _ "$PROFILE")
 TMP=$(mktemp -d)
 # shellcheck disable=SC2154  # w: the trap's own loop variable
 trap 'for w in "$TMP"/wt-*; do git -C "$MAIN" worktree remove --force "$w" 2>/dev/null || true; done; rm -rf "$TMP"' EXIT
@@ -37,7 +47,7 @@ for setting in "${@:-exp2 exp1}"; do
       --version 1 --start-commit "$(git -C "$wt" rev-parse HEAD)" --min-params 0 \
       --max-params 5 --sobol-points 256 --python "${PF_AGENT_PYTHON:-python3}" \
       --setting "$s" --mode free \
-      --harness opencode --model Qwen/Qwen3-Coder-Next --base-url '{env:PF_LLM_BASE_URL}'
+      --model "$MODEL" --base-url '{env:PF_LLM_BASE_URL}'
     export_dir=$("$PY" "$MAIN/scripts/policy_finder/export_instance.py" build "$wt" "$MAIN" "$TMP/exports" | tail -1)
     [ -d "$export_dir" ] || export_dir="$TMP/exports/$name"
     agent="$export_dir/.opencode/agents/policy-finder.md"

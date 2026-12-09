@@ -13,8 +13,7 @@ setting: exp1
 mode: single_idea
 n_fresh: "{env:PF_CHAINS:-20}"
 generations: "{env:PF_CHANGES:-20}"
-# required for a model that has efforts; a model without any (Qwen3-Coder-
-# Next, debugging only) runs the file as it is
+# the server's effort must be high (REASONING_EFFORT=high in the job)
 reasoning_effort: high
 sobol_points: 256
 parallel: "{env:PF_CHAINS:-20}"

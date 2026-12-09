@@ -17,18 +17,18 @@ def test_branches_of_another_run_and_reference_models(tmp_path, monkeypatch, cap
     camp.write_text("prefix: pfsi1-exp1-{env:PF_MODEL_TAG}\nsetting: exp1\n"
                     "mode: single_idea\nn_fresh: 2\ngenerations: 1\n"
                     "model: m/m\nbase_url: http://x\n")
-    monkeypatch.setenv("PF_MODEL_TAG", "qwen3-coder-next")
+    monkeypatch.setenv("PF_MODEL_TAG", "glm53")
     runs, artifacts = tmp_path / "runs", tmp_path / "artifacts"
-    existing = {"policy-finder/pfsi1-exp1-qwen3-coder-next-1"}
+    existing = {"policy-finder/pfsi1-exp1-glm53-1"}
     monkeypatch.setattr(pf, "git", lambda *a: (0, "") if a[-1] in existing else (1, ""))
     monkeypatch.setattr(pf, "failures", 0)
     pf.check_campaigns([camp], runs, artifacts)
     out = capsys.readouterr().out
     assert pf.failures == 2  # the foreign branch, and exp1's human-like clone
-    assert "policy-finder/pfsi1-exp1-qwen3-coder-next-1" in out
+    assert "policy-finder/pfsi1-exp1-glm53-1" in out
     assert "23_punishment_autoregressive_v4" in out
     # this PF_RUNS holds the lineage, and the clone's file is there
-    (runs / "worktrees/pfsi1-exp1-qwen3-coder-next-1").mkdir(parents=True)
+    (runs / "worktrees/pfsi1-exp1-glm53-1").mkdir(parents=True)
     clone = artifacts / ("behavioral_cloning/23_punishment_autoregressive_v4/model/"
                          "architecture_node+edge.pt")
     clone.parent.mkdir(parents=True)

@@ -3,145 +3,132 @@
 # these defaults come from.
 #
 # Every job writes into its own run folder, $PF_RUN (init_run), never into the
-# checkout: the checkout holds committed results (sweep.json files from Raven)
-# that a failed sim must not be mistaken for.
+# checkout: the checkout holds committed results (sweep.json files) that a
+# failed sim must not be mistaken for.
 #
 # Prerequisites:
 # the logs folder (Slurm opens the -o file before the script runs), the sim
-# image, the weights, and $PF_SCRATCH/env.sh, not in git, which sets VLLM_SIF
-# to the vLLM image's path on this cluster.
+# image, and for a job with a model the vLLM image and the weights of its
+# model profile.
 
 PF_SCRATCH="${PF_SCRATCH:-/dais/fs/scratch/$USER/policy-finder}"
 PF_REPO="${PF_REPO:-/u/$USER/algorithmic-institutions-pf}"
 PF_LOGS="$PF_SCRATCH/logs"
 PF_HERE="${SLURM_SUBMIT_DIR:-$PF_REPO}/infra/dais"
 
-# Site settings kept out of git (VLLM_SIF: the vLLM image's path).
+# Site settings kept out of git (optional), sourced before the model profile.
 [ -f "$PF_SCRATCH/env.sh" ] && source "$PF_SCRATCH/env.sh"
-# MODEL_PROFILE=<name>: a model other than the default Qwen3-Coder-Next, its
-# settings (weights, revision, vLLM image, parsers, context, MoE backend,
-# server GPUs) in infra/dais/model_profiles/<name>.sh; the defaults below fill the rest.
-if [ -n "${MODEL_PROFILE:-}" ]; then
-  _profile="${PF_HERE:-$(dirname "${BASH_SOURCE[0]}")}/model_profiles/$MODEL_PROFILE.sh"
-  [ -f "$_profile" ] || { echo "FATAL: no model profile $_profile" >&2; exit 2; }
-  # shellcheck source=/dev/null
-  source "$_profile"
-fi
-# vLLM image: its version is asserted, not assumed.
-VLLM_SIF="${VLLM_SIF:-}"
-EXPECT_VLLM_TAG="${EXPECT_VLLM_TAG:-vllm/vllm-openai:v0.25.1}"
 
-# The model server's start-up caches (compiled kernels, autotuning results):
-# by default $PF_SCRATCH/cache, bound at its own path, as before. With
-# VLLM_CACHE_SHARED=<dir> (opt-in, an absolute path of the user's own, e.g.
-# /dais/fs/scratch/$USER/vllm-cache) every project of the user shares one
-# folder per vLLM image and GPU type,
-#   <dir>/<EXPECT_VLLM_TAG made a file name>/sm<compute capability>,
-# bound at the fixed path /vllm-cache, so that entries that record absolute
-# paths (Triton's) hit from any project; TileLang's and the CUDA JIT's
-# caches, in the job's home otherwise, go there too. serve_model refuses a
-# folder that is not the user's or that others can write (its entries are
-# code the server runs), and before the server starts fetches what a
-# published seed (VLLM_CACHE_SEED, below) has and the folder lacks.
-# docs/reports/dais_open_weight_setup.md has the reasons.
-VLLM_CACHE_CAP=""
-if [ -n "${VLLM_CACHE_SHARED:-}" ]; then
-  VLLM_CACHE_HOST="$VLLM_CACHE_SHARED/$(printf '%s' "$EXPECT_VLLM_TAG" | tr -c 'A-Za-z0-9._-' '_')"
-  # the GPUs' compute capability (90 H200, 100 B200); not fatal here (CPU
-  # jobs and tests source this file), but serve_model refuses an unknown one
-  VLLM_CACHE_CAP=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null) \
-    || VLLM_CACHE_CAP=""
-  VLLM_CACHE_CAP="${VLLM_CACHE_CAP%%$'\n'*}"
-  VLLM_CACHE_CAP="${VLLM_CACHE_CAP//./}"
-  [[ "$VLLM_CACHE_CAP" =~ ^[0-9]+$ ]] || VLLM_CACHE_CAP=""
-  VLLM_CACHE_HOST+="/sm${VLLM_CACHE_CAP:-unknown}"
-  VLLM_CACHE_IN=/vllm-cache
-else
-  VLLM_CACHE_HOST="$PF_SCRATCH/cache"
-  VLLM_CACHE_IN="$VLLM_CACHE_HOST"
-fi
-# a published, read-only copy of someone's warm cache with the same layout
-# (publish_vllm_cache.sh writes it), fetched into the user's own folder when
-# VLLM_CACHE_SHARED is set; empty turns the fetch off. Fetching runs the
-# publisher's compiled code under the user's account: the same trust as
-# using their image.
-VLLM_CACHE_SEED="${VLLM_CACHE_SEED-/dais/fs/scratch/levinb/vllm-cache-seed}"
-
-# Sim image: a byte copy of Raven's shared algoinst.sif (torch 1.11.0+cu113).
-# It has no kernels for H200/B200, so sims run on the CPUs.
+# Sim image: a byte copy of the shared algoinst.sif of the MPCDF cluster Raven
+# (torch 1.11.0+cu113). It has no kernels for H200/B200, so sims run on the
+# CPUs.
 SIM_SIF="${SIM_SIF:-$PF_SCRATCH/images/algoinst.sif}"
 SIM_SIF_SHA256="fe358c025561e9fac4831abd1f03afcdf2931ed7bb683d6a86f19a39591550ff"
 
-# Agent image: the Hetzner host's algoinst_claude:opencode (Docker image
-# sha256:9ad094d1..., OpenCode 1.19.6, built from
-# infra/claude_proxy/container/CC_env/Dockerfile.opencode), converted by
-# agent_image.slurm.sh. Used by campaign.slurm.sh.
+# Agent image: algoinst_claude:opencode, built on the group's Hetzner host
+# from infra/claude_proxy/container/CC_env/Dockerfile.opencode (Docker image
+# sha256:9ad094d1..., OpenCode 1.19.6), converted by agent_image.slurm.sh.
+# Used by campaign.slurm.sh.
 AGENT_SIF="${AGENT_SIF:-$PF_SCRATCH/images/algoinst_claude_opencode.sif}"
 AGENT_SIF_SHA256="4d3ba8cc170616c804184177ec969227ff9d014f084bcce1ba057ab485c328d4"
 
-# Weights: Hugging Face cache layout under HF_HOME, pinned revision.
+# Weights: Hugging Face cache layout under HF_HOME, at the profile's pinned
+# revision (MODEL, MODEL_REV).
 export HF_HOME="${HF_HOME:-/dais/fs/scratch/$USER/models}"
-MODEL="${MODEL:-Qwen/Qwen3-Coder-Next}"
-# a short name of the model for campaign prefixes (campaign.py: a file with
-# prefix "...{env:PF_MODEL_TAG}..." serves every model): a profile's own, or
-# the profile's name, lower case, with every character but a-z, 0-9 and -
-# made a dash
-if [ -z "${MODEL_TAG:-}" ]; then
-  MODEL_TAG=$(printf '%s' "${MODEL_PROFILE:-qwen3-coder-next}" | tr 'A-Z' 'a-z' \
-    | tr -c 'a-z0-9-' '-')
+
+# The model: every job that serves it or runs agents against it. A job
+# without a model (pipeline.slurm.sh, reference_sims.slurm.sh,
+# agent_image.slurm.sh) sets PF_NO_MODEL=1 and skips this part.
+if [ "${PF_NO_MODEL:-0}" != 1 ]; then
+  # MODEL_PROFILE=<name>, required: the model and every setting of its server
+  # (weights, revision, vLLM image, parsers, served context, MoE backend, server
+  # GPUs, reasoning efforts) in infra/dais/model_profiles/<name>.sh. The served
+  # context, MAX_MODEL_LEN, also goes to the agents' OpenCode config
+  # (campaign.slurm.sh: PF_LLM_CONTEXT).
+  _profile="${PF_HERE:-$(dirname "${BASH_SOURCE[0]}")}/model_profiles/${MODEL_PROFILE:-}.sh"
+  if [ -z "${MODEL_PROFILE:-}" ] || [ ! -f "$_profile" ]; then
+    echo "FATAL: set MODEL_PROFILE to one of:" \
+      "$(cd "${_profile%/*}" 2>/dev/null && ls -- *.sh 2>/dev/null | sed 's/\.sh$//' | paste -sd' ' -)" \
+      "(infra/dais/model_profiles/<name>.sh), not '${MODEL_PROFILE:-}'" >&2
+    exit 2
+  fi
+  # shellcheck source=/dev/null
+  source "$_profile"
+  for _var in MODEL MODEL_REV MODEL_TAG VLLM_SIF EXPECT_VLLM_TAG TOOL_PARSER \
+      MAX_MODEL_LEN MOE_BACKEND SERVER_GPUS READY_TIMEOUT REASONING_EFFORT_DEFAULT \
+      REASONING_EFFORT_LEVELS REASONING_EFFORT_PROMPT; do
+    [ -n "${!_var:-}" ] || { echo "FATAL: profile $MODEL_PROFILE sets no $_var" >&2; exit 2; }
+  done
+  unset _var
+
+  # The model server's start-up caches (compiled kernels, autotuning results):
+  # by default $PF_SCRATCH/cache, bound at its own path. With
+  # VLLM_CACHE_SHARED=<dir> (opt-in, an absolute path of the user's own, e.g.
+  # /dais/fs/scratch/$USER/vllm-cache) every project of the user shares one
+  # folder per vLLM image and GPU type,
+  #   <dir>/<EXPECT_VLLM_TAG made a file name>/sm<compute capability>,
+  # bound at the fixed path /vllm-cache, so that entries that record absolute
+  # paths (Triton's) hit from any project; TileLang's and the CUDA JIT's
+  # caches, in the job's home otherwise, go there too. serve_model refuses a
+  # folder that is not the user's or that others can write (its entries are
+  # code the server runs), and before the server starts fetches what a
+  # published seed (VLLM_CACHE_SEED, below) has and the folder lacks.
+  # docs/reports/dais_open_weight_setup.md has the reasons.
+  VLLM_CACHE_CAP=""
+  if [ -n "${VLLM_CACHE_SHARED:-}" ]; then
+    VLLM_CACHE_HOST="$VLLM_CACHE_SHARED/$(printf '%s' "$EXPECT_VLLM_TAG" | tr -c 'A-Za-z0-9._-' '_')"
+    # the GPUs' compute capability (90 H200, 100 B200); not fatal here (tests
+    # source this file without a GPU), but serve_model refuses an unknown one
+    VLLM_CACHE_CAP=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null) \
+      || VLLM_CACHE_CAP=""
+    VLLM_CACHE_CAP="${VLLM_CACHE_CAP%%$'\n'*}"
+    VLLM_CACHE_CAP="${VLLM_CACHE_CAP//./}"
+    [[ "$VLLM_CACHE_CAP" =~ ^[0-9]+$ ]] || VLLM_CACHE_CAP=""
+    VLLM_CACHE_HOST+="/sm${VLLM_CACHE_CAP:-unknown}"
+    VLLM_CACHE_IN=/vllm-cache
+  else
+    VLLM_CACHE_HOST="$PF_SCRATCH/cache"
+    VLLM_CACHE_IN="$VLLM_CACHE_HOST"
+  fi
+  # a published, read-only copy of someone's warm cache with the same layout
+  # (publish_vllm_cache.sh writes it), fetched into the user's own folder when
+  # VLLM_CACHE_SHARED is set; empty turns the fetch off. Fetching runs the
+  # publisher's compiled code under the user's account: the same trust as
+  # using their image.
+  VLLM_CACHE_SEED="${VLLM_CACHE_SEED-/dais/fs/scratch/levinb/vllm-cache-seed}"
+
+  # MODEL_TAG, the profile's short name of the model, goes into campaign
+  # prefixes (campaign.py: a file with prefix "...{env:PF_MODEL_TAG}..." serves
+  # every model).
+  # The profile's own vLLM arguments (MODEL_VLLM_ARGS, split on spaces): every
+  # server start gets them (serve_model), before the caller's (VLLM_EXTRA, a
+  # per-submission override, comes after).
+  # The reasoning effort in force (REASONING_EFFORT, a submission's choice; the
+  # profile's default otherwise): the server's default and the prompt the
+  # server must render (PROMPT_MUST_CONTAIN, check_prompt) follow from it, and
+  # an invalid one stops the job here, before the server.
+  # shellcheck source=reasoning_effort.sh
+  source "${PF_HERE:-$(dirname "${BASH_SOURCE[0]}")}/reasoning_effort.sh"
+  resolve_reasoning_effort || exit 2
+  # an effort other than the profile's default is part of the model's tag, so
+  # that campaigns at another effort get prefixes (and branches) of their own
+  if [ "$REASONING_EFFORT" != "$REASONING_EFFORT_DEFAULT" ]; then
+    MODEL_TAG="$MODEL_TAG-$REASONING_EFFORT"
+  fi
+  # a profile's environment for vLLM in the container, VAR=value words split on
+  # spaces (such as a longer VLLM_ENGINE_READY_TIMEOUT_S for a slow load); none
+  # of the profiles sets one
+  MODEL_VLLM_ENV="${MODEL_VLLM_ENV:-}"
+  # paths under $PF_SCRATCH/cache in it go to the bound cache folder (with a
+  # shared cache, $PF_SCRATCH/cache is not bound)
+  _old_cache="$PF_SCRATCH/cache"
+  MODEL_VLLM_ENV="${MODEL_VLLM_ENV//$_old_cache/$VLLM_CACHE_IN}"
+  # the endpoint probe's tokens per request (probe_endpoint.py): a reasoning
+  # model needs room to reason before it answers
+  if [ -n "${REASONING_PARSER:-}" ]; then
+    PROBE_MAX_TOKENS="${PROBE_MAX_TOKENS:-8192}"
+  fi
 fi
-MODEL_REV="${MODEL_REV:-a7fbcb5c0e12d62a448eaa0e260346bf5dcc0feb}"
-TOOL_PARSER="${TOOL_PARSER:-qwen3_xml}"
-# a text the server's rendered chat prompt must contain (check_prompt; empty:
-# no check), such as a reasoning effort a profile sets as the server's default
-PROMPT_MUST_CONTAIN="${PROMPT_MUST_CONTAIN:-}"
-# a reasoning model's parser (empty: none, as for Qwen3-Coder-Next)
-REASONING_PARSER="${REASONING_PARSER:-}"
-# the MoE kernels: triton (Qwen on H200 and B200, see campaign.slurm.sh), or
-# auto for vLLM's own choice
-MOE_BACKEND="${MOE_BACKEND:-triton}"
-# a profile's own vLLM arguments (a KV cache format, an attention backend),
-# split on spaces; every server start gets them (serve_model), before the
-# caller's (VLLM_EXTRA, a per-submission override, comes after)
-MODEL_VLLM_ARGS="${MODEL_VLLM_ARGS:-}"
-# the reasoning effort in force (REASONING_EFFORT, a submission's choice; the
-# profile's default otherwise): the server's default and the prompt check
-# follow from it, and an invalid one stops the job here, before the server
-# shellcheck source=reasoning_effort.sh
-source "${PF_HERE:-$(dirname "${BASH_SOURCE[0]}")}/reasoning_effort.sh"
-resolve_reasoning_effort || exit 2
-# an effort other than the profile's default is part of the model's tag, so
-# that campaigns at another effort get prefixes (and branches) of their own
-if [ -n "$REASONING_EFFORT" ] && [ "$REASONING_EFFORT" != "${REASONING_EFFORT_DEFAULT:-}" ]; then
-  MODEL_TAG="$MODEL_TAG-$REASONING_EFFORT"
-fi
-# a profile's environment for vLLM in the container, VAR=value words split on
-# spaces (such as a longer VLLM_ENGINE_READY_TIMEOUT_S for a slow load)
-MODEL_VLLM_ENV="${MODEL_VLLM_ENV:-}"
-# a profile's caches under the old cache folder go to the bound one (with a
-# shared cache, $PF_SCRATCH/cache is not bound); unset, this changes nothing
-_old_cache="$PF_SCRATCH/cache"
-MODEL_VLLM_ENV="${MODEL_VLLM_ENV//$_old_cache/$VLLM_CACHE_IN}"
-# the nodes the model server spans (a profile's SERVER_NODES; serve_model):
-# 1, the server on this node alone, or more: pipeline parallel over the job's
-# first SERVER_NODES nodes, tensor parallel over each one's SERVER_GPUS, the
-# head with the API (and the agents and sims) on the first node. Across
-# nodes vLLM's own traffic runs over SERVER_NET_IF (IP over InfiniBand on
-# DAIS) and NCCL's data over InfiniBand.
-SERVER_NODES="${SERVER_NODES:-1}"
-SERVER_NET_IF="${SERVER_NET_IF:-ib0}"
-# the endpoint probe's tokens per request (probe_endpoint.py): a reasoning
-# model needs room to reason before it answers
-if [ -n "$REASONING_PARSER" ]; then
-  PROBE_MAX_TOKENS="${PROBE_MAX_TOKENS:-8192}"
-fi
-# the served context; campaign.slurm.sh passes it to the agents' OpenCode
-# config (PF_LLM_CONTEXT). Qwen3-Coder-Next: 262,144 natively. Its KV cache
-# costs about 25 KB per token over both GPUs at TP 2 (B5), so a full-length
-# session holds about 6.6 GB; 2 B200 at 0.90 leave about 170 GB of KV cache
-# (about 6.8M tokens), 2 H200 about 4M (measured), and vLLM preempts rather
-# than fails when sessions together need more.
-MAX_MODEL_LEN="${MAX_MODEL_LEN:-262144}"
 
 module load apptainer/1.5.2
 
@@ -164,10 +151,6 @@ cleanup() {
 
 assert_vllm_image() {
   local tag
-  if [ -z "$VLLM_SIF" ]; then
-    echo "FATAL: VLLM_SIF is not set (put it in $PF_SCRATCH/env.sh)" >&2
-    return 1
-  fi
   tag=$(apptainer inspect "$VLLM_SIF" | sed -n 's/^ai\.vllm\.image\.tag: *//p' | head -1)
   if [ -z "$tag" ]; then  # an official image converted here: no such label
     tag="vllm/vllm-openai:v$(apptainer exec --containall --cleanenv "$VLLM_SIF" \
@@ -228,8 +211,8 @@ check_vllm_cache() {
 }
 
 # fetch_vllm_cache: copy what the published seed (VLLM_CACHE_SEED) has for
-# this image and GPU type and the user's folder lacks, once per job on the
-# head before the server starts. Never fails the job: a missing seed, no
+# this image and GPU type and the user's folder lacks, once per job before
+# the server starts. Never fails the job: a missing seed, no
 # rsync, the user's own folder, a seed others can write (refused), a busy
 # lock or an rsync error only print a line. Never writes into the seed, never
 # overwrites the user's entries (--ignore-existing), never copies write bits
@@ -284,9 +267,7 @@ log_tail() {
 #
 # serve_model <gpu-memory-utilization> <tp> <log> [extra vllm args...]
 # Starts vLLM in the background on the GPUs in CUDA_VISIBLE_DEVICES, pinned to
-# SERVER_CPUS if set. Sets SERVER_PID, SERVER_PIDS (the server's processes on
-# this node: SERVER_PID and, across nodes, each worker's srun), SERVER_PORT,
-# SERVER_URL, SERVER_KEY_FILE and SERVER_AUTH_HEADER (both mode 600; the key
+# SERVER_CPUS if set. Sets SERVER_PID, SERVER_PORT, SERVER_URL, SERVER_KEY_FILE and SERVER_AUTH_HEADER (both mode 600; the key
 # is never printed and never on a command line: vLLM reads it from its
 # environment, or, with a shared cache on an image that hashes the key
 # (vllm_hashes_key), from a mode-600 config file; curl from the header file).
@@ -296,31 +277,11 @@ log_tail() {
 # or with VLLM_CACHE_SHARED the user's folder for this image and GPU type:
 # torch.compile, Triton and FlashInfer caches are keyed by content).
 #
-# Across nodes (SERVER_NODES > 1, a profile): tensor parallel over <tp> GPUs
-# on each node, pipeline parallel over the nodes, vLLM's own multi-node mode
-# (--nnodes, --node-rank, --master-addr, --master-port; the other nodes
-# --headless; no Ray). The head is this node, the job's first, and serves the
-# API; each further node of the job runs a worker in the same container
-# through `srun --overlap` (server_worker), its log beside the head's
-# (<log without .log>.node<k>.log). vLLM's own traffic and NCCL's and Gloo's
-# bootstrap use SERVER_NET_IF (each node's IPv4 address there is its
-# VLLM_HOST_IP); NCCL's data goes over InfiniBand, /dev/infiniband bound in.
-# With SERVE_DRY_RUN=1 it prints what it would start on which node, and
-# starts nothing.
+# With SERVE_DRY_RUN=1 it prints the command it would start, and starts
+# nothing.
 serve_model() {
   local util="$1" tp="$2" log="$3"
   shift 3
-  local multi=() net=() nodes=() k
-  if (( SERVER_NODES > 1 )); then
-    server_nodes || return 1
-    nodes=("${SERVER_NODE_LIST[@]}")
-    net_args || return 1
-    net=("${NET_ARGV[@]}" --env VLLM_HOST_IP="$SERVER_HEAD_IP")
-    SERVER_MASTER_PORT=$(free_port)
-    multi=(--pipeline-parallel-size "$SERVER_NODES" --nnodes "$SERVER_NODES"
-           --master-addr "$SERVER_HEAD_IP" --master-port "$SERVER_MASTER_PORT"
-           --distributed-executor-backend mp)
-  fi
   SERVER_PORT=$(free_port)
   SERVER_URL="http://127.0.0.1:$SERVER_PORT/v1"
   SERVER_KEY_FILE="$PF_RUN/api_key"
@@ -350,36 +311,31 @@ serve_model() {
   local pin=()
   [ -n "${SERVER_CPUS:-}" ] && pin=(taskset -c "$SERVER_CPUS")
   vllm_container "$PF_RUN/home"
-  local head=("${pin[@]}" "${CONTAINER_ARGV[@]}"
-    --env CUDA_VISIBLE_DEVICES="$CUDA_VISIBLE_DEVICES" "${net[@]}" "$VLLM_SIF")
-  vllm_argv "$util" "$tp" head
-  head+=("${VLLM_ARGV[@]}" "${keyconf[@]}" "${multi[@]}" ${multi[0]:+--node-rank 0} "$@")
+  local argv=("${pin[@]}" "${CONTAINER_ARGV[@]}"
+    --env CUDA_VISIBLE_DEVICES="$CUDA_VISIBLE_DEVICES" "$VLLM_SIF")
+  vllm_argv "$util" "$tp" "$SERVER_PORT"
+  argv+=("${VLLM_ARGV[@]}" "${keyconf[@]}" "$@")
   if [ "${SERVE_DRY_RUN:-0}" = 1 ]; then
-    echo "head on ${nodes[0]:-$(hostname -s)}, log $log:"
+    echo "server on $(hostname -s), log $log:"
     if [ ${#keyconf[@]} -gt 0 ]; then
-      echo "  $(printf '%q ' "${head[@]}")"
+      echo "  $(printf '%q ' "${argv[@]}")"
     else
-      echo "  APPTAINERENV_VLLM_API_KEY=<key> $(printf '%q ' "${head[@]}")"
+      echo "  APPTAINERENV_VLLM_API_KEY=<key> $(printf '%q ' "${argv[@]}")"
     fi
   elif [ ${#keyconf[@]} -gt 0 ]; then
-    "${head[@]}" > "$log" 2>&1 &
+    "${argv[@]}" > "$log" 2>&1 &
     SERVER_PID=$!
     BG_PIDS+=("$SERVER_PID")
   else
     APPTAINERENV_VLLM_API_KEY="$(cat "$SERVER_KEY_FILE")" \
-      "${head[@]}" > "$log" 2>&1 &
+      "${argv[@]}" > "$log" 2>&1 &
     SERVER_PID=$!
     BG_PIDS+=("$SERVER_PID")
   fi
-  SERVER_PIDS=(${SERVER_PID:-})
-  for (( k = 1; k < ${#nodes[@]} && k < SERVER_NODES; k++ )); do
-    server_worker "$k" "${nodes[$k]}" "${log%.log}.node$k.log" "$util" "$tp" \
-      "${multi[@]}" "$@" || return 1
-  done
 }
 
 # vllm_container <home>: CONTAINER_ARGV, the apptainer command up to the
-# GPUs, the network and the image; with the profile's MODEL_VLLM_ENV.
+# GPUs and the image; with the profile's MODEL_VLLM_ENV.
 vllm_container() {
   local var
   CONTAINER_ARGV=(apptainer exec --nv --containall --cleanenv
@@ -403,11 +359,11 @@ vllm_container() {
   done
 }
 
-# vllm_argv <util> <tp> head|worker: VLLM_ARGV, the `vllm serve` command
-# without the caller's arguments; the head's has the API's address and port.
+# vllm_argv <util> <tp> [<port>]: VLLM_ARGV, the `vllm serve` command
+# without the caller's arguments; with a port, the API's address and port.
 vllm_argv() {
   VLLM_ARGV=(vllm serve "$MODEL" --revision "$MODEL_REV")
-  [ "$3" = head ] && VLLM_ARGV+=(--host 127.0.0.1 --port "$SERVER_PORT")
+  [ -n "${3:-}" ] && VLLM_ARGV+=(--host 127.0.0.1 --port "$3")
   # shellcheck disable=SC2206  # MODEL_VLLM_ARGS: split on spaces
   VLLM_ARGV+=(--tensor-parallel-size "$2"
     --gpu-memory-utilization "$1"
@@ -419,106 +375,9 @@ vllm_argv() {
     ${MODEL_VLLM_ARGS:-})
 }
 
-# server_nodes: SERVER_NODE_LIST, the nodes of a server across SERVER_NODES
-# nodes, this one (the head) first: the job's nodes, or SERVER_NODES_OVERRIDE
-# (space-separated; the connectivity probe puts head and worker on one node).
-# Fails when the job has fewer nodes than the profile asks for.
-server_nodes() {
-  if [ -n "${SERVER_NODES_OVERRIDE:-}" ]; then
-    read -r -a SERVER_NODE_LIST <<< "$SERVER_NODES_OVERRIDE"
-  else
-    mapfile -t SERVER_NODE_LIST < <(scontrol show hostnames "${SLURM_JOB_NODELIST:-}" 2>/dev/null)
-  fi
-  if (( ${#SERVER_NODE_LIST[@]} < SERVER_NODES )); then
-    echo "FATAL: the model server spans $SERVER_NODES nodes (SERVER_NODES, profile" \
-      "${MODEL_PROFILE:-none}), but this job has ${#SERVER_NODE_LIST[@]}" \
-      "(${SERVER_NODE_LIST[*]:-none}): submit with -N $SERVER_NODES" \
-      "--ntasks=$SERVER_NODES --ntasks-per-node=1 (the scripts' --ntasks=1 alone" \
-      "makes Slurm shrink -N to one node)" >&2
-    return 1
-  fi
-  if [ "${SERVE_DRY_RUN:-0}" != 1 ] && [ "${SERVER_NODE_LIST[0]}" != "$(hostname -s)" ]; then
-    echo "FATAL: the head must run on the job's first node ${SERVER_NODE_LIST[0]}," \
-      "not on $(hostname -s)" >&2
-    return 1
-  fi
-}
-
-# net_args: NET_ARGV, the container's network settings across nodes, and
-# SERVER_HEAD_IP, this node's IPv4 address on SERVER_NET_IF.
-net_args() {
-  SERVER_HEAD_IP="${SERVER_HEAD_IP:-$(iface_ip "$SERVER_NET_IF")}"
-  if [ -z "$SERVER_HEAD_IP" ]; then
-    echo "FATAL: no IPv4 address on $SERVER_NET_IF on $(hostname -s) (SERVER_NET_IF)" >&2
-    return 1
-  fi
-  if [ "${SERVE_DRY_RUN:-0}" != 1 ] && [ ! -d /dev/infiniband ]; then
-    echo "FATAL: no /dev/infiniband on $(hostname -s)" >&2
-    return 1
-  fi
-  NET_ARGV=(--bind /dev/infiniband
-    --env GLOO_SOCKET_IFNAME="$SERVER_NET_IF" --env NCCL_SOCKET_IFNAME="$SERVER_NET_IF"
-    ${NCCL_DEBUG:+--env NCCL_DEBUG="$NCCL_DEBUG"})
-}
-
-# iface_ip <interface>: its first IPv4 address on this node (empty: none)
-iface_ip() {
-  ip -4 -o addr show dev "$1" 2>/dev/null | awk '{split($4, a, "/"); print a[1]; exit}'
-}
-
-# server_worker <k> <node> <log> <util> <tp> [vllm args...]: worker k of the
-# server, on <node>, in the background through srun (one task, the node's
-# GPUs: SERVER_WORKER_GPUS, default <tp>; SERVER_WORKER_CPUS cores' worth of
-# CPUs, default 32). On the node, WORKER_PRELUDE finds its address on
-# SERVER_NET_IF and its GPUs (SERVER_WORKER_DEVICES, or the step's) and passes
-# them in through APPTAINERENV_ (--cleanenv drops the rest). Adds the srun's
-# pid to SERVER_PIDS and BG_PIDS: stopping it ends the worker (srun forwards
-# the signal), and its end shows in server_alive.
-server_worker() {
-  local k="$1" node="$2" log="$3" util="$4" tp="$5"
-  shift 5
-  mkdir -p "$PF_RUN/home.node$k"
-  vllm_container "$PF_RUN/home.node$k"
-  # by absolute path: a step on the GPU nodes may not have the batch's PATH
-  # (infra/dais/README.md, the agents' taskset)
-  CONTAINER_ARGV[0]=$(command -v apptainer || echo apptainer)
-  vllm_argv "$util" "$tp" worker
-  local argv=(srun --nodes=1 --ntasks=1 --nodelist="$node" --overlap
-    --kill-on-bad-exit=1 --gres="gpu:${SERVER_WORKER_GPUS:-$tp}"
-    --cpus-per-task="${SERVER_WORKER_CPUS:-32}" --mem=0
-    /bin/bash -c "$WORKER_PRELUDE" worker "$SERVER_NET_IF" "${SERVER_WORKER_DEVICES:-}"
-    "${CONTAINER_ARGV[@]}" "${NET_ARGV[@]}" "$VLLM_SIF"
-    "${VLLM_ARGV[@]}" "$@" --node-rank "$k" --headless)
-  if [ "${SERVE_DRY_RUN:-0}" = 1 ]; then
-    echo "worker $k on $node, log $log:"
-    echo "  $(printf '%q ' "${argv[@]}")"
-    return 0
-  fi
-  "${argv[@]}" > "$log" 2>&1 &
-  SERVER_PIDS+=($!)
-  BG_PIDS+=($!)
-  echo "worker $k on $node: srun pid $!, log $log"
-}
-
-# what a worker runs on its node before the container: bash -c "$WORKER_PRELUDE"
-# worker <interface> <devices or empty> <command...>
-WORKER_PRELUDE='if_=$1 devices=$2; shift 2
-export PATH=/usr/sbin:/usr/bin:/bin:$PATH
-ip=$(ip -4 -o addr show dev "$if_" 2>/dev/null | awk '"'"'{split($4, a, "/"); print a[1]; exit}'"'"')
-[ -n "$ip" ] || { echo "FATAL: no IPv4 address on $if_ on $(hostname -s)" >&2; exit 1; }
-[ -d /dev/infiniband ] || { echo "FATAL: no /dev/infiniband on $(hostname -s)" >&2; exit 1; }
-export APPTAINERENV_VLLM_HOST_IP=$ip
-export APPTAINERENV_CUDA_VISIBLE_DEVICES=${devices:-${CUDA_VISIBLE_DEVICES:-}}
-echo "worker on $(hostname -s): $if_ $ip, GPUs $APPTAINERENV_CUDA_VISIBLE_DEVICES"
-exec "$@"'
-
-# server_alive: every process of the server on this node runs (SERVER_PIDS:
-# the head, and each worker's srun, which ends with its worker)
+# server_alive: the server's process (SERVER_PID) runs
 server_alive() {
-  local pid
-  for pid in "${SERVER_PIDS[@]}"; do
-    kill -0 "$pid" 2>/dev/null || return 1
-  done
+  kill -0 "$SERVER_PID" 2>/dev/null
 }
 
 # server_progress: vLLM's /metrics text on stdin; prints "<requests running>
@@ -535,8 +394,7 @@ server_progress() {
 
 # wait_ready <timeout s>: until OUR server answers: /v1/models lists $MODEL
 # with our key and refuses a request without it (401), so another job's
-# server on the same port cannot pass. Prints the load time. Across nodes the
-# head answers only once every worker has loaded its part.
+# server on the same port cannot pass. Prints the load time.
 wait_ready() {
   local timeout="$1" t0=$SECONDS code
   while (( SECONDS - t0 < timeout )); do
@@ -599,11 +457,9 @@ in_vllm_image() {
     "$VLLM_SIF" "$@"
 }
 
-# in_sim_image <command...>: run a command in the sim image, set up as
-# Raven's job template does (slurm_tools run_slurm_raven_apptainer_algoinst.sh:
-# repo at /opt/algorithmic-institutions, PATH and PYTHONPATH as there), with
-# no GPU. The
-# checkout is read-only (REPO_MODE=rw to write configs into it); only the run
+# in_sim_image <command...>: run a command in the sim image, set up as the
+# image's own job template sets it up (the repo at /opt/algorithmic-institutions,
+# its PATH and PYTHONPATH), with no GPU. The checkout is read-only (REPO_MODE=rw to write configs into it); only the run
 # folder is writable; this folder's scripts are at /opt/dais. SIM_THREADS
 # (default 1, the cheapest shape per CPU) sets the OMP/MKL threads, which
 # torch 1.11 honours (the sim itself does not set them).

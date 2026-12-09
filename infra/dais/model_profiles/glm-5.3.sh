@@ -23,8 +23,8 @@ REASONING_PARSER=glm47
 # 55.8 GiB per GPU (the MLA cache is replicated, 47.7 KB per token), so the
 # recipe's --kv-cache-dtype fp8_e4m3 is not needed. Served 262,144 with an
 # output limit of 65,536 (LOCAL_MODELS), OpenCode compacts at 131,072, above
-# the 55k-115k tokens Qwen's sessions peaked at on this task, so most
-# sessions finish a version without compacting. The cache does NOT hold
+# the 55k-115k tokens agent sessions of another model peaked at on this task,
+# so most sessions should finish a version without compacting. The cache does NOT hold
 # every session at its compaction point: 1.26M tokens are 24 sessions of
 # about 52k live tokens each. Under load vLLM preempts (drops a request's
 # cache and recomputes it later) rather than fails; that is expected, and

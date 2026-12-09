@@ -1,6 +1,6 @@
 #!/bin/bash -l
 # The policy-finder pipeline inside one CPU job, its sims in a local pool on
-# the job's cores (PF_CLUSTER_BACKEND=local, scripts/policy_finder/local_cluster.py):
+# the job's cores (scripts/policy_finder/local_cluster.py):
 # one single-threaded sim per hyperthread, pinned, in the unchanged sim image.
 #
 #   cd <checkout>    # see "The pipeline on DAIS" in infra/dais/README.md
@@ -58,12 +58,12 @@ if [ "$MODE" != python ]; then
 fi
 export PF_SCRATCH="${PF_SCRATCH:-/dais/fs/scratch/$USER/policy-finder-pipe}"
 export PF_REPO="${PF_REPO:-${SLURM_SUBMIT_DIR:-$PWD}}"
+PF_NO_MODEL=1  # no model server: common.sh needs no MODEL_PROFILE
 source "$PF_REPO/infra/dais/common.sh"
 init_run
 cd "$PF_REPO"
 
 export PF_RUNS="${PF_RUNS:-$PF_SCRATCH/pf_runs}"
-export PF_CLUSTER_BACKEND=local
 export PF_SIM_SIF="$SIM_SIF"
 export PF_ARTIFACTS="${PF_ARTIFACTS:-$PF_SCRATCH/artifacts}"
 export PF_PYTHON="${PF_PYTHON:-$PF_SCRATCH/venv/bin/python}"

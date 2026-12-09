@@ -62,8 +62,7 @@ class Fake:
 @pytest.fixture(autouse=True)
 def no_job_settings(monkeypatch):
     """No effort or tool budget from the job's environment."""
-    for var in ("PF_REASONING_EFFORT", "PF_MODEL_EFFORTS", "PF_TOOL_BUDGET",
-                "PF_TOOL_WARN"):
+    for var in ("PF_REASONING_EFFORT", "PF_TOOL_BUDGET", "PF_TOOL_WARN"):
         monkeypatch.delenv(var, raising=False)
 
 
@@ -364,20 +363,16 @@ def test_a_started_campaign_keeps_its_size(tmp_path, monkeypatch):
         make(tmp_path, monkeypatch, mode="single_idea", generations=3)[0].run()
 
 
-def test_the_single_idea_files_require_high_on_a_model_with_efforts(tmp_path, monkeypatch):
+def test_the_single_idea_files_require_high(tmp_path, monkeypatch):
     real = Path(__file__).resolve().parents[1] / "policy_finder/campaigns/dais-one-change-exp2.yml"
     monkeypatch.setenv("PF_MODEL_TAG", "m")
     monkeypatch.setenv("PF_LLM_MODEL", "m/m")
-    # a model with efforts whose job forgot REASONING_EFFORT: refused
-    monkeypatch.setenv("PF_MODEL_EFFORTS", "low=Low high=High max=Max")
-    monkeypatch.setenv("PF_REASONING_EFFORT", "max")
-    with pytest.raises(cm.CampaignError, match="reasoning_effort high"):
-        cm.Campaign(real, pf_runs=tmp_path / "a").check_effort()
+    # a job that forgot REASONING_EFFORT=high (the profile's default), or set none
+    for effort in ("max", ""):
+        monkeypatch.setenv("PF_REASONING_EFFORT", effort)
+        with pytest.raises(cm.CampaignError, match="reasoning_effort high"):
+            cm.Campaign(real, pf_runs=tmp_path / "a").check_effort()
     monkeypatch.setenv("PF_REASONING_EFFORT", "high")
-    cm.Campaign(real, pf_runs=tmp_path / "b").check_effort()
-    # a model without efforts runs the same file
-    monkeypatch.setenv("PF_MODEL_EFFORTS", "")
-    monkeypatch.setenv("PF_REASONING_EFFORT", "")
-    c = cm.Campaign(real, pf_runs=tmp_path / "c")
+    c = cm.Campaign(real, pf_runs=tmp_path / "b")
     c.check_effort()
-    assert c.state["reasoning_effort"] is None
+    assert c.state["reasoning_effort"] == "high"

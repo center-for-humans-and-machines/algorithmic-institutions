@@ -1,7 +1,7 @@
-"""The DAIS model server's launch lines (infra/dais/common.sh serve_model) on
-one node and across nodes, without a GPU: apptainer, srun, taskset and module
-are stubs that print their command line. The job scripts run under DAIS's
-bash 4.4; an older bash (macOS's 3.2) skips these tests."""
+"""The DAIS model server's launch line (infra/dais/common.sh serve_model) and
+its caches, without a GPU: apptainer, taskset and module are stubs that print
+their command line. The job scripts run under DAIS's bash 4.4; an older bash
+(macOS's 3.2) skips these tests."""
 
 import re
 import subprocess
@@ -25,83 +25,58 @@ pytestmark = pytest.mark.skipif(bash_version() < (4, 4),
 STUBS = r"""
 module() { :; }
 apptainer() { printf '%q ' apptainer "$@"; echo; }
-srun() { printf '%q ' srun "$@"; echo; }
 taskset() { printf 'taskset %q %q ' "$1" "$2"; shift 2; "$@"; }
 nvidia-smi() { [ -n "${NVSMI:-}" ] && echo "$NVSMI"; }
-export -f apptainer srun taskset nvidia-smi
+export -f apptainer taskset nvidia-smi
 """
 
 
-def serve(tmp_path, env, body):
-    """Run `body` after sourcing common.sh in a job-like environment; its
-    stdout, stderr and exit code, with the port and the folder normalised."""
+PROFILES = ["deepseek-v4.1-flash-1017", "glm-5.3", "hy4-fp8"]
+
+
+def serve(tmp_path, env, body, profile="glm-5.3"):
+    """Run `body` after sourcing common.sh with `profile` in a job-like
+    environment; its stdout, stderr and exit code, with the port and the
+    folder normalised."""
     script = (STUBS + 'source "$REPO/infra/dais/common.sh"\ninit_run > /dev/null\n'
               + body)
     base = {"PATH": "/usr/bin:/bin", "USER": "u", "REPO": str(ROOT),
-            "SLURM_SUBMIT_DIR": str(ROOT),
+            "SLURM_SUBMIT_DIR": str(ROOT), "MODEL_PROFILE": profile,
             "PF_SCRATCH": f"{tmp_path}/scratch", "HF_HOME": "/models",
             "SLURM_JOB_NAME": "t", "SLURM_JOB_ID": "1", "CUDA_VISIBLE_DEVICES": "0,1"}
     r = subprocess.run(["bash", "-c", "set -euo pipefail\n" + script],
                        env={**base, **env}, capture_output=True, text=True)
 
     def norm(text):
-        text = re.sub(r"--(master-)?port [0-9]+", r"--\1port PORT", text)
+        text = re.sub(r"--port [0-9]+", "--port PORT", text)
         return text.replace(str(tmp_path), "OUT")
     return norm(r.stdout), norm(r.stderr), r.returncode
 
 
-@pytest.mark.parametrize("profile", ["default", "deepseek-v4.1-flash-1017"])
-def test_one_node_is_the_old_command_line(tmp_path, profile):
-    env = {} if profile == "default" else {"MODEL_PROFILE": profile}
-    out, err, rc = serve(tmp_path, env, 'SERVER_CPUS=0-3 serve_model 0.90 2 '
+@pytest.mark.parametrize("profile", PROFILES)
+def test_the_server_command_line_is_the_recorded_one(tmp_path, profile):
+    out, err, rc = serve(tmp_path, {}, 'SERVER_CPUS=0-3 serve_model 0.90 2 '
                          '"$PF_RUN/vllm.log" --extra-arg\nwait\n'
-                         'cat "$PF_RUN"/vllm*.log\necho "pids ${#SERVER_PIDS[@]}"')
+                         'cat "$PF_RUN"/vllm*.log\necho "pid ${SERVER_PID:+set}"',
+                         profile=profile)
     assert rc == 0, err
-    log, pids = out.rsplit("pids ", 1)
-    assert log == (FIXTURES / f"{profile}.txt").read_text()
-    assert pids.strip() == "1"
+    log, pid = out.rsplit("pid ", 1)
+    def lines(text):  # trailing blanks aside (printf %q ends each word with one)
+        return [line.rstrip() for line in text.splitlines()]
+    assert lines(log) == lines((FIXTURES / f"{profile}.txt").read_text())
+    assert pid.strip() == "set"
 
 
-TWO = {"MODEL_PROFILE": "kimi-k3.1-pro", "SERVE_DRY_RUN": "1",
-       "SERVER_NODES_OVERRIDE": "nodeA nodeB", "SERVER_HEAD_IP": "10.0.0.1",
-       "CUDA_VISIBLE_DEVICES": "0,1,2,3,4,5,6,7"}
-
-
-def test_two_nodes_start_a_head_and_a_headless_worker(tmp_path):
-    out, err, rc = serve(tmp_path, TWO, 'serve_model 0.90 8 "$PF_RUN/vllm.log" --x')
+def test_a_dry_run_prints_the_command_and_starts_nothing(tmp_path):
+    out, err, rc = serve(tmp_path, {"SERVE_DRY_RUN": "1"},
+                         'serve_model 0.90 8 "$PF_RUN/vllm.log" --x\n'
+                         'echo "pid ${SERVER_PID:-none}"')
     assert rc == 0, err
-    log = "OUT/scratch/runs/t.1/vllm.node1.log"
-    head, worker = out.split(f"worker 1 on nodeB, log {log}:")
-    assert head.startswith("head on nodeA")
-    common = ("--tensor-parallel-size 8", "--pipeline-parallel-size 2", "--nnodes 2",
-              "--master-addr 10.0.0.1", "--master-port PORT",
-              "--distributed-executor-backend mp", "--bind /dev/infiniband",
-              "NCCL_SOCKET_IFNAME=ib0", "GLOO_SOCKET_IFNAME=ib0", "--x",
-              "vllm serve moonshotai/Kimi-K3.1-Pro --revision 80aff651")
-    for part in common:
-        assert part in head and part in worker, part
-    assert "--node-rank 0" in head and "--headless" not in head
-    assert "--port PORT" in head and "VLLM_HOST_IP=10.0.0.1" in head
-    assert worker.strip().startswith(
-        "srun --nodes=1 --ntasks=1 --nodelist=nodeB --overlap")
-    assert "/bin/bash -c" in worker
-    assert worker.rstrip().endswith("--node-rank 1 --headless")
-    assert "--gres=gpu:8" in worker and "home.node1" in worker
-    assert "--host" not in worker and "VLLM_API_KEY" not in worker
-
-
-def test_too_few_nodes_fail_clearly(tmp_path):
-    env = {**TWO, "SERVER_NODES_OVERRIDE": "nodeA"}
-    out, err, rc = serve(tmp_path, env, 'serve_model 0.90 8 "$PF_RUN/vllm.log"')
-    assert rc != 0 and "head on" not in out
-    assert "spans 2 nodes" in err and "this job has 1 (nodeA)" in err and "-N 2" in err
-
-
-def test_one_node_needs_no_node_list(tmp_path):
-    env = {**TWO, "SERVER_NODES": "1", "SERVER_NODES_OVERRIDE": ""}
-    out, err, rc = serve(tmp_path, env, 'serve_model 0.90 8 "$PF_RUN/vllm.log"')
-    assert rc == 0, err
-    assert "worker" not in out and "--nnodes" not in out and "infiniband" not in out
+    assert out.startswith("server on ") and out.rstrip().endswith("pid none")
+    assert "APPTAINERENV_VLLM_API_KEY=<key> apptainer exec" in out
+    assert "vllm serve zai-org/GLM-5.3 --revision ba32f8c1" in out
+    assert "--tensor-parallel-size 8" in out and "--x" in out
+    assert not (tmp_path / "scratch/runs/t.1/vllm.log").exists()
 
 
 SHARED = {"NVSMI": "9.0", "VLLM_CACHE_SEED": ""}
@@ -111,19 +86,30 @@ def shared_env(tmp_path, **extra):
     return {**SHARED, "VLLM_CACHE_SHARED": f"{tmp_path}/shared", **extra}
 
 
+#: an image before v0.34 hashes the API key into its compile cache (common.sh
+#: vllm_hashes_key); none of the profiles uses one, a test sets it
+OLD_IMAGE = "EXPECT_VLLM_TAG=vllm/vllm-openai:v0.25.1\n"
+
+
 def test_a_shared_cache_is_per_image_and_gpu_at_a_fixed_path(tmp_path):
     env = shared_env(tmp_path, SERVE_DRY_RUN="1")
     out, err, rc = serve(tmp_path, env, 'serve_model 0.90 2 "$PF_RUN/vllm.log"')
     assert rc == 0, err
-    assert "vLLM cache: OUT/shared/vllm_vllm-openai_v0.25.1/sm90 (shared" in out
-    assert "--bind OUT/shared/vllm_vllm-openai_v0.25.1/sm90:/vllm-cache" in out
+    assert "vLLM cache: OUT/shared/vllm_vllm-openai_v0.34.0/sm90 (shared" in out
+    assert "--bind OUT/shared/vllm_vllm-openai_v0.34.0/sm90:/vllm-cache" in out
     for part in ("XDG_CACHE_HOME=/vllm-cache", "VLLM_CACHE_ROOT=/vllm-cache/vllm",
                  "TRITON_CACHE_DIR=/vllm-cache/triton",
                  "TILELANG_CACHE_DIR=/vllm-cache/tilelang",
-                 "VLLM_CONFIG_ROOT=/vllm-cache/config",
-                 "--config OUT/scratch/runs/t.1/home/.vllm_serve.yaml"):
+                 "VLLM_CONFIG_ROOT=/vllm-cache/config"):
         assert part in out, part
-    assert "VLLM_API_KEY" not in out and "/scratch/cache" not in out
+    assert "APPTAINERENV_VLLM_API_KEY=<key>" in out and "--config" not in out
+    assert "/scratch/cache" not in out
+    # an image that hashes the key reads it from a config file instead
+    out, err, rc = serve(tmp_path, env,
+                         OLD_IMAGE + 'serve_model 0.90 2 "$PF_RUN/vllm.log"')
+    assert rc == 0, err
+    assert "--config OUT/scratch/runs/t.1/home/.vllm_serve.yaml" in out
+    assert "VLLM_API_KEY" not in out
 
 
 def key_files(tmp_path):
@@ -132,15 +118,14 @@ def key_files(tmp_path):
     return {p for p in tmp_path.rglob("*") if p.is_file() and key in p.read_text(errors="replace")}
 
 
-@pytest.mark.parametrize("profile, via_config", [("default", True),
-                                                 ("deepseek-v4.1-flash-1017", False)])
-def test_the_key_is_only_in_the_key_files(tmp_path, profile, via_config):
+@pytest.mark.parametrize("via_config", [True, False])
+def test_the_key_is_only_in_the_key_files(tmp_path, via_config):
     # v0.25.1 hashes the key into its compile cache: a config file; v0.34
     # ignores it there: the environment, as without a shared cache
     env = shared_env(tmp_path)
-    if profile != "default":
-        env["MODEL_PROFILE"] = profile
-    out, err, rc = serve(tmp_path, env, 'serve_model 0.90 2 "$PF_RUN/vllm.log"\nwait')
+    body = ((OLD_IMAGE if via_config else "")
+            + 'serve_model 0.90 2 "$PF_RUN/vllm.log"\nwait')
+    out, err, rc = serve(tmp_path, env, body)
     assert rc == 0, err
     run = next(tmp_path.glob("scratch/runs/*"))
     allowed = {run / "api_key", run / "auth_header"} | (
@@ -152,15 +137,6 @@ def test_the_key_is_only_in_the_key_files(tmp_path, profile, via_config):
     if via_config:
         assert oct((run / "vllm.log").stat().st_mode & 0o777) == "0o600"
         assert (run / "home/.vllm_serve.yaml").read_text().startswith("api-key: '")
-
-
-def test_kimi_caches_follow_the_shared_folder(tmp_path):
-    out, err, rc = serve(tmp_path, {**TWO, **shared_env(tmp_path)},
-                         'serve_model 0.90 8 "$PF_RUN/vllm.log" --x')
-    assert rc == 0, err
-    assert "HF_MODULES_CACHE=/vllm-cache/hf_modules" in out
-    assert "TIKTOKEN_CACHE_DIR=/vllm-cache/tiktoken" in out
-    assert "/scratch/cache" not in out
 
 
 @pytest.mark.parametrize("case, setup, message", [
@@ -175,15 +151,15 @@ def test_an_unsafe_shared_cache_is_refused(tmp_path, case, setup, message):
     if case == "unknown GPU":
         env["NVSMI"] = ""
     out, err, rc = serve(tmp_path, env, setup + '\nserve_model 0.90 2 "$PF_RUN/vllm.log"')
-    assert rc != 0 and message in err and "head on" not in out
+    assert rc != 0 and message in err and "server on" not in out
 
 
 def test_the_seed_is_fetched_without_write_bits_and_never_over_own_files(tmp_path):
-    seed = tmp_path / "seed/vllm_vllm-openai_v0.25.1/sm90"
+    seed = tmp_path / "seed/vllm_vllm-openai_v0.34.0/sm90"
     (seed / "triton/k").mkdir(parents=True)
     (seed / "triton/k/kernel.cubin").write_text("seed")
     (seed / "triton/k/own.json").write_text("seed")
-    own = tmp_path / "shared/vllm_vllm-openai_v0.25.1/sm90/triton/k"
+    own = tmp_path / "shared/vllm_vllm-openai_v0.34.0/sm90/triton/k"
     own.mkdir(parents=True)
     (own / "own.json").write_text("mine")
     for p in (tmp_path / "shared").rglob("*"):
@@ -229,3 +205,30 @@ def test_a_published_seed_is_readable_by_everyone_and_writable_by_none(tmp_path)
         assert not p.is_dir() or mode & 0o001, (p, oct(mode))
     assert (seed / "vllm/flashinfer_autotune_cache/autotune_configs_dp0_rank0.json").exists()
     assert not list((tmp_path / "seed/vllm_vllm-openai_v0.34.0").glob("sm100.*"))
+
+
+def test_common_needs_a_known_model_profile(tmp_path):
+    for profile in ("", "qwen3-coder-next"):
+        out, err, rc = serve(tmp_path, {}, "echo sourced", profile=profile)
+        assert rc == 2 and "sourced" not in out
+        assert "FATAL: set MODEL_PROFILE to one of: " in err
+        assert all(p in err for p in PROFILES), err
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_each_profile_sources_cleanly(tmp_path, profile):
+    out, err, rc = serve(tmp_path, {}, 'echo "$MODEL $MODEL_TAG $REASONING_EFFORT"',
+                         profile=profile)
+    assert rc == 0 and not err, err
+    model, tag, effort = out.split()
+    assert "/" in model and tag and effort
+
+
+def test_a_job_without_a_model_needs_no_profile(tmp_path):
+    script = (STUBS + 'PF_NO_MODEL=1\nsource "$REPO/infra/dais/common.sh"\n'
+              'echo "${MODEL:-none}"')
+    env = {"PATH": "/usr/bin:/bin", "USER": "u", "REPO": str(ROOT),
+           "SLURM_SUBMIT_DIR": str(ROOT), "PF_SCRATCH": f"{tmp_path}/scratch"}
+    r = subprocess.run(["bash", "-c", "set -euo pipefail\n" + script],
+                       capture_output=True, text=True, env=env)
+    assert r.returncode == 0 and r.stdout.strip() == "none", r.stderr

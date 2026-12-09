@@ -14,6 +14,13 @@ sys.path.insert(0, str(ROOT / "scripts/policy_finder"))
 import export_instance as ex  # noqa: E402
 
 PROFILES = sorted((ROOT / "infra/dais/model_profiles").glob("*.sh"))
+
+
+def test_the_profiles_are_the_three_models():
+    assert [p.stem for p in PROFILES] == ["deepseek-v4.1-flash-1017", "glm-5.3",
+                                          "hy4-fp8"]
+    assert sorted(ex.LOCAL_MODELS) == ["deepseek-ai/DeepSeek-V4.1-Flash-1017",
+                                       "tencent/Hy4-FP8", "zai-org/GLM-5.3"]
 KEYS = ["MODEL", "MODEL_REV", "VLLM_SIF", "EXPECT_VLLM_TAG", "TOOL_PARSER",
         "REASONING_PARSER", "MAX_MODEL_LEN", "MOE_BACKEND", "SERVER_GPUS",
         "READY_TIMEOUT"]
@@ -21,8 +28,7 @@ KEYS = ["MODEL", "MODEL_REV", "VLLM_SIF", "EXPECT_VLLM_TAG", "TOOL_PARSER",
 
 def profile(path):
     """The variables a profile sets, sourced as common.sh does."""
-    script = (f'source "{path}"; ' + "; ".join(f'echo "{k}=${{{k}}}"' for k in KEYS)
-              + '; echo "SERVER_NODES=${SERVER_NODES:-}"')
+    script = f'source "{path}"; ' + "; ".join(f'echo "{k}=${{{k}}}"' for k in KEYS)
     out = subprocess.run(["bash", "-euc", script], capture_output=True, text=True,
                          check=True, env={"PF_SCRATCH": "/scratch/x", "PATH": "/usr/bin:/bin"})
     return dict(line.split("=", 1) for line in out.stdout.splitlines())
@@ -34,11 +40,10 @@ def test_a_profile_is_complete_and_matches_its_opencode_entry(path):
     assert all(p[k] for k in KEYS if k != "REASONING_PARSER"), p
     assert len(p["MODEL_REV"]) == 40  # a pinned commit, not a branch
     assert p["VLLM_SIF"].startswith("/scratch/x/images/")
-    assert "vllm" in p["EXPECT_VLLM_TAG"]  # a release, a nightly or a build (Kimi)
+    assert "vllm" in p["EXPECT_VLLM_TAG"]  # a release or a nightly
     # the served name has OpenCode settings, for the context the server serves
     assert p["MODEL"] in ex.LOCAL_MODELS
     assert ex.LOCAL_MODELS[p["MODEL"]]["limit"]["context"] == int(p["MAX_MODEL_LEN"])
-    assert int(p["SERVER_NODES"] or 1) >= 1  # a server across nodes (Kimi K3.1 Pro: 2)
     ex.local_model(p["MODEL"])  # raises if the context is too small for compaction
 
 

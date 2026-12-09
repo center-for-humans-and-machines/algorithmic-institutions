@@ -22,7 +22,7 @@ def env(tmp_path, monkeypatch):
     runs = tmp_path / "runs"
     export = runs / "exports" / "pf-x-v2"
     (export / ".opencode").mkdir(parents=True)
-    conf = ex.opencode_config({"model": "Qwen/Qwen3-Coder-Next",
+    conf = ex.opencode_config({"model": "zai-org/GLM-5.3",
                                "base_url": "{env:PF_LLM_BASE_URL}"})
     (export / ".opencode/opencode.json").write_text(json.dumps(conf))
     sif = tmp_path / "agent.sif"
@@ -197,32 +197,32 @@ def test_audit_finds_network_use(tmp_path):
 
 def test_local_model_config_has_sampling_and_env_url(monkeypatch):
     monkeypatch.delenv("PF_LLM_CONTEXT", raising=False)
-    conf = ex.opencode_config({"model": "Qwen/Qwen3-Coder-Next",
+    conf = ex.opencode_config({"model": "zai-org/GLM-5.3",
                                "base_url": "{env:PF_LLM_BASE_URL}"})
     local = conf["provider"]["local"]
     assert local["options"]["baseURL"] == "{env:PF_LLM_BASE_URL}"
-    model = local["models"]["Qwen/Qwen3-Coder-Next"]
-    assert model["options"] == {"temperature": 1.0, "top_p": 0.95, "top_k": 40}
+    model = local["models"]["zai-org/GLM-5.3"]
+    assert model["options"] == {"temperature": 1.0, "top_p": 0.95}
     # limit.input: without it OpenCode ignores compaction.reserved
-    assert model["limit"] == {"context": 262144, "input": 262144, "output": 16384}
+    assert model["limit"] == {"context": 262144, "input": 262144, "output": 65536}
     # it compacts with room for the output and a large tool result
     assert conf["compaction"] == {"auto": True,
-                                  "reserved": 16384 + ex.COMPACTION_MARGIN}
+                                  "reserved": 65536 + ex.COMPACTION_MARGIN}
 
 
 def test_local_model_context_is_the_servers(monkeypatch):
+    monkeypatch.setenv("PF_LLM_CONTEXT", "163840")
+    conf = ex.opencode_config({"model": "zai-org/GLM-5.3", "base_url": "u"})
+    assert conf["provider"]["local"]["models"]["zai-org/GLM-5.3"]["limit"] == {
+        "context": 163840, "input": 163840, "output": 65536}
+    # OpenCode then compacts at 163840 - 65536 - 65536 = 32768 tokens
+    assert 163840 - conf["compaction"]["reserved"] == 32768
     monkeypatch.setenv("PF_LLM_CONTEXT", "131072")
-    conf = ex.opencode_config({"model": "Qwen/Qwen3-Coder-Next", "base_url": "u"})
-    assert conf["provider"]["local"]["models"]["Qwen/Qwen3-Coder-Next"]["limit"] == {
-        "context": 131072, "input": 131072, "output": 16384}
-    # OpenCode then compacts at 131072 - 16384 - 65536 = 49152 tokens
-    assert 131072 - conf["compaction"]["reserved"] == 49152
-    monkeypatch.setenv("PF_LLM_CONTEXT", "65536")
     with pytest.raises(ex.ExportError, match="too small"):
-        ex.opencode_config({"model": "Qwen/Qwen3-Coder-Next", "base_url": "u"})
+        ex.opencode_config({"model": "zai-org/GLM-5.3", "base_url": "u"})
     monkeypatch.setenv("PF_LLM_CONTEXT", "128k")
     with pytest.raises(ex.ExportError, match="not a number"):
-        ex.opencode_config({"model": "Qwen/Qwen3-Coder-Next", "base_url": "u"})
+        ex.opencode_config({"model": "zai-org/GLM-5.3", "base_url": "u"})
 
 
 PROFILES = sorted((Path(__file__).resolve().parents[2]
@@ -242,7 +242,7 @@ def test_a_model_profile_serves_a_model_opencode_knows(profile, monkeypatch):
     vals = dict(line.split("=", 1) for line in out.stdout.splitlines())
     assert re.fullmatch(r"[0-9a-f]{40}", vals["MODEL_REV"])
     assert vals["VLLM_SIF"].startswith("/scratch/images/")
-    assert "vllm" in vals["EXPECT_VLLM_TAG"]  # a release, a nightly or a build (Kimi)
+    assert "vllm" in vals["EXPECT_VLLM_TAG"]  # a release or a nightly
     assert vals["TOOL_PARSER"] and int(vals["SERVER_GPUS"]) >= 1
     assert int(vals["READY_TIMEOUT"]) >= 1800
     # the served name has the model card's settings, and the served context

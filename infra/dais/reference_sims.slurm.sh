@@ -1,9 +1,9 @@
 #!/bin/bash -l
 # Recreate the reference sims' per-round data that the agent definitions
-# promise but that is in no checkout (its parquet files are not in git):
-# plots/simulation/29_EXP1_reference/ (exp1, policy-finder-exp1.md) and
-# plots/simulation/25_LEVIN_run1_ah_zero_pairings_batched/ (exp2,
-# policy-finder.md). Each config runs unchanged (its size and seed) with
+# (scripts/policy_finder/prompts/) promise but that is in no checkout (its
+# parquet files are not in git): plots/simulation/29_EXP1_reference/ (exp1)
+# and plots/simulation/25_LEVIN_run1_ah_zero_pairings_batched/ (exp2). Each
+# config runs unchanged (its size and seed) with
 # `python -m aimanager simulate`, in the sim image on the CPUs, in a copy of
 # the checkout with the model files of PF_ARTIFACTS; the files it writes that
 # git does not track are then copied into the checkout's folder (the tracked
@@ -26,6 +26,7 @@ set -euo pipefail
 export PF_SCRATCH="${PF_SCRATCH:-/dais/fs/scratch/$USER/policy-finder-agents}"
 CHECKOUT="${SLURM_SUBMIT_DIR:-$PWD}"
 export PF_REPO="$CHECKOUT"
+PF_NO_MODEL=1  # no model server: common.sh needs no MODEL_PROFILE
 source "$CHECKOUT/infra/dais/common.sh"
 init_run
 ARTIFACTS="${PF_ARTIFACTS:-$PF_SCRATCH/artifacts}"

@@ -40,10 +40,10 @@ def test_an_invalid_effort_fails(effort):
     assert code == 2 and "FATAL: reasoning effort" in err
 
 
-def test_a_model_without_an_effort_refuses_one():
-    assert resolve(profile=None)[:2] == (0, ["", "", ""])
-    code, _, err = resolve("high", profile=None)
-    assert code == 2 and "has no reasoning effort" in err
+def test_a_profile_without_efforts_fails():
+    for effort in (None, "high"):
+        code, _, err = resolve(effort, profile=None)
+        assert code == 2 and "declares no reasoning effort" in err
 
 
 GLM = DAIS / "model_profiles/glm-5.3.sh"
@@ -81,24 +81,4 @@ def test_hy4_efforts_are_its_chat_templates(effort, shown):
 @pytest.mark.parametrize("effort", ["max", "low", "50", "none"])
 def test_hy4_takes_no_other_effort(effort):
     code, _, err = resolve(effort, profile=HY4)
-    assert code == 2 and "FATAL: reasoning effort" in err
-
-
-KIMI = DAIS / "model_profiles/kimi-k3.1-pro.sh"
-
-
-@pytest.mark.parametrize("effort, shown", [(None, "max"), ("high", "high"),
-                                           ("medium", "medium"), ("low", "low")])
-def test_kimi_efforts_are_its_encoders(effort, shown):
-    # vLLM's kimi_k3 renderer passes the effort on as thinking_effort, which the
-    # encoder writes into the prompt
-    code, (resolved, args, check), _ = resolve(effort, profile=KIMI)
-    assert code == 0 and resolved == shown and check == f"thinking_effort={shown}"
-    assert args.endswith('--default-chat-template-kwargs {"reasoning_effort":"%s"}' % shown)
-    assert args.count("--default-chat-template-kwargs") == 1  # not in the profile's own
-
-
-@pytest.mark.parametrize("effort", ["xhigh", "50", "none"])
-def test_kimi_takes_no_other_effort(effort):
-    code, _, err = resolve(effort, profile=KIMI)
     assert code == 2 and "FATAL: reasoning effort" in err

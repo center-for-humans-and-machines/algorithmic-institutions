@@ -1,21 +1,24 @@
 #!/bin/bash -l
 # A policy-finder campaign with its agents, entirely on DAIS, in ONE job:
-# vLLM serves the model on the job's GPUs, the agents run OpenCode against it
-# as Apptainer processes (PF_AGENT_BACKEND=apptainer,
-# scripts/policy_finder/agent_apptainer.py) and the sims run in the local
-# CPU pool (PF_CLUSTER_BACKEND=local, as in pipeline.slurm.sh).
+# vLLM serves the model of MODEL_PROFILE on the job's GPUs, the agents run
+# OpenCode against it as Apptainer processes
+# (scripts/policy_finder/agent_apptainer.py) and the sims run in the local CPU
+# pool (scripts/policy_finder/local_cluster.py, as in pipeline.slurm.sh).
 #
 #   cd <checkout>    # see "Agents on DAIS" in infra/dais/README.md
-#   sbatch --export=PF_SWEEP_EPISODES=20,PF_FINAL_EPISODES=20 \
+#   N="-p gpu --qos=g0008 --gres=gpu:8 --exclusive --mem=0 -c 96 --time=24:00:00"
+#   E=MODEL_PROFILE=<name>,REASONING_EFFORT=high,PF_RUNS=<dir>,AGENT_CORES=8,PF_AGENT_SLOTS=8
+#   # several stages behind one server (see "Stages" below)
+#   sbatch $N --export=$E infra/dais/campaign.slurm.sh stages infra/dais/stages/<file>
+#   # one campaign, or one version
+#   sbatch $N --export=$E,PF_SWEEP_EPISODES=20,PF_FINAL_EPISODES=20 \
 #     infra/dais/campaign.slurm.sh campaign <campaign.yml>
-#   sbatch --export=PF_SWEEP_EPISODES=default,PF_FINAL_EPISODES=default \
+#   sbatch $N --export=$E,PF_SWEEP_EPISODES=default,PF_FINAL_EPISODES=default \
 #     infra/dais/campaign.slurm.sh resume <instance>
-#   # a full node: several stages behind one server (see "Stages" below)
-#   sbatch -p gpu --qos=g0008 --gres=gpu:8 --exclusive --mem=0 -c 96 --time=12:00:00 \
-#     --export=PF_RUNS=<dir>,SERVER_GPUS=2,SERVER_CORES=8,DRIVER_CORES=2,AGENT_CORES=24,PF_AGENT_SLOTS=24 \
-#     infra/dais/campaign.slurm.sh stages infra/dais/stages/<file>
+# Each of the three model profiles needs a full node of 8 GPUs (N); the
+# #SBATCH lines below are not enough for any of them.
 #
-# The campaign file names harness opencode, the served model and
+# The campaign file names the served model and
 # base_url "{env:PF_LLM_BASE_URL}" (scripts/policy_finder/campaigns/dais-*.yml),
 # so a resubmitted job, whose server has a new port and key, resumes from the
 # state files in PF_RUNS without a new export.
@@ -45,19 +48,8 @@
 #       server, as the end of a job would (kill_job_children.py); a `run` line
 #       of the same campaign then resumes it
 # Episode sizes are a number or `default`, as PF_SWEEP_EPISODES and
-# PF_FINAL_EPISODES. SERVER_GPUS (default: all) are the server's (tensor
-# parallel over them); the job's other GPUs stay idle.
-#
-# A model server across nodes (a profile's SERVER_NODES, common.sh
-# serve_model): the job has that many nodes, its first runs the head (the
-# API) with the driver, the agents and the sims as above, every other one a
-# worker of the server only (srun), with SERVER_GPUS GPUs on each:
-#   sbatch -p gpu --qos=g0008 -N 2 --ntasks=2 --ntasks-per-node=1 --gres=gpu:8 --exclusive --mem=0 -c 96 \
-#     --time=24:00:00 --export=MODEL_PROFILE=kimi-k3.1-pro,PF_RUNS=<dir>,... \
-#     infra/dais/campaign.slurm.sh stages infra/dais/stages/<file>
-# The server's processes on this node (SERVER_PIDS: the head and each
-# worker's srun) are spared by the kill test and stopped last; a worker that
-# ends counts as the server down.
+# PF_FINAL_EPISODES. The server takes the first SERVER_GPUS GPUs of the job
+# (the profile's, 8; tensor parallel over them); any others stay idle.
 #
 #SBATCH -J pf_campaign
 #SBATCH -o /dais/fs/scratch/%u/policy-finder-agents/logs/%x.%j.out
@@ -102,14 +94,7 @@ source "$PF_REPO/infra/dais/common.sh"
 init_run
 cd "$PF_REPO"
 
-# a server across more nodes than the job has fails here, not after the preflight
-if (( SERVER_NODES > 1 )); then
-  server_nodes || exit 2
-  echo "model server across ${SERVER_NODE_LIST[*]:0:$SERVER_NODES} (head on the first)"
-fi
-
 export PF_RUNS="${PF_RUNS:-$PF_SCRATCH/pf_runs}"
-export PF_CLUSTER_BACKEND=local
 export PF_SIM_SIF="$SIM_SIF"
 export PF_ARTIFACTS="${PF_ARTIFACTS:-$PF_SCRATCH/artifacts}"
 export PF_PYTHON="${PF_PYTHON:-$PF_SCRATCH/venv/bin/python}"
@@ -118,7 +103,6 @@ export PF_PYTHON="${PF_PYTHON:-$PF_SCRATCH/venv/bin/python}"
 export PF_AGENT_PYTHON="${PF_AGENT_PYTHON:-python3}"
 export PF_BASE="${PF_BASE:-$(git rev-parse --abbrev-ref HEAD)}"
 
-export PF_AGENT_BACKEND=apptainer
 export PF_AGENT_SIF="${PF_AGENT_SIF:-$AGENT_SIF}"
 # slot locks node-local, one folder per job: all pipelines and agents of the
 # campaign run in this job (flock on GPFS does not exclude reliably)
@@ -195,7 +179,7 @@ elif [ "$MODE" = campaign ]; then
 else
   JOB_CAMPAIGNS=()
 fi
-"$PF_PYTHON" scripts/policy_finder/preflight.py --dais \
+"$PF_PYTHON" scripts/policy_finder/preflight.py \
   ${JOB_CAMPAIGNS[@]+--campaigns "${JOB_CAMPAIGNS[@]}"} || exit 1
 
 # the cores: server, driver, agents, then the pool
@@ -238,23 +222,22 @@ stop_all() {
   [ -n "${DRIVER_PID:-}" ] && kill -TERM $DRIVER_PID 2>/dev/null || true
   # every other process of the job's cgroup (not this shell's ancestors), but
   # the server, then the server and the rest
-  python3 "$PF_HERE/kill_job_children.py" --term ${SERVER_PIDS[*]:-} \
+  python3 "$PF_HERE/kill_job_children.py" --term ${SERVER_PID:-} \
     > "$PF_RUN/stop_term.log" 2>&1 || true
   if [ -s "$PF_RUN/stop_term.log" ]; then
     sleep 10
-    python3 "$PF_HERE/kill_job_children.py" ${SERVER_PIDS[*]:-} \
+    python3 "$PF_HERE/kill_job_children.py" ${SERVER_PID:-} \
       > "$PF_RUN/stop_kill.log" 2>&1 || true
   fi
-  # the server last, with time to shut down cleanly (TERM, up to 30 s; a
-  # worker's srun passes the TERM on to its node)
+  # the server last, with time to shut down cleanly (TERM, up to 30 s)
   cleanup
-  local _ pid
-  for pid in ${SERVER_PIDS[*]:-}; do  # no server started: no wait
+  local _
+  if [ -n "${SERVER_PID:-}" ]; then  # no server started: no wait
     for _ in $(seq 30); do
-      kill -0 "$pid" 2>/dev/null || break
+      kill -0 "$SERVER_PID" 2>/dev/null || break
       sleep 1
     done
-  done
+  fi
   python3 "$PF_HERE/kill_job_children.py" >> "$PF_RUN/stop_kill.log" 2>&1 || true
   echo "stopped $(grep -c '^kill' "$PF_RUN/stop_term.log" 2>/dev/null || true) processes," \
     "then the server and watch ($(grep -c '^kill' "$PF_RUN/stop_kill.log" 2>/dev/null || true) killed hard)"
@@ -270,26 +253,18 @@ if [[ " ${VLLM_EXTRA:-} " == *" --max-model-len"* ]]; then
   echo "FATAL: set MAX_MODEL_LEN, not --max-model-len in VLLM_EXTRA" >&2; exit 2
 fi
 assert_vllm_image
-SERVER_GPUS="${SERVER_GPUS:-$(tr ',' '\n' <<< "$CUDA_VISIBLE_DEVICES" | wc -l)}"
 SERVER_DEVICES=$(tr ',' '\n' <<< "$CUDA_VISIBLE_DEVICES" | head -n "$SERVER_GPUS" | paste -sd, -)
 NGPU=$(tr ',' '\n' <<< "$SERVER_DEVICES" | wc -l)
 echo "server on GPUs $SERVER_DEVICES (tensor parallel $NGPU)"
 export SERVER_CPUS
-# MOE_BACKEND (common.sh, default triton): what vLLM picks for Qwen on H200 by
-# itself; on B200 it would pick FlashInfer's TRT-LLM kernels, whose cubins are
-# not in the image and are downloaded into it at start (fails: the image is
-# read-only; job 988114). A model profile may set it to auto.
 # shellcheck disable=SC2086  # VLLM_EXTRA: extra vllm arguments, split
 CUDA_VISIBLE_DEVICES="$SERVER_DEVICES" \
   serve_model "${GPU_UTIL:-0.90}" "$NGPU" "$PF_RUN/vllm.log" ${VLLM_EXTRA:-}
 echo "model $MODEL@$MODEL_REV${MODEL_PROFILE:+ (profile $MODEL_PROFILE)}, image $VLLM_SIF"
 # the reasoning effort in force (common.sh), in every agent run's record
-export PF_REASONING_EFFORT="${REASONING_EFFORT:-}"
-# the efforts the model has (empty: none, as Qwen3-Coder-Next): a campaign
-# file that requires an effort runs on a model without any (campaign.py)
-export PF_MODEL_EFFORTS="${REASONING_EFFORT_LEVELS:-}"
-echo "reasoning effort ${REASONING_EFFORT:-none (the model has none)}${REASONING_EFFORT:+ (prompt: $PROMPT_MUST_CONTAIN)}"
-wait_ready "${READY_TIMEOUT:-1800}" || { log_tail 50 "$PF_RUN/vllm.log"; exit 1; }
+export PF_REASONING_EFFORT="$REASONING_EFFORT"
+echo "reasoning effort $REASONING_EFFORT (prompt: $PROMPT_MUST_CONTAIN)"
+wait_ready "$READY_TIMEOUT" || { log_tail 50 "$PF_RUN/vllm.log"; exit 1; }
 export PF_LLM_BASE_URL="$SERVER_URL" PF_LLM_API_KEY_FILE="$SERVER_KEY_FILE"
 # the agents' OpenCode config takes the served context from here
 # (export_instance.local_model), so it compacts before the server refuses
@@ -311,18 +286,13 @@ server_report() {
       | sed 's/model_name="[^"]*"//; s/^/   metrics /'
     echo "   vllm.log lines with error/exception: $(grep -ciE 'error|exception|traceback' "$PF_RUN/vllm.log")"
     log_tail 3 "$PF_RUN/vllm.log" | cut -c1-300 | sed 's/^/   vllm.log | /'
-    for log in "$PF_RUN"/vllm.node*.log; do  # the workers' (across nodes)
-      [ -f "$log" ] || continue
-      echo "   $(basename "$log") lines with error/exception: $(grep -ciE 'error|exception|traceback' "$log")"
-      tail -2 "$log" | cut -c1-300 | sed "s/^/   $(basename "$log") | /"
-    done
   ) || true
 }
 
-# the server watch: every 30 s the server's processes must be alive (the head
-# and, across nodes, each worker's srun) and /health answer 200; after 4
-# failures in a row (2 minutes) it marks the server down and kills every process of the job (kill_job_children.py), so that the running
-# versions stop as lost, resumable, rather than burning their agents' attempts
+# the server watch: every 30 s the server's process must be alive and
+# /health answer 200; after 4 failures in a row (2 minutes) it marks the
+# server down and kills every process of the job (kill_job_children.py), so
+# that the running versions stop as lost, resumable, rather than burning their agents' attempts
 # on a dead endpoint; the stage then fails and the job exits non-zero.
 # A stalled server counts as down at once: requests running but neither a
 # prompt nor a generated token counted in WATCH_STALLS checks in a row (vLLM's
@@ -443,7 +413,7 @@ EOF
     if (( waited > 3600 )); then echo "FATAL: no agent ran in an hour" >&2; return 1; fi
   done
   echo "[$(date +%T)] killtest: killing every process but the server after $(( SECONDS - t0 )) s"
-  python3 "$PF_HERE/kill_job_children.py" "${SERVER_PIDS[@]}" "$WATCH_PID"
+  python3 "$PF_HERE/kill_job_children.py" "$SERVER_PID" "$WATCH_PID"
   echo "job ${SLURM_JOB_ID:-local} $(date +%Y-%m-%dT%H:%M:%S)" > "$done_marker"
   sleep 5
   rm -rf "$PF_LOCKS" "$PF_AGENT_LOCKS" "$PF_POOL_LOCKS"  # as a new job would find them

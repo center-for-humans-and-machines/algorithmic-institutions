@@ -184,17 +184,12 @@ class Campaign:
         and the one its state recorded at its start: a campaign never mixes
         efforts, and its state carries the one it ran at. A state that has
         generations but no recorded effort (it started before efforts were
-        recorded) resumes only on a model without one. Its members must carry
+        recorded) resumes only without an effort. Its members must carry
         the campaign's prefix (a prefix with the model's tag: another model's
         or effort's state under the same file name is refused)."""
         effort = os.environ.get("PF_REASONING_EFFORT") or None
         wanted = self.settings.get("reasoning_effort")
-        # a model without any effort (the job's PF_MODEL_EFFORTS is set and
-        # empty) runs a file that requires one: the shared single-idea files
-        # require high
-        effortless = "PF_MODEL_EFFORTS" in os.environ and not os.environ["PF_MODEL_EFFORTS"]
-        if wanted is not None and str(wanted) != str(effort) and not (
-                effortless and effort is None):
+        if wanted is not None and str(wanted) != str(effort):
             raise CampaignError(f"{self.path}: reasoning_effort {wanted}, but the server's "
                                 f"is {effort} (REASONING_EFFORT of the job)")
         prefix = f"{self.settings['prefix']}-"

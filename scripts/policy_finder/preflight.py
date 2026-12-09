@@ -2,7 +2,7 @@
 
 Run by infra/dais/campaign.slurm.sh, from the repo root:
 
-    python scripts/policy_finder/preflight.py --dais [--campaigns <file> ...]
+    python scripts/policy_finder/preflight.py [--campaigns <file> ...]
 
 Each check prints PASS, WARN or FAIL with what to do. Exit code 1 on any FAIL.
 
@@ -242,8 +242,6 @@ def check_campaigns(files, pf_runs=None, artifacts=None):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--dais", action="store_true", help="a DAIS job (the only kind "
-                    "there is; accepted for the job script)")
     ap.add_argument("--campaigns", nargs="*", default=[],
                     help="the job's campaign files: their prefixes and references")
     args = ap.parse_args()

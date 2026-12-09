@@ -1,6 +1,6 @@
 #!/bin/bash -l
 # Convert the OpenCode agent image (algoinst_claude:opencode, built on the
-# Hetzner host from infra/claude_proxy/container/CC_env/Dockerfile.opencode)
+# group's Hetzner host from infra/claude_proxy/container/CC_env/Dockerfile.opencode)
 # from a `docker save | gzip` tarball to a SIF, without root, and check it.
 #
 #   # on a machine that can reach both (the tarball is streamed, not stored):
@@ -25,6 +25,7 @@
 
 set -euo pipefail
 export PF_SCRATCH="${PF_SCRATCH:-/dais/fs/scratch/$USER/policy-finder-agents}"
+PF_NO_MODEL=1  # no model server: common.sh needs no MODEL_PROFILE
 source "${SLURM_SUBMIT_DIR:-.}/infra/dais/common.sh"
 init_run
 

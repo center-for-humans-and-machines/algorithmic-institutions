@@ -10,14 +10,10 @@
 #   C  the server dies during a stage: the watch kills the campaign, exit 3
 #   E  a kill test whose campaign ends before any agent ran fails at once
 #   F  a kill test done in an earlier job (its marker) is skipped
-#   G  a server across 2 nodes (SERVER_NODES) in a job of 1 fails at once
-#   H  across 2 nodes, a worker that dies during a stage is the server down,
-#      exit 3; at the end no process of the server is left
 #   I  a stalled server (requests running, its /metrics token counters frozen,
 #      /health still 200) is the server down, exit 3
 #   J  a busy server whose token counters move is not stalled
-# The fake common.sh has the real server_nodes, server_alive and
-# server_progress.
+# The fake common.sh has the real server_alive and server_progress.
 #
 #   sbatch infra/dais/stages_selftest.slurm.sh
 #
@@ -47,6 +43,7 @@ make_tree() {  # a fresh fake checkout in $T/repo
   cat > "$T/repo/infra/dais/common.sh" <<'EOF'
 PF_HERE="$PF_REPO/infra/dais"
 SIM_SIF=/dev/null SIM_SIF_SHA256=x AGENT_SIF=/dev/null AGENT_SIF_SHA256=x MODEL=m MODEL_TAG=m MODEL_REV=r VLLM_SIF=/dev/null MAX_MODEL_LEN=131072
+SERVER_GPUS=2 READY_TIMEOUT=60 REASONING_EFFORT=high PROMPT_MUST_CONTAIN=x
 init_run() { PF_RUN="$PF_SCRATCH/run"; mkdir -p "$PF_RUN/tmp"; BG_PIDS=(); }
 cleanup() { local p; for p in "${BG_PIDS[@]}"; do kill "$p" 2>/dev/null || true; done; }
 assert_vllm_image() { :; }
@@ -55,16 +52,11 @@ serve_model() {
   echo k > "$SERVER_KEY_FILE"; echo "Authorization: Bearer k" > "$SERVER_AUTH_HEADER"
   echo "INFO a log line" > "$3"
   sleep 100000 & SERVER_PID=$!; echo "$SERVER_PID" > "$PF_RUN/server.pid"
-  BG_PIDS+=("$SERVER_PID"); SERVER_PIDS=("$SERVER_PID")
-  local k
-  for (( k = 1; k < SERVER_NODES; k++ )); do  # a worker's srun
-    sleep 100000 & SERVER_PIDS+=($!); BG_PIDS+=($!); echo "$!" > "$PF_RUN/worker$k.pid"
-  done
+  BG_PIDS+=("$SERVER_PID")
 }
 wait_ready() { echo "ready after 0 s"; }
-SERVER_NODES="${SERVER_NODES:-1}"
 EOF
-  sed -n '/^server_nodes() {/,/^}/p; /^server_alive() {/,/^}/p; /^server_progress() {/,/^}/p' \
+  sed -n '/^server_alive() {/,/^}/p; /^server_progress() {/,/^}/p' \
     "$SRC/infra/dais/common.sh" >> "$T/repo/infra/dais/common.sh"
   cat > "$T/bin/curl" <<'EOF'
 #!/bin/bash
@@ -154,22 +146,6 @@ echo "job 1" > "$T/scratch/pf_runs/campaign/a.killtest-done"
 run_job F "killtest 20 20 a.yml
 run scored 20 20 a.yml"
 expect F 0 $? "done in an earlier job"
-
-make_tree
-run_job G "run scored 20 20 a.yml" SERVER_NODES=2 SERVER_NODES_OVERRIDE=n1
-expect G 2 $? "spans 2 nodes .* this job has 1 [(]n1[)]" "campaign a: start"
-
-make_tree
-( sleep 4; kill "$(cat "$T/scratch/run/worker1.pid")" ) &
-run_job H "run scored 20 20 a.yml
-run scored 20 20 b.yml" STUB_SECONDS=60 SERVER_NODES=2 SERVER_NODES_OVERRIDE="$(hostname -s) n2"
-expect H 3 $? "the model server went down" "campaign b: start"
-left=0
-for f in "$T/scratch/run/server.pid" "$T/scratch/run/worker1.pid"; do
-  kill -0 "$(cat "$f")" 2>/dev/null && left=$((left + 1))
-done
-[ "$left" = 0 ] && echo "PASS H no process of the server left" \
-  || { echo "FAIL H: $left server processes left"; fails=$((fails + 1)); }
 
 metrics() {  # metrics <running> <generated>: what the fake server's /metrics shows
   printf 'vllm:num_requests_running{model_name="m"} %s\nvllm:prompt_tokens_total{model_name="m"} 1000\nvllm:generation_tokens_total{model_name="m"} %s\n' \
