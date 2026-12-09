@@ -15,7 +15,8 @@ SPEC.loader.exec_module(pf)
 def test_branches_of_another_run_and_reference_models(tmp_path, monkeypatch, capsys):
     camp = tmp_path / "c.yml"
     camp.write_text("prefix: pfsi1-exp1-{env:PF_MODEL_TAG}\nsetting: exp1\n"
-                    "mode: single_idea\nn_fresh: 2\ngenerations: 1\ntop_k: 2\n")
+                    "mode: single_idea\nn_fresh: 2\ngenerations: 1\n"
+                    "model: m/m\nbase_url: http://x\n")
     monkeypatch.setenv("PF_MODEL_TAG", "qwen3-coder-next")
     runs, artifacts = tmp_path / "runs", tmp_path / "artifacts"
     existing = {"policy-finder/pfsi1-exp1-qwen3-coder-next-1"}

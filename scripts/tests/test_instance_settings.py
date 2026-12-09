@@ -35,6 +35,9 @@ def wt(tmp_path):
     return wt
 
 
+MODEL = ("--model", "zai-org/GLM-5.3", "--base-url", "http://node:8000/v1")
+
+
 def write(wt, monkeypatch, *flags):
     argv = ["settings", str(wt), NAME, "--start-commit", "abc", *flags]
     monkeypatch.setattr(sys, "argv", argv)
@@ -43,70 +46,60 @@ def write(wt, monkeypatch, *flags):
 
 
 def test_version_1(wt, monkeypatch):
-    instance = write(wt, monkeypatch, "--max-params", "6", "--python", "/py")
+    instance = write(wt, monkeypatch, *MODEL, "--python", "/py")
     assert instance == {
         "name": NAME,
         "version": 1,
         "rule_name": NAME,
         "start_commit": "abc",
-        "min_params": 1,
-        "max_params": 6,
+        "min_params": 0,
+        "max_params": 5,
         "sobol_points": 256,
         "python": "/py",
+        "model": "zai-org/GLM-5.3",
+        "base_url": "http://node:8000/v1",
+        "setting": "exp2",
     }
     # the write paths' folders exist, for the container's read-write mounts
     for path in ("configs/managers/rule_based", "notes/policy_finder",
                  f"scripts/policy_finder/{NAME}"):
         assert (wt / path).is_dir(), path
-
-
-def test_version_2(wt, monkeypatch):
-    instance = write(wt, monkeypatch, "--version", "2", "--max-params", "none")
-    assert instance["rule_name"] == f"{NAME}-v2"
-    assert instance["max_params"] is None
-    assert instance["python"] == "python3"
-
-
-def test_no_claude_settings(wt, monkeypatch):
-    """The container is the sandbox: no permissions, sandbox or hooks."""
-    write(wt, monkeypatch)
+    # no Claude Code settings: only the driver's instance file
     assert sorted(p.name for p in (wt / ".claude").iterdir()) == ["policy_finder.json"]
 
 
-OPEN = ("--harness", "opencode", "--model", "qwen/qwen3-coder-next", "--base-url",
-        "http://node:8000/v1", "--min-params", "0", "--max-params", "5")
+def test_later_versions_keep_the_model(wt, monkeypatch):
+    first = write(wt, monkeypatch, *MODEL, "--mode", "single_idea")
+    assert first["mode"] == "single_idea" and "base_version" not in first
+    second = write(wt, monkeypatch, "--version", "2", "--mode", "single_idea")
+    assert second["rule_name"] == f"{NAME}-v2" and second["base_version"] == NAME
+    assert (second["model"], second["base_url"]) == ("zai-org/GLM-5.3", "http://node:8000/v1")
 
 
-def test_harness_opencode_is_kept_by_later_versions(wt, monkeypatch):
-    first = write(wt, monkeypatch, *OPEN, "--mode", "single_idea")
-    assert (first["harness"], first["model"], first["base_url"]) == (
-        "opencode", "qwen/qwen3-coder-next", "http://node:8000/v1")
-    second = write(wt, monkeypatch, "--version", "2", "--min-params", "0",
-                   "--max-params", "5", "--mode", "single_idea")
-    assert second["harness"] == "opencode" and second["base_url"] == "http://node:8000/v1"
-    for missing in (("--model", "m"), ("--base-url", "http://x")):
-        with pytest.raises(SystemExit, match="needs --model"):
-            write(wt, monkeypatch, "--harness", "opencode", *missing)
+@pytest.mark.parametrize("flags", [("--model", "m"), ("--base-url", "http://x")])
+def test_a_first_version_needs_model_and_base_url(wt, monkeypatch, flags):
+    with pytest.raises(SystemExit, match="needs --model"):
+        write(wt, monkeypatch, *flags)
 
 
-def test_the_open_weight_path(wt, monkeypatch):
-    """Its prompts read `setting` from the file and print 0 to 5 params; a
-    zero-shot rule is a first version only; the agent folder is policy_finder/."""
-    instance = write(wt, monkeypatch, *OPEN)
-    assert instance["setting"] == "exp2"
-    assert inst.agent_dir(instance) == "policy_finder"
-    assert inst.agent_dir({}) == ".claude"
-    assert "setting" not in write(wt, monkeypatch, "--harness", "claude")
-    for flags, why in [(("--max-params", "4"), "0 to 5"),
-                       (("--version", "2"), "first version only"),
-                       (("--setting", "exp2_diff"), "exp2 and exp1 only")]:
-        with pytest.raises(SystemExit, match=why):
-            write(wt, monkeypatch, *OPEN, *flags)
+@pytest.mark.parametrize("flags, why", [
+    (("--max-params", "4"), "0 to 5"),
+    (("--version", "2"), "first version only"),
+])
+def test_what_the_prompts_cannot_say_is_refused(wt, monkeypatch, flags, why):
+    with pytest.raises(SystemExit, match=why):
+        write(wt, monkeypatch, *MODEL, *flags)
+    with pytest.raises(SystemExit):
+        write(wt, monkeypatch, *MODEL, "--setting", "exp2_diff")
 
 
-def test_single_idea_is_the_open_weight_paths(wt, monkeypatch):
-    """The one-change mode runs on the open-weight path only."""
-    assert write(wt, monkeypatch, *OPEN, "--mode", "single_idea")["mode"] == "single_idea"
-    with pytest.raises(SystemExit, match="open-weight path only"):
-        write(wt, monkeypatch, "--harness", "claude", "--mode", "single_idea",
-              "--min-params", "0", "--max-params", "0")
+def test_check_writes_nothing(wt, monkeypatch):
+    """new_instance.sh runs --check before it makes a branch or worktree."""
+    missing = wt / "not-yet"
+    argv = ["settings", str(missing), NAME, "--start-commit", "none", "--check", *MODEL]
+    monkeypatch.setattr(sys, "argv", argv)
+    inst.main()
+    assert not missing.exists()
+    monkeypatch.setattr(sys, "argv", argv[:-4])
+    with pytest.raises(SystemExit, match="needs --model"):
+        inst.main()

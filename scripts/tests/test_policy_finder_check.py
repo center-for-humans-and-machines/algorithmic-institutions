@@ -23,17 +23,21 @@ NOTES_TEXT = """# probe1
 
 1. Contributions by round.
 
-## Key findings
+## Findings
 
 1. They rise.
 
-## Hypothesis
+## Rule
 
 Punish early.
 
-### Justification
+## Rationale
 
 Finding 1.
+
+## References
+
+none
 """
 RULE_TEXT = """params:
   a: {definition: punishment per point of shortfall, type: float}
@@ -115,28 +119,6 @@ def test_no_notes_fails(repo):
     result = check(main)
     assert result.returncode == 1
     assert f"no {NOTES}" in result.stderr
-
-
-@pytest.mark.parametrize(
-    "notes, missing",
-    [
-        (NOTES_TEXT.replace("## Key findings", "## Findings"), "## Key findings"),
-        (NOTES_TEXT.replace("### Justification", "## Justification"), "### Just"),
-        (NOTES_TEXT.replace("## Explorations", "### Explorations"), "## Explor"),
-        (
-            NOTES_TEXT.replace("## Hypothesis\n\nPunish early.\n\n", "")
-            + "\n## Hypothesis\n",
-            "### Justification",  # found, but before the moved Hypothesis
-        ),
-        ("", "## Explorations"),
-    ],
-)
-def test_notes_sections_in_order(repo, notes, missing):
-    main, wt = repo
-    write_rule(wt, notes=notes)
-    result = check(main)
-    assert result.returncode == 1
-    assert f"needs the section '{missing}" in result.stderr
 
 
 @pytest.mark.parametrize(
@@ -376,7 +358,7 @@ def test_no_upper_param_bound(repo):
     assert result.returncode == 0, result.stderr
 
 
-# -- the notes' template: the open-weight path and single-idea mode ----------
+# -- the notes' template: zero-shot and single-idea mode ---------------------
 
 OPEN_NOTES = """# {stem}
 
@@ -410,15 +392,15 @@ CHANGE = """
 
 
 def _open_weight(main, wt, notes, **conf):
-    """An open-weight instance's version 2 (single-idea) or 1 (zero-shot)."""
+    """An instance's version 2 (single-idea) or 1 (zero-shot)."""
     if conf.get("mode") == "single_idea":
         _version_1_done(main, wt)
-        _version_2(wt, harness="opencode", base_version=NAME, **conf)
+        _version_2(wt, base_version=NAME, **conf)
         stem = f"{NAME}-v2"
     else:
         config = json.loads((wt / ".claude/policy_finder.json").read_text())
         (wt / ".claude/policy_finder.json").write_text(
-            json.dumps({**config, "harness": "opencode", **conf}))
+            json.dumps({**config, **conf}))
         stem = NAME
     (wt / f"configs/managers/rule_based/{stem}.yml").write_text(RULE_TEXT)
     (wt / f"notes/policy_finder/{stem}.md").parent.mkdir(parents=True, exist_ok=True)
@@ -434,7 +416,8 @@ def test_open_weight_notes_pass(repo, mode, change):
 
 
 @pytest.mark.parametrize("mode, notes, reason", [
-    ("free", NOTES_TEXT, "no section '## Findings'"),
+    ("free", NOTES_TEXT.replace("## Findings", "## Key findings"),
+     "no section '## Findings'"),
     ("single_idea", OPEN_NOTES.replace("{change}", ""), "no section '## Change'"),
     ("single_idea", OPEN_NOTES.replace("{change}", "\n## Change\n"),
      "the section '## Change' is empty"),

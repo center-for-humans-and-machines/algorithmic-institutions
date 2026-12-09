@@ -25,8 +25,8 @@ batches of the slices before it, the same seeds for every version and none
 the campaign used. K is the smallest number for which the largest recorded
 GP-peak standard error of the campaign, divided by sqrt(K), is at most
 --target-se. A slice is a whole number of batches, single-threaded, in the
-cluster backend's pool (PF_CLUSTER_BACKEND=local: infra/dais/pipeline.slurm.sh
-`python` mode). Fails if any slice fails.
+local sim pool (scripts/policy_finder/local_cluster.py; infra/dais/
+pipeline.slurm.sh `python` mode). Fails if any slice fails.
 
 The selected rule is the best so far at the last generation of the curve
 (curve.tsv: per generation, the best version so far by recorded score, its
@@ -73,7 +73,6 @@ import yaml
 
 MAIN = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(MAIN / "scripts/policy_finder"))
-import cluster_proxy  # noqa: E402
 import local_cluster  # noqa: E402
 
 CONFIGS = "configs/simulation/policy_finder"
@@ -314,8 +313,6 @@ def main():
     ap.add_argument("--resume", action="store_true",
                     help="reuse the slices an interrupted run finished in <out>")
     args = ap.parse_args()
-    if cluster_proxy.BACKEND != "local":
-        sys.exit("set PF_CLUSTER_BACKEND=local (infra/dais/pipeline.slurm.sh)")
     out = Path(args.out)
     if (not args.resume and (out / "slices").exists()
             and any((out / "slices").iterdir())):
@@ -462,9 +459,9 @@ def run_slices(args, versions, k, out, snapshots, jobs, refs=None):
                 todo.append((name, cfg))
         if not todo:
             continue
-        # the slices' configs go into the snapshot: the local backend's only
+        # the slices' configs go into the snapshot
         existed = (local_cluster.tree(commit).parent / "complete").exists()
-        sha = cluster_proxy.snapshot(commit)
+        sha = local_cluster.snapshot(commit)
         if not existed:
             snapshots[stem] = sha
         tree = local_cluster.tree(sha)
@@ -472,13 +469,13 @@ def run_slices(args, versions, k, out, snapshots, jobs, refs=None):
             path = tree / EVAL_CONFIGS / f"{name}.yml"
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(yaml.safe_dump(cfg, sort_keys=False))
-            jobs[name] = (stem, sha, cluster_proxy.submit(
+            jobs[name] = (stem, sha, local_cluster.submit(
                 f"{EVAL_CONFIGS}/{name}.yml", sha, run_group="reevaluate"))
     ref_jobs, ref_done = submit_references(args, refs or {}, versions, k, snapshots, out)
     print(f"{len(jobs) + len(ref_jobs)} slices submitted"
           + (f", {len(done) + len(ref_done)} finished before" if args.resume else ""),
           flush=True)
-    cluster_proxy.wait([job for _, _, job in jobs.values()]
+    local_cluster.wait([job for _, _, job in jobs.values()]
                        + [job for *_, job in ref_jobs.values()])
 
     # by slice number: finished slices (--resume) and new ones interleave,
@@ -493,7 +490,7 @@ def run_slices(args, versions, k, out, snapshots, jobs, refs=None):
         try:
             if code != 0:
                 raise RuntimeError(f"exit code {code}")
-            cluster_proxy.fetch(sha, f"{EVAL_OUT}/{name}", out / "slices" / name)
+            local_cluster.fetch(sha, f"{EVAL_OUT}/{name}", out / "slices" / name)
             per_round = out / "slices" / name / "per_round.parquet"
             metric = next(iter(versions.values()))[1].get("sweep_metric", "pool_vs_anchor")
             score = reference_score(per_round, metric, ref)
@@ -501,7 +498,7 @@ def run_slices(args, versions, k, out, snapshots, jobs, refs=None):
             # kept for --resume; the per-round data is large
             (out / "slices" / name / "score.json").write_text(json.dumps(list(score)))
             per_round.unlink()
-        except (cluster_proxy.ClusterError, OSError, KeyError, ValueError,
+        except (local_cluster.ClusterError, OSError, KeyError, ValueError,
                 RuntimeError) as e:
             failed.append(f"{name} (job {job}): {e!r}")
     for name, (ref, cfg) in ref_done.items():
@@ -517,11 +514,11 @@ def run_slices(args, versions, k, out, snapshots, jobs, refs=None):
             failed.append(f"{name} (job {job}): exit code {code}")
             continue
         try:
-            cluster_proxy.fetch(sha, f"{EVAL_OUT}/{name}", out / "slices" / name)
+            local_cluster.fetch(sha, f"{EVAL_OUT}/{name}", out / "slices" / name)
             sweep = json.loads((out / "slices" / name / "sweep.json").read_text())
             gp = {p["name"]: p for p in sweep["points"]}[versions[stem][2]]
             results.setdefault(stem, {})[slice_of(name)] = (gp["pool"], gp["pool_se"])
-        except (cluster_proxy.ClusterError, OSError, KeyError, ValueError) as e:
+        except (local_cluster.ClusterError, OSError, KeyError, ValueError) as e:
             failed.append(f"{name} (job {job}): {e!r}")
     if failed:
         sys.exit("FAILED slices:\n" + "\n".join(failed))
@@ -571,7 +568,7 @@ def submit_references(args, refs, versions, k, snapshots, out=None):
     if args.code:
         commit = with_code(commit, args.code)
     existed = (local_cluster.tree(commit).parent / "complete").exists()
-    sha = cluster_proxy.snapshot(commit)
+    sha = local_cluster.snapshot(commit)
     if not existed:
         snapshots["references"] = sha
     tree = local_cluster.tree(sha)
@@ -594,7 +591,7 @@ def submit_references(args, refs, versions, k, snapshots, out=None):
             path = tree / EVAL_CONFIGS / f"{name}.yml"
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(yaml.safe_dump(cfg, sort_keys=False))
-            ref_jobs[name] = (ref, sha, cfg, cluster_proxy.submit(
+            ref_jobs[name] = (ref, sha, cfg, local_cluster.submit(
                 f"{EVAL_CONFIGS}/{name}.yml", sha, run_group="reevaluate"))
     return ref_jobs, ref_done
 

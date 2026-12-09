@@ -1,30 +1,29 @@
 """Run a policy-finder agent as an Apptainer process on this node (DAIS).
 
-The second backend behind agent_runner.py's `start`, `finish` and `run_home`,
-selected by PF_AGENT_BACKEND=apptainer (agent_runner.py installs these
-functions in place of its own). Built for one DAIS job that also serves the
-model (infra/dais/campaign.slurm.sh), where no Docker-compatible runtime
-exists and the container spawner cannot run (docs/reports/dais_open_weight_setup.md).
+Built for one DAIS job that also serves the model
+(infra/dais/campaign.slurm.sh), where no Docker-compatible runtime exists
+(docs/reports/dais_open_weight_setup.md). The pipeline calls `start` and
+`finish`; the command, limits, run folders and transcripts are
+agent_runner.py's.
 
-The agent gets what the spawner gives it, in the agent image converted to a
-SIF (PF_AGENT_SIF):
+The agent runs in the agent image converted to a SIF (PF_AGENT_SIF) with:
 
   - the instance's export read-only at the repo path, the version's write
-    folders writable on top (the same binds as agent_runner.mounts);
+    folders writable on top;
   - a home of its own (<run>/home at /home/claude) and a /tmp of its own;
-  - the same command: opencode_run.py, unchanged (agent_runner.command);
+  - the command agent_runner.command builds: opencode_run.py;
   - CPUs: one group of PF_AGENT_CPUS CPUs out of PF_AGENT_POOL_CPUS, taken
     with a lock file and set with `taskset`; with PF_AGENT_STEP=1 the
     process runs in a Slurm job step (`srun --overlap -c N --mem=M`) that
     caps its memory at PF_AGENT_MEMORY_MB as well (Apptainer's own --cpus
     and --memory are refused on DAIS);
   - a wall-clock limit (PF_AGENT_TIMEOUT): the process group is killed and
-    the run's status is `expired`, as the spawner's.
+    the run's status is `expired`.
 
-How many agents run at once is agent_runner.slot's PF_AGENT_SLOTS, as with
-the spawner; the CPU groups must be at least that many.
+How many agents run at once is agent_runner.slot's PF_AGENT_SLOTS; the CPU
+groups must be at least that many.
 
-The model: harness opencode against the job's vLLM server. The export's
+The model: OpenCode against the job's vLLM server. The export's
 OpenCode config (export_instance.opencode_config with base_url) names
 provider `local`, its base URL `{env:PF_LLM_BASE_URL}` and its key
 `{env:PF_LLM_API_KEY}`. Both reach the container as environment variables
@@ -89,6 +88,9 @@ import time
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import agent_runner as ar  # noqa: E402
+
 #: Where the shell wrapper and noinet.py appear in the container
 SHELL_DIR = "/opt/pf-agent"
 SHELL_TARGET = f"{SHELL_DIR}/shell"
@@ -116,43 +118,16 @@ NET_LIBRARIES = re.compile(
 WEB_TOOLS = ("webfetch", "websearch", "codesearch")
 
 
-def _ar():
-    """agent_runner (imported late: it imports this module)."""
-    import agent_runner
-
-    return agent_runner
-
-
-def _env(name, default=None):
-    value = os.environ.get(name)
-    return value if value not in (None, "") else default
-
-
-def root():
-    path = _env("PF_AGENT_ROOT")
-    if not path:
-        pf_runs = _env("PF_RUNS")
-        if not pf_runs:
-            raise _ar().AgentError("set PF_AGENT_ROOT or PF_RUNS")
-        path = os.path.join(pf_runs, "agent_runs")
-    return Path(path)
+_env = ar._env
+root = ar.root
+run_dir = ar.run_dir
 
 
 def exports():
     pf_runs = _env("PF_RUNS")
     if not pf_runs:
-        raise _ar().AgentError("set PF_RUNS (its exports/ holds the agents' copies)")
+        raise ar.AgentError("set PF_RUNS (its exports/ holds the agents' copies)")
     return Path(pf_runs) / "exports"
-
-
-def run_home(run_id, harness="opencode"):
-    return str(run_dir(run_id) / "home")
-
-
-def run_dir(run_id):
-    if not re.fullmatch(r"apt-\d+", str(run_id)):
-        raise _ar().AgentError(f"not an apptainer agent run: {run_id!r}")
-    return root() / str(run_id)
 
 
 def parse_cpus(text):
@@ -171,10 +146,10 @@ def cpu_groups(cpus=None, size=None):
         cpus = (parse_cpus(given) if given
                 else sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity")
                 else list(range(os.cpu_count() or 1)))
-    size = max(1, int(_ar().CPUS if size is None else size))
+    size = max(1, int(ar.CPUS if size is None else size))
     groups = [cpus[i:i + size] for i in range(0, len(cpus) - size + 1, size)]
     if not groups:
-        raise _ar().AgentError(f"no group of {size} CPUs in {cpus}")
+        raise ar.AgentError(f"no group of {size} CPUs in {cpus}")
     return groups
 
 
@@ -185,25 +160,24 @@ def endpoint(stem):
     try:
         conf = json.loads(path.read_text())
     except (OSError, json.JSONDecodeError) as e:
-        raise _ar().AgentError(f"no OpenCode config in the export: {e}") from None
+        raise ar.AgentError(f"no OpenCode config in the export: {e}") from None
     if "local" not in (conf.get("provider") or {}):
-        raise _ar().AgentError(f"the export of {stem} names no local model server "
+        raise ar.AgentError(f"the export of {stem} names no local model server "
                                "(an instance's base_url)")
     return "local"
 
 
 def binds(stem, write_dirs, run):
-    """Apptainer --bind values: the spawner's mounts, the home and /tmp."""
-    ar = _ar()
+    """Apptainer --bind values: the export read-only at the repo path, its
+    write folders read-write, the home's config folders and /tmp."""
     base = exports()
-    out = []
-    for m in ar.mounts(stem, write_dirs):
-        mode = "ro" if m["read_only"] else "rw"
-        out.append(f"{base / m['path']}:{m['target']}:{mode}")
+    out = [f"{base / stem}:{ar.REPO}:ro"]
+    for d in write_dirs:
+        out.append(f"{base / stem / d}:{ar.REPO}/{d}:rw")
     out.append(f"{run / 'tmp'}:/tmp:rw")
     # the repo's global OpenCode config (an allowlist of tools) over the one
     # the SIF was converted with, so a SIF of an older image gets the same
-    # tool set as the spawner's image
+    # tool set
     out.append(f"{GLOBAL_CONFIG}:{GLOBAL_CONFIG_TARGET}:ro")
     # folders in the home that OpenCode would read config, plugins or skills
     # from: empty and read-only, so a command cannot add to what it loads
@@ -219,11 +193,8 @@ def binds(stem, write_dirs, run):
     return out
 
 
-def argv(stem, write_dirs, prompt, run, cpus, harness="opencode"):
+def argv(stem, write_dirs, prompt, run, cpus):
     """The worker's command line: [srun step] taskset apptainer exec ..."""
-    ar = _ar()
-    if harness != "opencode":
-        raise ar.AgentError("the apptainer backend runs harness opencode only")
     sif = _env("PF_AGENT_SIF")
     if not sif or not os.path.exists(sif):
         raise ar.AgentError(f"PF_AGENT_SIF is not an image: {sif!r}")
@@ -247,7 +218,7 @@ def argv(stem, write_dirs, prompt, run, cpus, harness="opencode"):
     for key, value in env.items():
         cmd += ["--env", f"{key}={value}"]
     cmd += ["--pwd", ar.REPO, sif]
-    cmd += ar.command(prompt, "opencode", stem, write_dirs)
+    cmd += ar.command(prompt, stem, write_dirs)
     # OpenCode's own time limit, below ours, so the runner always redacts and
     # reports, and the tool budget
     cmd += ar.runner_options()
@@ -265,7 +236,7 @@ def secret_env(stem):
     endpoint(stem)
     path = _env("PF_LLM_API_KEY_FILE")
     if not path:
-        raise _ar().AgentError("the export uses the local server: set PF_LLM_API_KEY_FILE")
+        raise ar.AgentError("the export uses the local server: set PF_LLM_API_KEY_FILE")
     return {"APPTAINERENV_PF_LLM_API_KEY": Path(path).read_text().strip()}
 
 
@@ -305,11 +276,8 @@ def _start_time(pid):
         return None
 
 
-def start(stem, write_dirs, prompt, harness="opencode"):
+def start(stem, write_dirs, prompt):
     """Start the agent on the export `<stem>`; return the run's id at once."""
-    ar = _ar()
-    if harness != "opencode":
-        raise ar.AgentError("the apptainer backend runs harness opencode only")
     endpoint(stem)  # fails here, not in the worker, without a config
     run_id = _next_id()
     run = run_dir(run_id)
@@ -322,7 +290,7 @@ def start(stem, write_dirs, prompt, harness="opencode"):
     (run / "home/.opencode/.gitignore").write_text(export_instance.OPENCODE_GITIGNORE)
     settings = {
         "id": run_id, "stem": stem, "write_dirs": list(write_dirs), "prompt": prompt,
-        "harness": harness, "groups": cpu_groups(), "timeout": ar.TIMEOUT,
+        "groups": cpu_groups(), "timeout": ar.TIMEOUT,
         "locks": _env("PF_AGENT_LOCKS", str(root() / "locks")),
         "submitted": time.strftime("%Y-%m-%dT%H:%M:%S"),
     }
@@ -391,7 +359,7 @@ def worker(folder):
     _write_status(run, {"status": "running", "cpus": cpus, "started_at": started})
     status, code, error = "failed", None, None
     try:
-        cmd = argv(s["stem"], s["write_dirs"], s["prompt"], run, cpus, s["harness"])
+        cmd = argv(s["stem"], s["write_dirs"], s["prompt"], run, cpus)
         env = {**os.environ, **secret_env(s["stem"])}
         with open(run / "stdout.log", "w") as out, open(run / "stderr.log", "w") as err:
             proc = subprocess.Popen(cmd, stdout=out, stderr=err, stdin=subprocess.DEVNULL,
@@ -463,9 +431,10 @@ def status(run_id):
     return json.loads(path.read_text()) if path.exists() else {}
 
 
-def finish(run_id, log=print, harness="opencode"):
-    """Wait for the run; return its record, as agent_runner.finish does."""
-    ar = _ar()
+def finish(run_id, log=print):
+    """Wait for the run; return its record (status, report, summary, models,
+    network audit). A run that failed because the model server did raises
+    agent_runner.EndpointError."""
     run = run_dir(run_id)
     started = time.time()
     try:
@@ -491,7 +460,7 @@ def finish(run_id, log=print, harness="opencode"):
     result = parsed or {}
     verdict, error = state["status"], state.get("error")
     if verdict == "succeeded" and (parsed is None or result.get("is_error")):
-        # the runner's verdict (opencode_run.failures), as agent_runner.finish
+        # the runner's verdict (opencode_run.failures)
         verdict = "failed"
         error = "; ".join(result.get("failures") or ["no summary from the runner"])
     elif verdict != "succeeded" and not error and result.get("failures"):
@@ -499,7 +468,7 @@ def finish(run_id, log=print, harness="opencode"):
     if verdict != "succeeded" and not error:  # a failed run always has a reason
         error = (f"exit code {state.get('exit_code')}, no reason from the runner"
                  + ("" if parsed else " (no summary)"))
-    source, paths = ar.transcripts(run_id, harness)
+    source, paths = ar.transcripts(run_id)
     try:
         timeout = json.loads((run / "run.json").read_text())["timeout"]
     except (OSError, ValueError, KeyError):
@@ -519,7 +488,6 @@ def finish(run_id, log=print, harness="opencode"):
         "result": {k: v for k, v in result.items() if k != "result"},
         "report": result.get("result") or "",
         "models": result.get("models") or [],
-        "harness": harness,
         "network_audit": audit(paths),
         "stderr_tail": stderr[-3000:],
     }

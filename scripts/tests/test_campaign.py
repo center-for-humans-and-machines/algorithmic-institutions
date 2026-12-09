@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import sys
 import threading
 from pathlib import Path
 
@@ -58,17 +59,26 @@ class Fake:
         return 0 if outcome[0] == "scored" else 1
 
 
+@pytest.fixture(autouse=True)
+def no_job_settings(monkeypatch):
+    """No effort or tool budget from the job's environment."""
+    for var in ("PF_REASONING_EFFORT", "PF_MODEL_EFFORTS", "PF_TOOL_BUDGET",
+                "PF_TOOL_WARN"):
+        monkeypatch.delenv(var, raising=False)
+
+
 def make(tmp_path, monkeypatch, outcomes=None, pools=None, **settings):
+    """A zero-shot campaign of 4 lineages, unless `settings` say otherwise."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     path = tmp_path / "test-campaign.yml"
-    path.write_text(json.dumps({"prefix": "pf-20990101", "n_fresh": 4, "generations": 2,
-                                "top_k": 2, "parallel": 3, "retry_wait": 0, **settings}))
+    path.write_text(json.dumps({"prefix": "pf-20990101", "n_fresh": 4, "generations": 0,
+                                "parallel": 3, "retry_wait": 0, "model": "m/m",
+                                "base_url": "http://x", **settings}))
     campaign = cm.Campaign(path, pf_runs=tmp_path / "runs")
     pools = pools or {}
     fake = Fake(campaign.wt_root, outcomes or {},
                 default_pool=lambda stem: pools.get(stem, 60.0))
     monkeypatch.setattr(campaign, "execute", fake)
-    monkeypatch.setattr(campaign, "cluster_up", lambda: True)
     monkeypatch.setattr(cm.time, "sleep", lambda s: None)
     return campaign, fake
 
@@ -78,34 +88,17 @@ def stems(campaign):
             for g in campaign.state["generations"]]
 
 
-def test_selection_iterates_the_best_lineages(tmp_path, monkeypatch):
-    pools = {"pf-20990101-1": 50, "pf-20990101-2": 70, "pf-20990101-3": 65,
-             "pf-20990101-4": 55, "pf-20990101-2-v2": 60, "pf-20990101-3-v2": 72}
-    campaign, fake = make(tmp_path, monkeypatch, pools=pools)
+def test_a_zero_shot_campaign_runs_every_lineage_once(tmp_path, monkeypatch):
+    campaign, fake = make(tmp_path, monkeypatch, pools={"pf-20990101-3": 72})
     campaign.run()
-    assert stems(campaign) == [
-        ["pf-20990101-1", "pf-20990101-2", "pf-20990101-3", "pf-20990101-4"],
-        ["pf-20990101-2-v2", "pf-20990101-3-v2"],
-        # lineage bests: 3 -> 72, 2 -> 70 (its v2 at 60 does not lower it)
-        ["pf-20990101-3-v3", "pf-20990101-2-v3"],
-    ]
+    assert stems(campaign) == [[f"pf-20990101-{i}" for i in range(1, 5)]]
+    assert campaign.state["generations"][0].get("finished")
     fresh = [c for c in fake.commands if c[1:2] == ["pf-20990101-1"]][0]
-    assert fresh[2:] == ["--min-params", "1", "--max-params", "5", "--sobol-points", "256"]
-    assert ["--iterate-on", "pf-20990101-2"] in [c[1:3] for c in fake.commands[4:6]]
+    # the model reaches new_instance.sh; later versions keep it
+    assert fresh[2:] == ["--sobol-points", "256", "--model", "m/m", "--base-url", "http://x"]
     summary = (campaign.dir / "test-campaign.summary.md").read_text()
-    assert "| 3 | pf-20990101-3-v3 | scored | 60.00 ± 1.00 | 61.00 ± 1.00 | 2.0 |" in summary
-
-
-def test_a_failed_version_keeps_its_slot(tmp_path, monkeypatch):
-    pools = {"pf-20990101-1": 70, "pf-20990101-2": 65, "pf-20990101-3": 50, "pf-20990101-4": 50}
-    campaign, fake = make(tmp_path, monkeypatch, pools=pools,
-                          outcomes={"pf-20990101-1-v2": [("failed",)]})
-    campaign.run()
-    assert stems(campaign)[2] == ["pf-20990101-1-v3", "pf-20990101-2-v3"]
-    iterate = [c for c in fake.commands if c[1:3] == ["--iterate-on", "pf-20990101-1"]]
-    assert "--after-failure" not in iterate[0] and "--after-failure" in iterate[1]
-    rows = {r["stem"]: r for r in campaign.rows()}
-    assert rows["pf-20990101-1-v2"]["failed_step"] == "collect"
+    assert "| 1 | pf-20990101-1 | scored | 60.00 ± 1.00 | 61.00 ± 1.00 |" in summary
+    assert summary.index("| pf-20990101-3 | 72.00 |") < summary.index("| pf-20990101-1 | 60.00 |")
 
 
 def test_errors_are_resumed_then_stop_the_campaign(tmp_path, monkeypatch):
@@ -124,18 +117,6 @@ def test_errors_are_resumed_then_stop_the_campaign(tmp_path, monkeypatch):
     assert "finished" not in campaign.state["generations"][0]
 
 
-def test_errors_while_raven_is_down_are_not_counted(tmp_path, monkeypatch):
-    campaign, fake = make(tmp_path, monkeypatch, error_retries=1, outcomes={
-        "pf-20990101-2": [("error",), ("error",), ("error",), ("scored", 61)]})
-    answers = iter([True, False, False, True, False, True])  # Raven down twice
-    monkeypatch.setattr(campaign, "cluster_up", lambda: next(answers, True))
-    campaign.run()
-    log = campaign.log_path.read_text()
-    assert "pf-20990101-2: Raven does not answer, waiting for it" in log
-    assert log.count("pf-20990101-2: error while Raven was down, resuming") == 2
-    assert "pf-20990101-2: error, resuming (1/1)" in log
-
-
 def test_resume_after_a_kill(tmp_path, monkeypatch):
     campaign, fake = make(tmp_path, monkeypatch,
                           outcomes={"pf-20990101-4": [("crash",)]})
@@ -143,19 +124,17 @@ def test_resume_after_a_kill(tmp_path, monkeypatch):
         campaign.run()
     # a new driver on the same state: finished versions are not run again
     campaign2, fake2 = make(tmp_path, monkeypatch)
-    assert stems(campaign2)[0] == stems(campaign)[0]
+    assert stems(campaign2) == stems(campaign)
     campaign2.run()
     # only the crashed lineage runs again, and its instance exists: the pipeline
+    assert len(fake2.commands) == 1
     first = fake2.commands[0]
     assert first[1].endswith("pipeline.py") and first[3] == "pf-20990101-4"
-    reruns = [c for c in fake2.commands if "--iterate-on" not in c
-              and c[-1] in campaign2.lineages()[:3]]
-    assert not reruns
-    assert len(campaign2.state["generations"]) == 3
+    assert campaign2.state["generations"][0].get("finished")
 
 
 def test_a_running_version_resumes_with_the_pipeline(tmp_path, monkeypatch):
-    campaign, fake = make(tmp_path, monkeypatch, generations=0)
+    campaign, fake = make(tmp_path, monkeypatch)
     wt = campaign.wt_root / "pf-20990101-1"
     (wt / ".claude").mkdir(parents=True)
     (wt / ".claude/policy_finder.json").write_text(
@@ -166,47 +145,32 @@ def test_a_running_version_resumes_with_the_pipeline(tmp_path, monkeypatch):
     assert [c for c in fake.commands if "pf-20990101-1" in c][0][1].endswith("pipeline.py")
 
 
-def test_a_version_run_ahead_is_adopted(tmp_path, monkeypatch):
-    pools = {"pf-20990101-1": 70, "pf-20990101-2": 65, "pf-20990101-3": 50, "pf-20990101-4": 50}
-    campaign, fake = make(tmp_path, monkeypatch, pools=pools, generations=1)
-    campaign.members(0)
-    for m in campaign.state["generations"][0]["members"]:
-        campaign.run_version(m["name"], m["version"])
-    # lineages 1 and 3 got a version 2 outside any generation
-    for name in ("pf-20990101-1", "pf-20990101-3"):
-        campaign.run_version(name, 2)
-    assert {m["name"]: m["version"] for m in campaign.members(1)} == {
-        "pf-20990101-1": 2, "pf-20990101-2": 2}
-    campaign.run()
-    rows = {r["stem"] for r in campaign.rows()}
-    assert "pf-20990101-3-v2" not in rows  # never selected: an extra, outside the campaign
-
-
-def test_harness_opencode_reaches_new_instance(tmp_path, monkeypatch):
-    campaign, fake = make(tmp_path, monkeypatch, harness="opencode", generations=0,
-                          model="qwen/qwen3-coder-next", base_url="http://x/v1")
-    command = [str(a) for a in campaign.start_command("pf-20990101-1", 1)]
-    i = command.index("--harness")
-    assert command[i:i + 6] == ["--harness", "opencode", "--model", "qwen/qwen3-coder-next",
-                                "--base-url", "http://x/v1"]
-    # the default campaign passes no harness
-    plain, _ = make(tmp_path / "plain", monkeypatch)
-    assert "--harness" not in [str(a) for a in plain.start_command("pf-20990101-1", 1)]
-
-
 @pytest.mark.parametrize("settings, match", [
-    ({"harness": "opencode", "base_url": "http://x"}, "needs model"),
-    ({"harness": "opencode", "model": "q/c"}, "needs base_url"),
-    ({"harness": "codex"}, "claude or opencode"),
+    ({"model": None}, "needs model"),
+    ({"base_url": None}, "needs base_url"),
+    ({"harness": "claude"}, "harness is opencode"),
+    ({"generations": 2}, "zero-shot only"),
+    ({"mode": "multi"}, "mode is free or single_idea"),
+    ({"setting": "exp2_diff"}, "there are prompts for settings"),
+    ({"min_params": 1}, "min_params is 0"),
+    ({"top_k": 4}, "no longer a setting"),
+    ({"summarize": "x"}, "no longer a setting"),
+    ({"scheduling": "lineages"}, "no longer a setting"),
+    ({"prefix": "PF-x"}, "is not"),
 ])
-def test_harness_settings_are_validated(tmp_path, monkeypatch, settings, match):
+def test_settings_are_validated(tmp_path, monkeypatch, settings, match):
     with pytest.raises(cm.CampaignError, match=match):
         make(tmp_path, monkeypatch, **settings)
 
 
-def test_an_opencode_summary_shows_tokens_and_catalogue_cost(tmp_path, monkeypatch):
-    campaign, fake = make(tmp_path, monkeypatch, harness="opencode", model="q/c",
-                          base_url="http://x", generations=0)
+def test_the_fixed_settings_may_be_stated(tmp_path, monkeypatch):
+    campaign, _ = make(tmp_path, monkeypatch, harness="opencode", min_params=0,
+                       max_params=5, iterate_max_params=5)
+    assert "--harness" not in [str(a) for a in campaign.start_command("pf-20990101-1", 1)]
+
+
+def test_a_summary_shows_tokens_and_catalogue_cost(tmp_path, monkeypatch):
+    campaign, fake = make(tmp_path, monkeypatch)
     campaign.state["generations"] = [{"index": 1, "members": [
         {"name": "pf-20990101-1", "version": 1}]}]
     fake(["new_instance.sh", "pf-20990101-1"], None)
@@ -224,8 +188,8 @@ def test_prefix_and_model_from_the_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("PF_MODEL_TAG", "dsv41")
     monkeypatch.setenv("PF_LLM_MODEL", "deepseek-ai/DeepSeek-V4.1-Flash-1017")
     campaign, fake = make(tmp_path, monkeypatch, prefix="pfsi-exp2-{env:PF_MODEL_TAG}",
-                          harness="opencode", model="{env:PF_LLM_MODEL}",
-                          base_url="{env:PF_LLM_BASE_URL}", mode="single_idea")
+                          model="{env:PF_LLM_MODEL}", base_url="{env:PF_LLM_BASE_URL}",
+                          mode="single_idea", generations=2)
     assert campaign.lineages()[0] == "pfsi-exp2-dsv41-1"
     command = [str(a) for a in campaign.start_command("pfsi-exp2-dsv41-1", 1)]
     assert "deepseek-ai/DeepSeek-V4.1-Flash-1017" in command
@@ -237,48 +201,39 @@ def test_prefix_and_model_from_the_environment(tmp_path, monkeypatch):
 
 
 def test_every_campaign_file_loads(tmp_path, monkeypatch):
-    monkeypatch.setenv("PF_MODEL_TAG", "qwen3-coder-next")
-    monkeypatch.setenv("PF_LLM_MODEL", "Qwen/Qwen3-Coder-Next")
+    monkeypatch.setenv("PF_MODEL_TAG", "glm-5-3")
+    monkeypatch.setenv("PF_LLM_MODEL", "zai-org/GLM-5.3")
     files = sorted((Path(cm.__file__).parent / "campaigns").glob("*.yml"))
     assert files
     for path in files:
         cm.Campaign(path, pf_runs=tmp_path)
 
 
-OPEN = {"harness": "opencode", "model": "m/m", "base_url": "http://x", "generations": 0}
-
-
 def test_a_campaign_runs_at_one_reasoning_effort(tmp_path, monkeypatch):
     monkeypatch.setenv("PF_REASONING_EFFORT", "high")
-    campaign, _ = make(tmp_path, monkeypatch, reasoning_effort="high", **OPEN)
+    campaign, _ = make(tmp_path, monkeypatch, reasoning_effort="high")
     campaign.run()
     assert campaign.state["reasoning_effort"] == "high"  # recorded in its state
     monkeypatch.setenv("PF_REASONING_EFFORT", "max")
     with pytest.raises(cm.CampaignError, match="reasoning_effort high"):
-        make(tmp_path, monkeypatch, reasoning_effort="high", **OPEN)[0].run()  # the file's
+        make(tmp_path, monkeypatch, reasoning_effort="high")[0].run()  # the file's
     with pytest.raises(cm.CampaignError, match="its state ran at reasoning effort high"):
-        make(tmp_path, monkeypatch, **OPEN)[0].run()  # a resume at another effort
-    # a Claude campaign records neither effort nor size (the handover's state)
-    claude, _ = make(tmp_path / "claude", monkeypatch)
-    claude.run()
-    assert set(claude.state) == {"generations"}
+        make(tmp_path, monkeypatch)[0].run()  # a resume at another effort
 
 
 def test_a_campaign_runs_at_one_tool_budget(tmp_path, monkeypatch):
-    monkeypatch.delenv("PF_TOOL_BUDGET", raising=False)
-    monkeypatch.delenv("PF_TOOL_WARN", raising=False)
-    campaign, _ = make(tmp_path, monkeypatch, **OPEN)
+    campaign, _ = make(tmp_path, monkeypatch)
     campaign.run()
     assert campaign.state["tool_budget"] == 100  # the default, recorded
     assert "tool budget 100" in (campaign.dir / "test-campaign.summary.md").read_text()
     assert campaign.state["tool_warn"] == 10
     monkeypatch.setenv("PF_TOOL_BUDGET", "50")
     with pytest.raises(cm.CampaignError, match="tool_budget 100"):
-        make(tmp_path, monkeypatch, **OPEN)[0].run()
+        make(tmp_path, monkeypatch)[0].run()
     monkeypatch.delenv("PF_TOOL_BUDGET")
     monkeypatch.setenv("PF_TOOL_WARN", "5")
     with pytest.raises(cm.CampaignError, match="tool_warn 10"):
-        make(tmp_path, monkeypatch, **OPEN)[0].run()
+        make(tmp_path, monkeypatch)[0].run()
 
 
 def test_a_state_of_another_prefix_or_without_an_effort_is_refused(tmp_path, monkeypatch):
@@ -301,7 +256,7 @@ def chains(tmp_path, monkeypatch, slow=None, outcomes=None, pools=None):
     """4 single-idea lineages, 3 versions after the first; `slow`: the
     lineage whose versions take longer (make() stubs time.sleep)."""
     campaign, fake = make(tmp_path, monkeypatch, outcomes=outcomes, pools=pools, n_fresh=4,
-                          top_k=4, generations=3, parallel=4, mode="single_idea")
+                          generations=3, parallel=4, mode="single_idea")
     run = fake.__call__
     starts = []
 
@@ -335,8 +290,11 @@ def test_a_failed_change_leaves_the_chain_on_its_best_version(tmp_path, monkeypa
     iterate = [c for c in fake.commands if c[1:3] == ["--iterate-on", "pf-20990101-1"]]
     assert len(iterate) == 3
     assert "--after-failure" not in iterate[0] and "--after-failure" in iterate[1]
-    rows = {r["stem"]: r["status"] for r in campaign.rows()}
-    assert rows["pf-20990101-1-v2"] == "failed" and rows["pf-20990101-1-v4"] == "scored"
+    rows = {r["stem"]: r for r in campaign.rows()}
+    assert rows["pf-20990101-1-v2"]["status"] == "failed"
+    assert rows["pf-20990101-1-v2"]["failed_step"] == "collect"
+    assert rows["pf-20990101-1-v4"]["status"] == "scored"
+    sys.path.insert(0, str(SCRIPT.parent))
     import instance_settings
 
     wt = tmp_path / "wt"
@@ -367,20 +325,6 @@ def test_a_resume_continues_each_lineage_where_it_was(tmp_path, monkeypatch):
     assert len(ran) == len(starts)
 
 
-def test_removed_settings_and_open_weight_free_mode_are_refused(tmp_path, monkeypatch):
-    opencode = {"harness": "opencode", "model": "m/m", "base_url": "http://x"}
-    for key, value in (("scheduling", "lineages"), ("stop_when_finished", 0.75)):
-        with pytest.raises(cm.CampaignError, match="no longer a setting"):
-            make(tmp_path / key, monkeypatch, generations=0, **opencode, **{key: value})
-        # a Claude campaign ignores them, as at the handover
-        make(tmp_path / f"claude-{key}", monkeypatch, **{key: value})
-    with pytest.raises(cm.CampaignError, match="zero-shot only"):
-        make(tmp_path / "free", monkeypatch, **opencode)  # generations 2
-    campaign, fake = make(tmp_path / "zero", monkeypatch, generations=0, **opencode)
-    campaign.run()
-    assert stems(campaign) == [[f"pf-20990101-{i}" for i in range(1, 5)]]
-
-
 def test_the_rerun_files_are_sized_by_the_submission(tmp_path, monkeypatch):
     campaigns = Path(__file__).resolve().parents[1] / "policy_finder/campaigns"
     real = campaigns / "dais-one-change-exp1.yml"
@@ -391,7 +335,7 @@ def test_the_rerun_files_are_sized_by_the_submission(tmp_path, monkeypatch):
     c = cm.Campaign(real, pf_runs=tmp_path / "a")
     s = c.settings
     assert (s["prefix"], s["n_fresh"], s["parallel"], s["generations"]) == (
-        "pfoc-exp1-glm-5-3", 20, 20, 20)  # the default: 20 x 20 (top_k: not read)
+        "pfoc-exp1-glm-5-3", 20, 20, 20)  # the default: 20 x 20
     assert (s["mode"], s["reasoning_effort"], s["sobol_points"]) == ("single_idea", "high", 256)
     zero = cm.Campaign(campaigns / "dais-zero-shot-exp2.yml", pf_runs=tmp_path / "z").settings
     assert (zero["prefix"], zero["mode"], zero["n_fresh"], zero["generations"],
@@ -413,13 +357,11 @@ def test_the_rerun_files_are_sized_by_the_submission(tmp_path, monkeypatch):
 
 
 def test_a_started_campaign_keeps_its_size(tmp_path, monkeypatch):
-    opencode = {"harness": "opencode", "model": "m/m", "base_url": "http://x",
-                "mode": "single_idea"}
-    campaign, _ = make(tmp_path, monkeypatch, top_k=4, **opencode)
+    campaign, _ = make(tmp_path, monkeypatch, mode="single_idea", generations=1)
     campaign.run()
-    assert campaign.state["size"] == {"lineages": 4, "generations": 2}
-    with pytest.raises(cm.CampaignError, match="ran with 4 lineages and 2 generations"):
-        make(tmp_path, monkeypatch, top_k=4, generations=3, **opencode)[0].run()
+    assert campaign.state["size"] == {"lineages": 4, "generations": 1}
+    with pytest.raises(cm.CampaignError, match="ran with 4 lineages and 1 generations"):
+        make(tmp_path, monkeypatch, mode="single_idea", generations=3)[0].run()
 
 
 def test_the_single_idea_files_require_high_on_a_model_with_efforts(tmp_path, monkeypatch):
@@ -433,23 +375,9 @@ def test_the_single_idea_files_require_high_on_a_model_with_efforts(tmp_path, mo
         cm.Campaign(real, pf_runs=tmp_path / "a").check_effort()
     monkeypatch.setenv("PF_REASONING_EFFORT", "high")
     cm.Campaign(real, pf_runs=tmp_path / "b").check_effort()
-    # Qwen3-Coder-Next has none: it runs the same file
+    # a model without efforts runs the same file
     monkeypatch.setenv("PF_MODEL_EFFORTS", "")
     monkeypatch.setenv("PF_REASONING_EFFORT", "")
     c = cm.Campaign(real, pf_runs=tmp_path / "c")
     c.check_effort()
     assert c.state["reasoning_effort"] is None
-
-
-def test_states_of_the_removed_tail_rule_are_refused(tmp_path, monkeypatch):
-    campaign, _ = make(tmp_path, monkeypatch)
-    campaign.state_path.write_text(json.dumps({"generations": [], "scheduling": "lineages"}))
-    with pytest.raises(cm.CampaignError, match="removed tail rule or scheduling"):
-        make(tmp_path, monkeypatch)
-    campaign.state_path.unlink()
-    campaign, fake = make(tmp_path, monkeypatch)
-    campaign.wt_root.mkdir(parents=True, exist_ok=True)
-    (campaign.wt_root / "pf-20990101-1.state.json").write_text(json.dumps(
-        {"status": "stopped_tail", "done": ["export"], "data": {}}))
-    with pytest.raises(cm.CampaignError, match="removed tail rule"):
-        campaign.run_version("pf-20990101-1", 1)

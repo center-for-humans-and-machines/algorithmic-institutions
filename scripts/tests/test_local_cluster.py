@@ -1,4 +1,4 @@
-"""Tests for scripts/policy_finder/local_cluster.py: the switch, the slicing,
+"""Tests for scripts/policy_finder/local_cluster.py: the slicing,
 snapshots and the pool, on the host (PF_LOCAL_CONTAINER=none) with a fake
 `python -m aimanager simulate`."""
 
@@ -34,30 +34,10 @@ with open(os.path.join(out, "sweep.json"), "w") as f:
 """
 
 
-def load_proxy(monkeypatch, backend):
-    monkeypatch.setenv("PF_CLUSTER_BACKEND", backend)
-    spec = importlib.util.spec_from_file_location("cluster_proxy_t", HERE / "cluster_proxy.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def test_the_switch(monkeypatch):
-    assert load_proxy(monkeypatch, "raven").submit.__module__ == "cluster_proxy_t"
-    local = load_proxy(monkeypatch, "local")
-    for name in ("snapshot", "run", "validate_rule", "submit", "queue", "wait", "fetch",
-                 "sweep_parts", "cleanup"):
-        assert getattr(local, name) is getattr(lc, name)
-    with pytest.raises(ImportError):
-        load_proxy(monkeypatch, "slurm")
-
-
 @pytest.mark.parametrize("points, per_point, setting, expected", [
     (256, 500, "exp2", (32, True)),     # a real sweep: 32 slices of 4000
     (16, 20, "exp2", (1, True)),        # the smoke size
     (1, 500, "exp2", (1, True)),        # the seed: one point
-    (256, 500, "exp2_diff", (32, True)),
-    (256, 512, "exp2_multi", (2, False)),  # no aligned split: Raven's
     (100, 500, "exp1", (25, True)),     # 13 to 24 parts give odd ones
     (11, 500, "exp2", (2, True)),       # a design of few distinct points
     (3, 100, "exp2", (1, True)),        # never more parts than points
@@ -75,7 +55,7 @@ def test_batches_match_generate_sim_config():
         template = yaml.safe_load((gsc.ROOT / spec["template"]).read_text())
         batch = spec["overrides"].get("episode_batch_size",
                                       template.get("episode_batch_size", 1))
-        assert lc.SWEEP_BATCH[setting] == (None if spec.get("common_games") else batch)
+        assert lc.SWEEP_BATCH[setting] == batch
 
 
 @pytest.fixture
@@ -120,7 +100,7 @@ def test_snapshot_pool_and_fetch(repo, tmp_path):
     # one thread per sim, and the settings kept with the job
     assert json.loads((tmp_path / "out/sweep.json").read_text()) == {"threads": "1"}
     assert json.loads((lc.job_dir(jobs[0]) / "job.json").read_text())["threads"] == 1
-    with pytest.raises(lc._cp().NoOutput):
+    with pytest.raises(lc.NoOutput):
         lc.fetch(sha, "plots/fail", tmp_path / "none")
 
 
@@ -233,7 +213,7 @@ def test_a_rerun_never_returns_an_old_result(repo, tmp_path):
     again = lc.submit("configs/ok1.yml", sha)
     lc.wait([again], poll=0.2)
     assert lc.status(again)["exit_code"] == 3
-    with pytest.raises(lc._cp().NoOutput):
+    with pytest.raises(lc.NoOutput):
         lc.fetch(sha, "plots/ok1", tmp_path / "stale")
 
 
@@ -396,21 +376,21 @@ def test_reevaluate_resumes_from_finished_slices(tmp_path, monkeypatch):
         {"points": [{"name": "r_gp", "pool": 70.0, "pool_se": 1.0}]}))
     submitted = []
     tree = tmp_path / "tree"
-    monkeypatch.setattr(rv.cluster_proxy, "snapshot", lambda commit: "sha")
+    monkeypatch.setattr(rv.local_cluster, "snapshot", lambda commit: "sha")
     monkeypatch.setattr(rv.local_cluster, "tree", lambda sha: tree)
 
     def submit(config, sha, run_group=None):
         submitted.append(yaml.safe_load((tree / config).read_text()))
         return f"job-{len(submitted)}"
-    monkeypatch.setattr(rv.cluster_proxy, "submit", submit)
-    monkeypatch.setattr(rv.cluster_proxy, "wait", lambda jobs: None)
+    monkeypatch.setattr(rv.local_cluster, "submit", submit)
+    monkeypatch.setattr(rv.local_cluster, "wait", lambda jobs: None)
     monkeypatch.setattr(rv.local_cluster, "status", lambda job: {"exit_code": 0})
 
     def fetch(sha, remote, local, *a):
         Path(local).mkdir(parents=True, exist_ok=True)
         (Path(local) / "sweep.json").write_text(json.dumps(
             {"points": [{"name": "r_gp", "pool": 72.0, "pool_se": 1.0}]}))
-    monkeypatch.setattr(rv.cluster_proxy, "fetch", fetch)
+    monkeypatch.setattr(rv.local_cluster, "fetch", fetch)
     args = types.SimpleNamespace(seed=100000, code=None, references_only=False,
                                  resume=True)
     results, refs = rv.run_slices(args, {"r": ("commit", final, "r_gp")}, 2, out, {}, {})
@@ -421,7 +401,7 @@ def test_reevaluate_resumes_from_finished_slices(tmp_path, monkeypatch):
 
 def _fake_pool(monkeypatch, tmp_path, submitted):
     tree = tmp_path / "tree"
-    monkeypatch.setattr(rv.cluster_proxy, "snapshot", lambda commit: "sha")
+    monkeypatch.setattr(rv.local_cluster, "snapshot", lambda commit: "sha")
     monkeypatch.setattr(rv.local_cluster, "tree", lambda sha: tree)
     monkeypatch.setattr(rv, "git", lambda *a, **k: "headsha")
 
@@ -429,8 +409,8 @@ def _fake_pool(monkeypatch, tmp_path, submitted):
         import yaml
         submitted.append((Path(config).stem, yaml.safe_load((tree / config).read_text())))
         return f"job-{len(submitted)}"
-    monkeypatch.setattr(rv.cluster_proxy, "submit", submit)
-    monkeypatch.setattr(rv.cluster_proxy, "wait", lambda jobs: None)
+    monkeypatch.setattr(rv.local_cluster, "submit", submit)
+    monkeypatch.setattr(rv.local_cluster, "wait", lambda jobs: None)
     monkeypatch.setattr(rv.local_cluster, "status", lambda job: {"exit_code": 0})
 
     def fetch(sha, remote, local, *a):
@@ -438,7 +418,7 @@ def _fake_pool(monkeypatch, tmp_path, submitted):
         (Path(local) / "sweep.json").write_text(json.dumps(
             {"points": [{"name": "r_gp", "pool": 72.0, "pool_se": 1.0}]}))
         (Path(local) / "per_round.parquet").write_text("x")
-    monkeypatch.setattr(rv.cluster_proxy, "fetch", fetch)
+    monkeypatch.setattr(rv.local_cluster, "fetch", fetch)
     monkeypatch.setattr(rv, "reference_score", lambda per_round, metric, name: (60.0, 2.0))
 
 

@@ -43,7 +43,7 @@ def clone(tmp_path, monkeypatch):
     camp = tmp_path / "zero.yml"
     camp.write_text(json.dumps({
         "prefix": "pfrace", "setting": "exp2", "mode": "free", "n_fresh": 6,
-        "generations": 0, "top_k": 6, "parallel": 6, "harness": "opencode",
+        "generations": 0, "parallel": 6, "harness": "opencode",
         "model": "m/m", "base_url": "{env:PF_LLM_BASE_URL}", "sobol_points": 16}))
     return repo, cm.Campaign(camp, pf_runs=tmp_path / "runs")
 

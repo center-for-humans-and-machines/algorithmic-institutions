@@ -1,4 +1,4 @@
-"""Assemble the open-weight path's agent prompts from their blocks.
+"""Assemble the policy finder's agent prompts from their blocks.
 
 The blocks are in scripts/policy_finder/prompts/: the shared core (core.md),
 a setting block (setting_exp2.md, setting_exp1.md), a mode block
@@ -19,8 +19,7 @@ one-change prompt and marks what the zero-shot prompt leaves out). The build
 fails unless the core states the tool budget the runner enforces
 (opencode_run.TOOL_BUDGET, TOOL_WARN).
 OpenCode's tool names are lower-case, so "the Edit tool" is written "the
-edit tool" (OPENCODE_WORDING). The handover path's definitions under
-.claude/agents/ are not made here.
+edit tool" (OPENCODE_WORDING).
 
 The built files are committed; a test fails when they differ from a fresh
 build (`--check`).

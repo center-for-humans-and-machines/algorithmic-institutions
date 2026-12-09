@@ -17,17 +17,15 @@
 # rule passing `validate-rule` (#227) within the instance's min_params and
 # max_params (null: no upper bound) on its sobol_points design, run with the
 # instance's python. Prints what is wrong otherwise.
-# The sections: on the open-weight path (harness opencode) the template of
-# the version's mode, each section with some text (change_note.py: zero-shot
-# and a first version Explorations, Findings, Rule, Rationale, References; a single-idea
-# version from 2 on also Change, before Rule); else (the handover path)
-# Explorations, Key findings, Hypothesis and its Justification. What the
-# sections say is not checked.
+# The sections: the template of the version's mode, each section with some
+# text (change_note.py: zero-shot and a first version Explorations, Findings,
+# Rule, Rationale, References; a single-idea version from 2 on also Change,
+# before Rule). What the sections say is not checked.
 # --commit then commits the write paths on the instance's branch, since the
 # agent has no git. PF_BASE, PF_RUNS and PF_WORKTREE_ROOT as in
 # new_instance.sh; PF_PYTHON overrides the instance's python, and
-# PF_VALIDATE_PYTHON that python for validate-rule alone (the open-weight
-# acceptance check on DAIS: the sim image, infra/dais/sim_python.sh).
+# PF_VALIDATE_PYTHON that python for validate-rule alone (the acceptance check
+# on DAIS: the sim image, infra/dais/sim_python.sh).
 
 set -euo pipefail
 
@@ -62,13 +60,12 @@ git -C "$MAIN" rev-parse --verify --quiet "$BRANCH" >/dev/null \
 # the current version, from the instance file (instance_settings.py)
 CONF="$WT/.claude/policy_finder.json"
 { read -r PY; read -r STEM; read -r START; read -r MIN_PARAMS; read -r MAX_PARAMS
-  read -r SOBOL_POINTS; read -r SETTING; read -r HARNESS; } < <(
+  read -r SOBOL_POINTS; read -r SETTING; } < <(
     python3 -c 'import json, sys
 c = json.load(open(sys.argv[1]))
 print(c["python"], c.get("rule_name") or sys.argv[2], c.get("start_commit") or "",
       c["min_params"], "none" if c["max_params"] is None else c["max_params"],
-      c.get("sobol_points", 256), c.get("setting", "exp2"), c.get("harness", "claude"),
-      sep="\n")' "$CONF" "$NAME"
+      c.get("sobol_points", 256), c.get("setting", "exp2"), sep="\n")' "$CONF" "$NAME"
 ) || { echo "FAIL: cannot read the instance from $CONF" >&2; exit 1; }
 PY="${PF_PYTHON:-$PY}"
 RULE="configs/managers/rule_based/$STEM.yml"
@@ -109,25 +106,12 @@ for path in "$RULE" "$NOTES"; do
     [[ -f "$WT/$path" ]] || { echo "FAIL: no $path" >&2; exit 1; }
 done
 
-# the notes' required headings, each after the previous one
-if [[ "$HARNESS" == opencode ]]; then
-    if ! reasons="$("$PY" "$(dirname "$0")/change_note.py" --conf "$CONF" < "$WT/$NOTES")"; then
-        while IFS= read -r reason; do
-            [[ -n "$reason" ]] && echo "FAIL: $NOTES: $reason" >&2
-        done <<< "$reasons"
-        exit 1
-    fi
-else
-    last=0
-    for heading in "## Explorations" "## Key findings" "## Hypothesis" \
-        "### Justification"; do
-        line="$(grep -n -x -F -- "$heading" "$WT/$NOTES" | head -1 | cut -d: -f1 || true)"
-        if [[ -z "$line" || "$line" -le "$last" ]]; then
-            echo "FAIL: $NOTES needs the section '$heading', in order" >&2
-            exit 1
-        fi
-        last="$line"
-    done
+# the notes' required headings, each after the previous one, each with text
+if ! reasons="$("$PY" "$(dirname "$0")/change_note.py" --conf "$CONF" < "$WT/$NOTES")"; then
+    while IFS= read -r reason; do
+        [[ -n "$reason" ]] && echo "FAIL: $NOTES: $reason" >&2
+    done <<< "$reasons"
+    exit 1
 fi
 
 # the rule passes validate-rule (#227) within the instance's limits

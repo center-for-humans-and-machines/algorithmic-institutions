@@ -65,7 +65,7 @@ def test_the_single_idea_load_gate_counts_the_agents_generation(tmp_path, monkey
     import sys
     camp = tmp_path / "si.yml"
     camp.write_text("prefix: pfx\nmode: single_idea\nn_fresh: 2\ngenerations: 1\n"
-                    "top_k: 2\nmin_params: 0\nmax_params: 0\n")
+                    "model: m/m\nbase_url: http://x\n")
     (tmp_path / "campaign").mkdir()
     (tmp_path / "campaign/si.json").write_text(json.dumps({"generations": [
         {"index": 1, "finished": True,

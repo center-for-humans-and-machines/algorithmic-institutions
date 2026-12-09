@@ -42,6 +42,10 @@ def version(tmp_path, monkeypatch):
     stub.write_text(f'#!/bin/sh\ncase "$1" in *pipeline.py) exit 0;; esac\n'
                     f'exec {sys.executable} "$@"\n')
     stub.chmod(0o755)
+    # validate-rule runs in the sim image on DAIS (infra/dais/sim_python.sh):
+    # here the host's python stands in for it
+    (repo / "infra/dais/sim_python.sh").write_text(
+        f'#!/bin/sh\nexec {sys.executable} "$@"\n')
     for key in list(os.environ):
         if key.startswith("PF_"):
             monkeypatch.delenv(key)
@@ -49,7 +53,7 @@ def version(tmp_path, monkeypatch):
     monkeypatch.setenv("PF_BASE", branch)
     monkeypatch.setenv("PF_RUNS", str(tmp_path / "runs"))
     subprocess.run([str(repo / "scripts/policy_finder/new_instance.sh"), "pfacc-1",
-                    "--harness", "opencode", "--model", "m/m", "--base-url", "http://x",
+                    "--model", "m/m", "--base-url", "http://x",
                     "--sobol-points", "16"], check=True, capture_output=True)
     spec = importlib.util.spec_from_file_location(
         "pipeline_clone", repo / "scripts/policy_finder/pipeline.py")

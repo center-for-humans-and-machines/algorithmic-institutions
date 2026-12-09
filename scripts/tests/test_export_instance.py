@@ -14,6 +14,9 @@ SPEC.loader.exec_module(ex)
 
 NAME = "pf-20990101-1"
 OTHER = "pf-20990101-12"
+OPEN_WEIGHT = {"model": "zai-org/GLM-5.3", "min_params": 0, "max_params": 5,
+               "sobol_points": 256, "python": "python3", "start_commit": "abc",
+               "base_url": "http://n:1/v1"}
 
 
 def _write(root, rel, text="x\n"):
@@ -29,7 +32,8 @@ def layout(tmp_path):
     exports.mkdir()
     _write(wt, ".git", "gitdir: /somewhere\n")
     _write(wt, ".claude/policy_finder.json", json.dumps(
-        {"name": NAME, "version": 2, "rule_name": f"{NAME}-v2"}))
+        {**OPEN_WEIGHT, "name": NAME, "version": 2, "rule_name": f"{NAME}-v2",
+         "setting": "exp2", "mode": "single_idea", "base_version": NAME}))
     _write(wt, ".claude/agents/policy-finder.md", "agent\n")
     _write(wt, ".claude/agents/policy-finder-host.md", "host\n")
     _write(wt, ".claude/skills/policy-finder/SKILL.md", "skill\n")
@@ -48,7 +52,6 @@ def layout(tmp_path):
     _write(wt, f"plots/simulation/policy_finder/{OTHER}_sweep/sweep.json", "{}\n")
     _write(wt, f"scripts/policy_finder/{NAME}/explore.py", "a = 1\n")
     _write(wt, "scripts/policy_finder/pipeline.py", "code\n")
-    _write(wt, "scripts/policy_finder/observation_app/dashboard.py", "dash\n")
     _write(main, "experiments/2group_8agent_50ep.csv", "human,data\n")
     _write(main, "plots/simulation/25_LEVIN_run1_ah_zero_pairings_batched/per_round.parquet",
            "PAR1")
@@ -64,9 +67,12 @@ def test_build_keeps_only_the_lineage(layout):
     export = Path(ex.build(wt, main, exports))
     assert export == exports / f"{NAME}-v2"
     assert _files(export) == sorted([
-        ".claude/agents/policy-finder-host.md",
-        ".claude/agents/policy-finder.md",
-        ".claude/policy_finder.json",
+        ".opencode/.gitignore",
+        ".opencode/agents/policy-finder.md",
+        ".opencode/opencode.json",
+        ".opencode/plugins/tool-budget.js",
+        "policy_finder/policy_finder.json",
+        "policy_finder/policy_finder_reference.md",
         "configs/managers/rule_based/.gitkeep",
         f"configs/managers/rule_based/{NAME}.yml",
         f"configs/simulation/policy_finder/{NAME}_sweep_p1of2.yml",
@@ -145,9 +151,8 @@ def test_collect_reports_strays(layout):
 def test_an_exp1_export_holds_its_own_game(layout):
     wt, main, exports = layout
     _write(wt, ".claude/policy_finder.json", json.dumps(
-        {"name": NAME, "version": 2, "rule_name": f"{NAME}-v2", "setting": "exp1"}))
-    _write(wt, ".claude/agents/policy-finder-exp1.md",
-           "---\nname: policy-finder-exp1\nmodel: opus\n---\n\nThe exp1 game.\n")
+        {**OPEN_WEIGHT, "name": NAME, "version": 2, "rule_name": f"{NAME}-v2",
+         "setting": "exp1", "mode": "single_idea", "base_version": NAME}))
     _write(wt, "docs/reports/basics.md", "exp2 game\n")
     _write(wt, "docs/reports/basics_exp1.md", "exp1 game\n")
     _write(wt, "configs/simulation/manager_testing/28_EXP1_baselines.yml", "rl\n")
@@ -155,10 +160,6 @@ def test_an_exp1_export_holds_its_own_game(layout):
     _write(main, "plots/simulation/29_EXP1_reference/per_round.parquet", "PAR1")
     export = Path(ex.build(wt, main, exports))
     files = _files(export)
-    # the exp1 definition, under the name policy-finder-host starts
-    agent = (export / ".claude/agents/policy-finder.md").read_text()
-    assert agent.startswith("---\nname: policy-finder\n") and "The exp1 game." in agent
-    assert ".claude/agents/policy-finder-exp1.md" not in files
     assert "experiments/pilot_random1_player_round_slim.csv" in files
     assert "plots/simulation/29_EXP1_reference/per_round.parquet" in files
     assert "docs/reports/basics_exp1.md" in files
@@ -174,93 +175,17 @@ def test_an_exp2_export_has_no_exp1_game(layout):
            f"rule: {OTHER}\n")
     files = _files(Path(ex.build(wt, main, exports)))
     assert "docs/reports/basics_exp1.md" not in files
-    assert (Path(exports) / f"{NAME}-v2/.claude/agents/policy-finder.md").read_text() == "agent\n"
 
 
-def _multi(layout):
-    wt, main, exports = layout
-    _write(wt, ".claude/policy_finder.json", json.dumps(
-        {"name": NAME, "version": 2, "rule_name": f"{NAME}-v2", "setting": "exp2_multi"}))
-    _write(wt, ".claude/agents/policy-finder-exp2-multi.md",
-           "---\nname: policy-finder-exp2-multi\nmodel: opus\n---\n\nAny manager.\n")
-    _write(wt, "docs/reports/basics.md", "exp2 game, against ah\n")
-    _write(wt, "docs/reports/basics_exp2_multi.md", "the game, another manager\n")
-    _write(wt, "configs/simulation/opponents/exp2_multi.yml", "opponent_1: {name: x}\n")
-    _write(wt, "configs/simulation/manager_testing/25_LEVIN_run1_ah_zero_pairings_batched.yml",
-           "template\n")
-    _write(wt, "plots/simulation/25_LEVIN_run1_ah_zero_pairings_batched/x.jpg", "jpg")
-    _write(wt, f"plots/simulation/policy_finder/{NAME}_sweep/sweep.json",
-           '{"opponents": ["opponent_1"]}\n')
-    return wt, main, exports
-
-
-def test_an_exp2_multi_export_tells_nothing_of_the_opponents(layout):
-    wt, main, exports = _multi(layout)
-    export = Path(ex.build(wt, main, exports))
-    files = _files(export)
-    agent = (export / ".claude/agents/policy-finder.md").read_text()
-    assert agent.startswith("---\nname: policy-finder\n") and "Any manager." in agent
-    assert "docs/reports/basics_exp2_multi.md" in files
-    assert "experiments/2group_8agent_50ep.csv" in files
-    # its own results, under opaque keys, stay
-    assert f"plots/simulation/policy_finder/{NAME}_sweep/sweep.json" in files
-    for gone in ("docs/reports/basics.md",
-                 "configs/simulation/opponents/exp2_multi.yml",
-                 f"configs/simulation/policy_finder/{NAME}_sweep_p1of2.yml",
-                 "configs/simulation/manager_testing/25_LEVIN_run1_ah_zero_pairings_batched.yml"):
-        assert gone not in files
-    assert not any(f.startswith("plots/simulation/25_LEVIN") for f in files)
-
-
-@pytest.mark.parametrize("text", ["Levin's rule", "x_s001_vs_ah", "punishment_multinomial_x"])
-def test_an_exp2_multi_export_fails_on_an_opponent_term(layout, text):
-    wt, main, exports = _multi(layout)
-    _write(wt, "src/aimanager/hint.py", f"# {text}\n")
-    with pytest.raises(ex.ExportError, match="its opponents"):
-        ex.build(wt, main, exports)
-
-
-def test_other_exports_hold_no_opponents_file(layout):
+def test_exports_hold_no_opponents_file_or_other_game_doc(layout):
     wt, main, exports = layout
     _write(wt, "configs/simulation/opponents/exp2_multi.yml", "rule: pf-20261104-12-v7\n")
     _write(wt, "docs/reports/basics_exp2_multi.md", "multi game\n")
+    _write(wt, "docs/reports/basics_exp2_diff.md", "the lead over ah\n")
     files = _files(Path(ex.build(wt, main, exports)))
     assert "configs/simulation/opponents/exp2_multi.yml" not in files
     assert "docs/reports/basics_exp2_multi.md" not in files
-
-
-def test_an_exp2_diff_export_has_its_own_game_doc_and_the_ah_reference(layout):
-    wt, main, exports = layout
-    _write(wt, ".claude/policy_finder.json", json.dumps(
-        {"name": NAME, "version": 2, "rule_name": f"{NAME}-v2", "setting": "exp2_diff"}))
-    _write(wt, ".claude/agents/policy-finder-exp2-diff.md",
-           "---\nname: policy-finder-exp2-diff\nmodel: opus\n---\n\nLead over ah.\n")
-    _write(wt, "docs/reports/basics.md", "exp2 game\n")
-    _write(wt, "docs/reports/basics_exp2_multi.md", "multi game\n")
-    _write(wt, "docs/reports/basics_exp2_diff.md", "the lead over ah\n")
-    _write(wt, "configs/simulation/opponents/exp2_diff.yml", "ah: {name: ah}\n")
-    _write(wt, "plots/simulation/29_EXP1_reference/x.jpg", "jpg")
-    export = Path(ex.build(wt, main, exports))
-    files = _files(export)
-    agent = (export / ".claude/agents/policy-finder.md").read_text()
-    assert agent.startswith("---\nname: policy-finder\n") and "Lead over ah." in agent
-    assert "docs/reports/basics_exp2_diff.md" in files
-    for gone in ("docs/reports/basics.md", "docs/reports/basics_exp2_multi.md",
-                 "configs/simulation/opponents/exp2_diff.yml",
-                 "plots/simulation/29_EXP1_reference/x.jpg"):
-        assert gone not in files
-    assert any(f.startswith("plots/simulation/25_LEVIN") for f in files)
-
-
-def test_other_exports_hold_no_diff_game_doc(layout):
-    wt, main, exports = layout
-    _write(wt, "docs/reports/basics_exp2_diff.md", "the lead over ah\n")
-    assert "docs/reports/basics_exp2_diff.md" not in _files(Path(ex.build(wt, main, exports)))
-
-
-OPEN_WEIGHT = {"harness": "opencode", "model": "qwen/qwen3-coder-next",
-               "min_params": 0, "max_params": 5, "sobol_points": 256,
-               "python": "python3", "start_commit": "abc", "base_url": "http://n:1/v1"}
+    assert "docs/reports/basics_exp2_diff.md" not in files
 
 
 @pytest.mark.parametrize("setting", ["exp2", "exp1"])
@@ -287,7 +212,7 @@ def test_an_open_weight_export(layout, setting, mode, version, prompt):
         built / f"reference-{prompt}-{setting}.md").read_text()
     seen = json.loads((export / "policy_finder/policy_finder.json").read_text())
     assert set(seen) <= set(ex.AGENT_KEYS) and seen["setting"] == setting
-    assert "base_url" not in seen and "harness" not in seen
+    assert "base_url" not in seen and "model" not in seen
     assert not any(f.startswith(".claude/") for f in files)
     assert "src/aimanager/AGENTS.md" not in files
     assert ".opencode/plugins/tool-budget.js" in files
@@ -375,24 +300,15 @@ def _sweep(n=256, base=50.0):
             "n_episodes": 500, "points": points}
 
 
-@pytest.mark.parametrize("open_weight", [True, False])
-def test_sweep_files_are_tables_on_the_open_weight_path_only(layout, open_weight):
-    """The open-weight export holds compact sweep results (fewer tool calls to
-    read): a table, the same points and values at four digits, best first;
-    the handover export the files as the pipeline wrote them."""
+def test_sweep_files_are_tables(layout):
+    """The export holds compact sweep results (fewer tool calls to read): a
+    table, the same points and values at four digits, best first."""
     wt, main, exports = layout
-    if open_weight:
-        _write(wt, ".claude/policy_finder.json", json.dumps({
-            **OPEN_WEIGHT, "name": NAME, "version": 2, "rule_name": f"{NAME}-v2",
-            "setting": "exp2", "mode": "single_idea", "base_version": NAME}))
     sweep = _sweep()
     rel = f"plots/simulation/policy_finder/{NAME}_sweep/sweep.json"
     _write(wt, rel, json.dumps(sweep, indent=2))
     export = Path(ex.build(wt, main, exports))
     text = (export / rel).read_text()
-    if not open_weight:
-        assert text == json.dumps(sweep, indent=2)
-        return
     data, points = _points(text)
     assert data["columns"] == ["point", *sweep["points"][0]["params"], "pool", "pool_se",
                                "members"]  # n_episodes once, in the head
@@ -445,15 +361,6 @@ def test_landscapes_points_become_a_table_and_no_line_is_cut():
     assert slim["profiles"]["param_3"]["mean"][100] == round(60 + 100 / 7, 2)
     assert slim["columns"] == ["point", "mean", "sd"] and points["s255"]["mean"] == 145.0
     assert max(len(line) for line in text.splitlines()) <= ex.LINE_CHARS
-
-
-def test_no_single_idea_agent_on_the_handover_path(layout):
-    wt, main, exports = layout
-    _write(wt, ".claude/policy_finder.json", json.dumps(
-        {"name": NAME, "version": 2, "rule_name": f"{NAME}-v2", "setting": "exp2_multi",
-         "mode": "single_idea"}))
-    with pytest.raises(ex.ExportError, match="no agent for mode single_idea on the handover"):
-        ex.build(wt, main, exports)
 
 
 def test_references_are_passed_on_from_every_version_at_their_cap():

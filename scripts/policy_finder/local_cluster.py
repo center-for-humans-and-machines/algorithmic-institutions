@@ -1,16 +1,15 @@
-"""The policy finder's cluster calls on the machine the pipeline runs on.
+"""The policy finder's sims, on the machine the pipeline runs on.
 
-The second backend behind cluster_proxy.py's functions, selected by
-PF_CLUSTER_BACKEND=local (cluster_proxy.py installs these functions in place
-of its own). Built for a DAIS CPU job (infra/dais/pipeline.slurm.sh), where
-the unchanged sim image runs fastest as many single-threaded processes, one
-per hyperthread (docs/reports/dais_open_weight_setup.md):
+Built for a DAIS CPU job (infra/dais/pipeline.slurm.sh,
+infra/dais/campaign.slurm.sh), where the unchanged sim image runs fastest as
+many single-threaded processes, one per hyperthread
+(docs/reports/dais_open_weight_setup.md):
 
   - `snapshot(ref)`: the commit's files (`git archive`) in
     $PF_LOCAL_ROOT/snapshots/<sha>/tree, made under a lock; its sims write
     their outputs there
   - `run(command, sha)`: the command in the sim image (Apptainer) on that
-    tree, at /opt/algorithmic-institutions as on Raven; (exit code, log)
+    tree, at /opt/algorithmic-institutions; (exit code, log)
   - `validate_rule(...)`: validate-rule through `run`
   - `submit(config, sha)`: one sim into the pool: a detached worker process
     that takes a free CPU slot, pins itself to it, clears the config's output
@@ -35,22 +34,20 @@ are pruned after PF_LOCAL_KEEP_DAYS. A worker killed with its Slurm job
 leaves no final status: the job is `lost`, and the pipeline reruns it without
 counting an attempt (within limits, pipeline.py LOST_ROUNDS and LOST_LIMIT).
 
-Slicing: the pipeline asks this backend how many parts a sweep of the real
-design (distinct Sobol points) has (`sweep_parts`) and splits it with
-generate_sim_config.py's own `--n-parts`; merge_sweeps.py joins them as for
-Raven's two parts. Parts of about PF_LOCAL_PART_EPISODES episodes each
-(default 4000) keep every CPU of the pool
-busy. A sim seeds its batch i with `seed + i` and part k starts after the
-batches of the parts before it, so a split plays the same games as one whole
-sim exactly when every part but the last fills whole batches. The smallest such split is
-chosen; when none exists (exp2_multi: 512 episodes a point in batches of
-1000), Raven's own split is used (for exp2_multi 2 parts, so 2 single-threaded
-sims, slow but correct), and the pipeline records `parts_aligned: false`.
-Either way the result does not depend on the pool's size. A design with an
-odd number of distinct points above 16 (a rule with int params) has no
-aligned split into 3 or more parts with generate_sim_config.py's edges
-(round(k * points / n)), so it runs as one or two sims: minutes instead of
-about 20 s, with the same result.
+Slicing: the pipeline asks how many parts a sweep of the real design
+(distinct Sobol points) has (`sweep_parts`) and splits it with
+generate_sim_config.py's own `--n-parts`; merge_sweeps.py joins them. Parts
+of about PF_LOCAL_PART_EPISODES episodes each (default 4000) keep every CPU
+of the pool busy. A sim seeds its batch i with `seed + i` and part k starts
+after the batches of the parts before it, so a split plays the same games as
+one whole sim exactly when every part but the last fills whole batches. The
+smallest such split is chosen; when none exists, the split by the largest
+sim (`max_job_episodes`) is used and the pipeline records
+`parts_aligned: false`. Either way the result does not depend on the pool's
+size. A design with an odd number of distinct points above 16 (a rule with
+int params) has no aligned split into 3 or more parts with
+generate_sim_config.py's edges (round(k * points / n)), so it runs as one or
+two sims: minutes instead of about 20 s, with the same result.
 
 Settings (environment):
   PF_LOCAL_ROOT          snapshots, jobs (default $PF_RUNS/local_cluster)
@@ -71,8 +68,7 @@ Settings (environment):
   PF_LOCAL_POLL_SECONDS  between queue polls in wait() (default 5)
   PF_LOCAL_KEEP_DAYS     done jobs' folders are kept this long (default 7)
 
-A version started on Raven cannot resume here: its snapshots are Raven's, and
-`submit` refuses a snapshot it does not have.
+`submit` refuses a snapshot this machine does not have.
 """
 
 import contextlib
@@ -94,23 +90,23 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 MAIN = HERE.parents[1]
-#: Inside the image, a snapshot is mounted at the repo path (as on Raven)
+#: Inside the image, a snapshot is mounted at the repo path
 REPO = "/opt/algorithmic-institutions"
-#: The batch size of each setting's sweep sims and whether its parts play
-#: common games (generate_sim_config.py SETTINGS; a test keeps them equal)
-SWEEP_BATCH = {"exp2": 1000, "exp2_multi": 1000, "exp1": 1000, "exp2_diff": None}
+#: The batch size of each setting's sweep sims (generate_sim_config.py
+#: SETTINGS; a test keeps them equal)
+SWEEP_BATCH = {"exp2": 1000, "exp1": 1000}
 WORKER_EXIT = {"timeout": 124, "setup": 125, "foreign_code": 86}
 #: Signals that end a Slurm job's processes: a worker or sim ended by one of
 #: them leaves its job lost (rerun without counting), not failed
 ENDING_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
 
 
-def _cp():
-    """cluster_proxy, for its exception classes (imported late: it imports
-    this module when the backend is selected)."""
-    import cluster_proxy
+class ClusterError(Exception):
+    pass
 
-    return cluster_proxy
+
+class NoOutput(ClusterError):
+    """The snapshot has no such output: its job wrote nothing."""
 
 
 def _env(name, default=None):
@@ -123,7 +119,7 @@ def root():
     if not path:
         pf_runs = _env("PF_RUNS")
         if not pf_runs:
-            raise _cp().ClusterError("set PF_LOCAL_ROOT or PF_RUNS")
+            raise ClusterError("set PF_LOCAL_ROOT or PF_RUNS")
         path = os.path.join(pf_runs, "local_cluster")
     return Path(path)
 
@@ -168,7 +164,7 @@ def snapshot(ref):
     """
     result = _git("rev-parse", "--verify", f"{ref}^{{commit}}")
     if result.returncode != 0:
-        raise _cp().ClusterError(f"no commit {ref}: {result.stderr.strip()}")
+        raise ClusterError(f"no commit {ref}: {result.stderr.strip()}")
     sha = result.stdout.strip()
     target = tree(sha)
     with _snapshot_lock(sha):
@@ -187,7 +183,7 @@ def snapshot(ref):
         err = archive.stderr.read().decode(errors="replace")
         if archive.wait() != 0 or untar.returncode != 0:
             shutil.rmtree(partial, ignore_errors=True)
-            raise _cp().ClusterError(f"snapshot of {sha[:12]} failed: {err}"
+            raise ClusterError(f"snapshot of {sha[:12]} failed: {err}"
                                      f"{untar.stderr.decode(errors='replace')}")
         (partial / "artifacts").mkdir(exist_ok=True)  # the models' bind point
         shutil.rmtree(target, ignore_errors=True)  # a half-made one (lock held)
@@ -267,10 +263,10 @@ def argv(sha, command, tmp, n_threads):
                "PYTHONDONTWRITEBYTECODE": "1", "CUDA_VISIBLE_DEVICES": ""}
         return ["bash", "-c", command], str(repo), env
     if mode != "apptainer":
-        raise _cp().ClusterError(f"PF_LOCAL_CONTAINER is apptainer or none, not {mode}")
+        raise ClusterError(f"PF_LOCAL_CONTAINER is apptainer or none, not {mode}")
     sif = _env("PF_SIM_SIF")
     if not sif or not os.path.exists(sif):
-        raise _cp().ClusterError(f"PF_SIM_SIF is not an image: {sif!r}")
+        raise ClusterError(f"PF_SIM_SIF is not an image: {sif!r}")
     artifacts = _env("PF_ARTIFACTS", str(MAIN / "artifacts"))
     cmd = ["apptainer", "exec", "--containall", "--cleanenv", "--writable-tmpfs",
            "--no-mount", "cwd,tmp,bind-paths", "--bind", f"{tmp}:/tmp",
@@ -308,7 +304,7 @@ def run(command, sha=None, timeout=3600):
             result = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True,
                                     text=True, timeout=timeout)
         except subprocess.TimeoutExpired as e:
-            raise _cp().ClusterError(f"{command[:200]} still running after {timeout} s"
+            raise ClusterError(f"{command[:200]} still running after {timeout} s"
                                      f"\n{e.stdout or ''}") from None
     return result.returncode, result.stdout + result.stderr
 
@@ -364,7 +360,7 @@ def jobs_dir():
 
 def job_dir(job):
     if not re.fullmatch(r"local-\d+", str(job)):
-        raise _cp().ClusterError(f"not a local job id: {job!r}")
+        raise ClusterError(f"not a local job id: {job!r}")
     return jobs_dir() / str(job)
 
 
@@ -414,9 +410,9 @@ def submit(config, sha, run_group="policy-finder"):
     """`python -m aimanager simulate <config>` on snapshot `sha`, into the
     pool. Returns the job id at once; the sim waits for a free slot."""
     if not (tree(sha).parent / "complete").exists():
-        raise _cp().ClusterError(f"no snapshot {sha[:12]}: snapshot() it first")
+        raise ClusterError(f"no snapshot {sha[:12]}: snapshot() it first")
     if not (tree(sha) / config).is_file():
-        raise _cp().ClusterError(f"no {config} in snapshot {sha[:12]}")
+        raise ClusterError(f"no {config} in snapshot {sha[:12]}")
     n = _new_job()
     if n % 50 == 0:
         prune()
@@ -475,7 +471,7 @@ def _clear_output(repo, config):
         return
     target = (repo / out).resolve()
     if repo.resolve() not in target.parents:
-        raise _cp().ClusterError(f"{config}: output_dir {out} is outside the snapshot")
+        raise ClusterError(f"{config}: output_dir {out} is outside the snapshot")
     shutil.rmtree(target, ignore_errors=True)
 
 
@@ -717,10 +713,10 @@ def fetch(sha, remote_dir, local_dir, key=None):
     """Copy snapshot `sha`'s output `remote_dir` (repo-relative) into
     `local_dir`; the bytes copied."""
     if not re.fullmatch(r"[A-Za-z0-9._/-]+", remote_dir) or ".." in remote_dir:
-        raise _cp().ClusterError(f"unsafe path {remote_dir!r}")
+        raise ClusterError(f"unsafe path {remote_dir!r}")
     source = tree(sha) / remote_dir
     if not source.is_dir():
-        raise _cp().NoOutput(f"no {remote_dir} on snapshot {sha[:12]}")
+        raise NoOutput(f"no {remote_dir} on snapshot {sha[:12]}")
     os.makedirs(local_dir, exist_ok=True)
     shutil.copytree(source, local_dir, dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns(".*"))
@@ -738,8 +734,8 @@ def edges(points, n_parts):
 
 def aligned(points, per_point, batch, n_parts):
     """Does every part but the last fill whole batches (so the split plays the
-    games of one whole sim)? `batch` None: common games, any split does."""
-    if batch is None or n_parts == 1:
+    games of one whole sim)?"""
+    if n_parts == 1:
         return True
     e = edges(points, n_parts)
     return all((e[k + 1] - e[k]) * per_point % batch == 0 for k in range(n_parts - 1))
@@ -748,7 +744,7 @@ def aligned(points, per_point, batch, n_parts):
 def sweep_parts(points, per_point, setting, max_job_episodes):
     """(parts, aligned) for a design of `points` distinct points: the smallest
     split into parts of at most PF_LOCAL_PART_EPISODES episodes that plays the
-    games of one whole sim; without one, Raven's split (by its job size).
+    games of one whole sim; without one, the split by `max_job_episodes`.
     Never more parts than points."""
     batch = SWEEP_BATCH[setting]
     target = int(_env("PF_LOCAL_PART_EPISODES", "4000"))

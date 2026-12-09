@@ -1,4 +1,4 @@
-"""The notes check of the open-weight path (check_instance.sh, pipeline.py).
+"""The notes check of an instance version (check_instance.sh, pipeline.py).
 
 A version is accepted by two hard facts (docs/plans/policy-finder-slim-setup.md):
 its notes use the template of its mode, and its rule passes validate-rule.

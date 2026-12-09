@@ -1,7 +1,5 @@
-"""pipeline.py's agent step for harness opencode: an attempt is judged by what
-it left (the acceptance check), however the session ended; failed attempts
-are counted with a bounded back-off, never the Claude plan's limit
-handling."""
+"""pipeline.py's agent step: an attempt is judged by what it left (the
+acceptance check), however the session ended; failed attempts are counted."""
 
 import contextlib
 import importlib.util
@@ -26,14 +24,11 @@ def version(tmp_path, monkeypatch):
     conf = tmp_path / "worktrees/pf-x/.claude/policy_finder.json"
     conf.parent.mkdir(parents=True)
     conf.write_text(json.dumps({"name": "pf-x", "rule_name": "pf-x", "version": 1,
-                                "harness": "opencode", "model": "q/c",
-                                "base_url": "http://x"}))
+                                "model": "q/c", "base_url": "http://x"}))
     sleeps = []
     monkeypatch.setattr(pl.time, "sleep", sleeps.append)
     monkeypatch.setattr(pl.agent_runner, "slot", lambda d: contextlib.nullcontext(0))
     monkeypatch.setattr(pl.export_instance, "build", lambda *a: None)
-    monkeypatch.setattr(pl.usage, "limited", lambda *a: pytest.fail("plan limits"))
-    monkeypatch.setattr(pl.usage, "gate", lambda *a, **k: pytest.fail("plan gate"))
     v = pl.Version("pf-x")
     v.data["prompt"] = "Design your rule."
     monkeypatch.setattr(v, "keep_transcripts", lambda run_id: 0)
@@ -56,14 +51,13 @@ def write_rule(version):
 
 def runs(monkeypatch, version, records):
     queue = list(records)
-    monkeypatch.setattr(pl.agent_runner, "start", lambda *a, **k: f"r{len(queue)}")
+    monkeypatch.setattr(pl.agent_apptainer, "start", lambda *a, **k: f"r{len(queue)}")
 
-    def finish(run_id, log=print, harness="claude"):
-        assert harness == "opencode"
+    def finish(run_id, log=print):
         status, report = queue.pop(0)
         return {"status": status, "report": report, "result": summary(status),
                 "models": ["local/q/c"]}
-    monkeypatch.setattr(pl.agent_runner, "finish", finish)
+    monkeypatch.setattr(pl.agent_apptainer, "finish", finish)
 
 
 def test_failed_sessions_are_counted_then_fail(version, monkeypatch):
@@ -71,7 +65,6 @@ def test_failed_sessions_are_counted_then_fail(version, monkeypatch):
     with pytest.raises(pl.Failed, match=f"failed {pl.AGENT_ATTEMPTS} times"):
         version.step_agent()
     assert len(version.data["agent_runs"]) == pl.AGENT_ATTEMPTS
-    assert "limited_runs" not in version.data
     assert version.sleeps == []  # the next attempt at once
 
 
@@ -102,15 +95,15 @@ def test_every_rerun_starts_from_a_fresh_export(version, monkeypatch):
     def start(*a, **k):
         return f"r{len(builds)}"
 
-    def finish(run_id, log=print, harness="claude"):
+    def finish(run_id, log=print):
         what = next(outcomes)
         record = {"status": what, "report": "done" if what == "succeeded" else "",
                   "result": summary(what), "models": []}
         if what == "endpoint":
             raise pl.agent_runner.EndpointError("server down", dict(record, status="failed"))
         return record
-    monkeypatch.setattr(pl.agent_runner, "start", start)
-    monkeypatch.setattr(pl.agent_runner, "finish", finish)
+    monkeypatch.setattr(pl.agent_apptainer, "start", start)
+    monkeypatch.setattr(pl.agent_apptainer, "finish", finish)
     rule = version.exports / version.stem / version.rule
     rule.parent.mkdir(parents=True)
     rule.write_text("params: {}\n")
@@ -137,8 +130,8 @@ def test_a_start_that_failed_is_followed_by_a_fresh_export(version, monkeypatch)
         if isinstance(what, Exception):
             raise what
         return what
-    monkeypatch.setattr(pl.agent_runner, "start", start)
-    monkeypatch.setattr(pl.agent_runner, "finish", lambda *a, **k: {
+    monkeypatch.setattr(pl.agent_apptainer, "start", start)
+    monkeypatch.setattr(pl.agent_apptainer, "finish", lambda *a, **k: {
         "status": "succeeded", "report": "done", "result": summary("succeeded"),
         "models": []})
     rule = version.exports / version.stem / version.rule
@@ -169,8 +162,8 @@ def test_a_session_ended_at_a_limit_is_judged_by_what_it_left(version, monkeypat
     write_rule(version)
     limits = summary("succeeded", length_stops=2, tool_loop={"repeats": 20},
                      overflow={"overflows": 1, "recovered": True}, timed_out=True)
-    monkeypatch.setattr(pl.agent_runner, "start", lambda *a, **k: "r1")
-    monkeypatch.setattr(pl.agent_runner, "finish", lambda *a, **k: {
+    monkeypatch.setattr(pl.agent_apptainer, "start", lambda *a, **k: "r1")
+    monkeypatch.setattr(pl.agent_apptainer, "finish", lambda *a, **k: {
         "status": "failed", "report": "", "result": limits, "models": []})
     version.step_agent()
     assert len(version.data["agent_runs"]) == 1 and version.sleeps == []
@@ -194,7 +187,7 @@ def test_a_rejected_attempts_files_leave_the_worktree(tmp_path, monkeypatch):
     wt = tmp_path / "worktrees/pf-x"
     (wt / ".claude").mkdir(parents=True)
     (wt / ".claude/policy_finder.json").write_text(json.dumps(
-        {"name": "pf-x", "rule_name": "pf-x-v2", "version": 2, "harness": "opencode"}))
+        {"name": "pf-x", "rule_name": "pf-x-v2", "version": 2}))
     helper = wt / "scripts/policy_finder/pf-x/helper.py"
     helper.parent.mkdir(parents=True)
     helper.write_text("committed\n")
@@ -245,8 +238,7 @@ def test_a_fit_cut_short_reruns_its_missing_sweep_parts(tmp_path, monkeypatch):
     conf = tmp_path / f"worktrees/{name}/.claude/policy_finder.json"
     conf.parent.mkdir(parents=True)
     conf.write_text(json.dumps({"name": name, "rule_name": stem, "version": 11,
-                                "harness": "opencode", "model": "q/c", "setting": "exp1"}))
-    monkeypatch.setattr(pl.cluster_proxy, "BACKEND", "local")
+                                "model": "q/c", "setting": "exp1"}))
     state = json.loads((Path(__file__).parent / "fixtures/state_fit_without_parts.json")
                        .read_text())
     (tmp_path / f"worktrees/{stem}.state.json").write_text(json.dumps(state))
@@ -255,7 +247,7 @@ def test_a_fit_cut_short_reruns_its_missing_sweep_parts(tmp_path, monkeypatch):
 
     def fetch(sha, remote, local, key=None):
         if remote not in submitted:  # the first run's outputs are gone too
-            raise pl.cluster_proxy.NoOutput(remote)
+            raise pl.local_cluster.NoOutput(remote)
         Path(local).mkdir(parents=True, exist_ok=True)
         part = Path(remote).name
         (Path(local) / "sweep.json").write_text(json.dumps(
@@ -265,10 +257,10 @@ def test_a_fit_cut_short_reruns_its_missing_sweep_parts(tmp_path, monkeypatch):
     def submit(config, sha, run_group=None):
         submitted.append(config.replace(pl.CONFIG_DIR, pl.OUT_DIR).replace(".yml", ""))
         return f"job-{len(submitted)}"
-    monkeypatch.setattr(pl.cluster_proxy, "fetch", fetch)
-    monkeypatch.setattr(pl.cluster_proxy, "submit", submit)
-    monkeypatch.setattr(pl.cluster_proxy, "wait", lambda jobs: None)
-    monkeypatch.setattr(pl.cluster_proxy, "lost", lambda job: False)
+    monkeypatch.setattr(pl.local_cluster, "fetch", fetch)
+    monkeypatch.setattr(pl.local_cluster, "submit", submit)
+    monkeypatch.setattr(pl.local_cluster, "wait", lambda jobs: None)
+    monkeypatch.setattr(pl.local_cluster, "lost", lambda job: False)
     monkeypatch.setattr(v, "py", lambda *a: merged.append(a))
     monkeypatch.setattr(v, "commit", lambda paths, what: "c0ffee")
     v.step_fit()
@@ -280,8 +272,8 @@ def test_a_fit_cut_short_reruns_its_missing_sweep_parts(tmp_path, monkeypatch):
 
 
 def test_lost_runs_stop_the_version_as_a_resumable_error(version, monkeypatch):
-    monkeypatch.setattr(pl.agent_runner, "start", lambda *a, **k: "r1")
-    monkeypatch.setattr(pl.agent_runner, "finish", lambda *a, **k: {
+    monkeypatch.setattr(pl.agent_apptainer, "start", lambda *a, **k: "r1")
+    monkeypatch.setattr(pl.agent_apptainer, "finish", lambda *a, **k: {
         "status": "lost", "report": "", "result": {}, "models": [], "error": "job ended"})
     monkeypatch.setattr(pl, "STEPS", ("agent",))
     state = version.run()
@@ -296,27 +288,23 @@ def test_an_accepted_attempt_is_not_redone_after_a_kill(version, monkeypatch):
     version.step_agent()
     assert version.data["agent_runs"][-1]["accepted"] is True
     # killed before the step was saved: the resume starts no session
-    monkeypatch.setattr(pl.agent_runner, "start", lambda *a, **k: pytest.fail("started"))
+    monkeypatch.setattr(pl.agent_apptainer, "start", lambda *a, **k: pytest.fail("started"))
     version.step_agent()
     assert len(version.data["agent_runs"]) == 1
 
 
-@pytest.mark.parametrize("local", [True, False])
-def test_on_dais_the_acceptance_check_validates_in_the_sim_image(tmp_path, monkeypatch,
-                                                                 local):
+def test_the_acceptance_check_validates_in_the_sim_image(tmp_path, monkeypatch):
     monkeypatch.setenv("PF_RUNS", str(tmp_path))
     monkeypatch.delenv("PF_WORKTREE_ROOT", raising=False)
     conf = tmp_path / "worktrees/pf-x/.claude/policy_finder.json"
     conf.parent.mkdir(parents=True)
     conf.write_text(json.dumps({"name": "pf-x", "rule_name": "pf-x", "version": 1,
-                                "harness": "opencode", "model": "q/c"}))
+                                "model": "q/c"}))
     v = pl.Version("pf-x")
-    v.local = local
     monkeypatch.setattr(pl.export_instance, "collect", lambda *a: [])
     calls = []
     monkeypatch.setattr(v, "sh", lambda *a, **k: calls.append(k["env"]) or
                         subprocess.CompletedProcess(a, 0, "", ""))
     assert v.accept() == []
-    wrapper = calls[0].get("PF_VALIDATE_PYTHON")
-    assert (wrapper == str(pl.MAIN / "infra/dais/sim_python.sh")) if local else wrapper is None
-    assert not local or (pl.MAIN / "infra/dais/sim_python.sh").exists()
+    assert calls[0].get("PF_VALIDATE_PYTHON") == str(pl.MAIN / "infra/dais/sim_python.sh")
+    assert (pl.MAIN / "infra/dais/sim_python.sh").exists()

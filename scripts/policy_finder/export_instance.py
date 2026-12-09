@@ -1,9 +1,9 @@
 """Build what a policy-finder agent sees, and take its work back (#236, #244).
 
-An agent runs in its own container (agent_runner.py), which mounts one export
-of its instance: a plain copy of the instance worktree's current state with
-no git, read-only except the version's write paths. The container is the only
-sandbox, so the export decides what the agent can see.
+An agent runs in its own container (agent_apptainer.py), which mounts one
+export of its instance: a plain copy of the instance worktree's current state
+with no git, read-only except the version's write paths. The export decides
+what the agent can see.
 
 `build` copies into `<exports>/<stem>/`:
   - the worktree (its sparse checkout, scripts/policy_finder/instance_paths:
@@ -13,29 +13,24 @@ sandbox, so the export decides what the agent can see.
   - AGENT_DATA from the main checkout: the data files the agent reads, which
     are not in git (docs/large_files.md);
 then drops what tells of other instances or of earlier results (DENY and
-every rule, notes, sim config or scripts folder of another lineage), and keeps
-from `.claude/` only the agent definitions and the instance file (on the
-open-weight path, nothing: see below). A leak check
-then fails the build if any other instance's name (`pf-<date>-<n>`) is left in
-a text file. Last, the version's write folders are made (they are mounted
-read-write) and every file in them is hashed into `.export_manifest.json`,
-outside the export.
+every rule, notes, sim config or scripts folder of another lineage) and all
+of `.claude/`. A leak check then fails the build if any other instance's name
+(`pf-<date>-<n>`) is left in a text file. Last, the version's write folders
+are made (they are mounted read-write) and every file in them is hashed into
+`.export_manifest.json`, outside the export.
 
-An instance with harness opencode, the open-weight path
-(instance_settings.py), gets its agent as OpenCode reads it instead:
-`.opencode/opencode.json` (the model server, its model and the key from
-the environment), `.opencode/agents/policy-finder.md`, the prompt of its
-mode and setting assembled from the blocks (build_prompts.py), and the tool
-budget's plugin. Its `.claude/` goes; its agent folder is a visible
-`policy_finder/` (instance_settings.agent_dir) with the instance file (the
-keys the reference describes, AGENT_KEYS) and the reference of its mode and
-setting. OpenCode loads AGENTS.md and CLAUDE.md into the context from the
-working directory up; the export holds neither (the sparse checkout leaves
-CLAUDE.md out), and the build removes any that turns up. A one-change
-version's export holds the earlier versions' notes cut to NOTE_CAPS
-(cut_notes) and their sweep results in a compact form (slim_sweep_files),
-fewer tool calls to read; the worktree keeps both whole. On the handover
-path the results are as the pipeline wrote them.
+The agent is OpenCode: the export holds `.opencode/opencode.json` (the model
+server, its model and the key from the environment),
+`.opencode/agents/policy-finder.md`, the prompt of its mode and setting
+assembled from the blocks (build_prompts.py), and the tool budget's plugin.
+Its agent folder is a visible `policy_finder/` (instance_settings.agent_dir)
+with the instance file (the keys the reference describes, AGENT_KEYS) and the
+reference of its mode and setting. OpenCode loads AGENTS.md and CLAUDE.md
+into the context from the working directory up; the export holds neither
+(the sparse checkout leaves CLAUDE.md out), and the build removes any that
+turns up. A one-change version's export holds the earlier versions' notes cut
+to NOTE_CAPS (cut_notes) and their sweep results in a compact form
+(slim_sweep_files), fewer tool calls to read; the worktree keeps both whole.
 
 `collect` copies the version's rule and notes and the instance's scripts
 folder back into the worktree, and returns the files in the write folders
@@ -65,8 +60,8 @@ import change_note  # noqa: E402
 import instance_settings  # noqa: E402
 
 #: Not in git (docs/large_files.md): the human data and the reference sims the
-#: agent reads, copied from the main checkout. The same files the old launcher
-#: pulled from LFS; the AH models and other large files stay out, as then.
+#: agent reads in experiment 2, copied from the main checkout; the AH models
+#: and other large files stay out.
 AGENT_DATA = (
     "experiments/2group_8agent_50ep.csv",
     "plots/simulation/25_LEVIN_run1_ah_zero_pairings_batched/*",
@@ -82,16 +77,14 @@ DENY = (
     "configs/simulation/manager_testing/32_LEVIN_multi_reference.yml",
     "configs/simulation/manager_testing/33_MULTI_h2h",
     "configs/simulation/manager_testing/34_DIFF_h2h",
-    "scripts/policy_finder/observation_app",
     "scripts/policy_finder/campaign.py",
     "scripts/policy_finder/campaigns",
     "scripts/tests",
 )
 #: Per game (the instance file's `setting`, manager/rule.py SETTINGS): the
-#: data the agent reads (AGENT_DATA's role), what else stays out (the other
-#: game's rules and data, and for experiment 1 the RL manager it is compared
-#: with), and the agent definition the export holds as
-#: `.claude/agents/policy-finder.md`, the one policy-finder-host starts.
+#: data the agent reads (AGENT_DATA's role) and what else stays out (the other
+#: games' rules and data, and for experiment 1 the RL manager it is compared
+#: with).
 SETTINGS = {
     "exp2": {
         "agent_data": AGENT_DATA,
@@ -100,7 +93,6 @@ SETTINGS = {
             "docs/reports/basics_exp2_multi.md",
             "docs/reports/basics_exp2_diff.md",
         ),
-        "agent": ".claude/agents/policy-finder.md",
     },
     "exp1": {
         "agent_data": (
@@ -114,57 +106,6 @@ SETTINGS = {
             "plots/simulation/25_LEVIN_run1_ah_zero_pairings_batched",
             "artifacts/manager",
         ),
-        "agent": ".claude/agents/policy-finder-exp1.md",
-    },
-    # experiment 2 against several governors: the agent learns nothing of them
-    # up front (no game doc naming one, no reference sim of any governor, no
-    # sim config, no opponents file) and sees its own results under opaque keys
-    "exp2_multi": {
-        "agent_data": ("experiments/2group_8agent_50ep.csv",),
-        "deny": (
-            "docs/reports/basics.md",
-            "docs/reports/basics_exp1.md",
-            "docs/reports/basics_exp2_diff.md",
-            "plots/simulation/25_LEVIN_run1_ah_zero_pairings_batched",
-            "plots/simulation/29_EXP1_reference",
-            "configs/simulation/manager_testing",
-            "configs/simulation/opponents",
-            "configs/simulation/policy_finder",
-            "configs/training/rl_manager",
-            "configs/training/baselines",
-            # the human-manager clone, one of the governors: its tests and training
-            "configs/simulation/ah_testing",
-            "configs/training/artificial_humans/punishment",
-            "artifacts/manager",
-            "artifacts/baselines",
-            "src/aimanager/tests",
-            # analyses of earlier sims and of the clones' training, naming the
-            # governors they played
-            "scripts/plotting",
-            "scripts/baselines",
-            "scripts/kinit_mpcdf.sh",
-        ),
-        "agent": ".claude/agents/policy-finder-exp2-multi.md",
-        # text that would tell an agent who its opponents are
-        "leak_terms": (
-            r"(?i)levin",
-            r"_vs_ah\b",
-            r"punishment_multinomial",
-            r"sigmoid_opt",
-            r"opponents/exp2_multi",
-        ),
-    },
-    # experiment 2 scored by the lead over `ah`'s group: exp2's view (the
-    # reference sims against `ah`), with its own game doc and agent
-    "exp2_diff": {
-        "agent_data": AGENT_DATA,
-        "deny": (
-            "docs/reports/basics.md",
-            "docs/reports/basics_exp1.md",
-            "docs/reports/basics_exp2_multi.md",
-            "plots/simulation/29_EXP1_reference",
-        ),
-        "agent": ".claude/agents/policy-finder-exp2-diff.md",
     },
 }
 #: Folders that hold one entry per instance or version; only the lineage's own
@@ -177,8 +118,6 @@ PER_INSTANCE = (
     "plots/simulation/policy_finder",
     "scripts/policy_finder",
 )
-#: What stays of .claude/
-CLAUDE_KEEP = ("agents/policy-finder.md", "agents/policy-finder-host.md", "policy_finder.json")
 #: An instance's name, as new_instance.sh and the campaign make them
 INSTANCE_NAME = re.compile(r"pf-\d{8}-\d+")
 
@@ -194,7 +133,7 @@ def sibling_pattern(name):
     return re.compile(rf"{INSTANCE_NAME.pattern}|(?<![\w-]){re.escape(prefix)}-\d+")
 
 
-#: Harness opencode: the folder OpenCode loads from the working directory,
+#: The folder OpenCode loads from the working directory,
 #: and the rule files OpenCode would load into the context
 OPENCODE_DIR = ".opencode"
 CONTEXT_FILES = ("AGENTS.md", "CLAUDE.md")
@@ -266,17 +205,6 @@ def _prune(export, name, deny=()):
             )
             if not keep:
                 _rm(os.path.join(directory, entry))
-    claude = os.path.join(export, ".claude")
-    if os.path.isdir(claude):
-        for root, dirs, files in os.walk(claude, topdown=False):
-            for f in files:
-                rel = os.path.relpath(os.path.join(root, f), claude)
-                if rel not in CLAUDE_KEEP:
-                    os.remove(os.path.join(root, f))
-            for d in dirs:
-                p = os.path.join(root, d)
-                if not os.listdir(p):
-                    os.rmdir(p)
 
 
 #: A server of our own (base_url): the model card's sampling settings and
@@ -343,7 +271,7 @@ LOCAL_MODELS = {
 #: text; a step may make two) and for the compaction request itself. Without
 #: it OpenCode sent a request past the server's context, the server refused
 #: it, and the compaction that followed failed the same way (9 runs of the
-#: first Qwen campaigns ended so).
+#: first campaigns ended so).
 COMPACTION_MARGIN = 65536
 
 
@@ -381,7 +309,7 @@ def opencode_config(conf):
     """
     model = conf["model"]
     if not conf.get("base_url"):
-        raise ExportError("harness opencode needs a model server of our own (base_url)")
+        raise ExportError("the instance needs a model server of our own (base_url)")
     entry, compaction = local_model(model)
     return {
         "$schema": "https://opencode.ai/config.json",
@@ -549,7 +477,7 @@ TOOL_BUDGET_PLUGIN = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                   "opencode_plugins", "tool-budget.js")
 
 
-#: The open-weight path's prompts and references (build_prompts.py)
+#: The agent's prompts and references (build_prompts.py)
 PROMPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "built")
 #: What the agent's copy of the instance file holds (the reference lists them)
 AGENT_KEYS = ("name", "version", "rule_name", "min_params", "max_params",
@@ -559,19 +487,19 @@ REFERENCE_FILE = "policy_finder_reference.md"
 
 
 def prompt_files(conf):
-    """The open-weight prompt and reference of an instance version."""
+    """The prompt and reference of an instance version."""
     mode, setting = change_note.prompt_mode(conf), conf.get("setting", "exp2")
     agent = os.path.join(PROMPTS, f"{mode}-{setting}.md")
     reference = os.path.join(PROMPTS, f"reference-{mode}-{setting}.md")
     for path in (agent, reference):
         if not os.path.isfile(path):
-            raise ExportError(f"no open-weight prompt for {mode} in setting {setting}: "
+            raise ExportError(f"no prompt for {mode} in setting {setting}: "
                               f"{path}")
     return agent, reference
 
 
 def write_agent_dir(export, conf):
-    """The open-weight agent's folder: its instance file and reference."""
+    """The agent's folder: its instance file and reference."""
     folder = os.path.join(export, instance_settings.agent_dir(conf))
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, INSTANCE_FILE), "w") as f:
@@ -668,10 +596,8 @@ def write_opencode(export, conf):
                 os.remove(os.path.join(root, f))
 
 
-def leaks(export, name, terms=()):
-    """Text files that name another instance, or match one of `terms`
-    (regular expressions): [(path, match)]."""
-    patterns = [re.compile(term) for term in terms]
+def leaks(export, name):
+    """Text files that name another instance: [(path, match)]."""
     siblings = sibling_pattern(name)
     found = []
     for root, _, files in os.walk(export):
@@ -691,10 +617,6 @@ def leaks(export, name, terms=()):
             for match in set(m.group(0) for m in siblings.finditer(text)):
                 if match != name:
                     found.append((rel, match))
-            for pattern in patterns:
-                hit = pattern.search(text)
-                if hit:
-                    found.append((rel, hit.group(0)))
     return sorted(found)
 
 
@@ -720,26 +642,6 @@ def manifest_path(exports, stem):
     return os.path.join(exports, f"{stem}{MANIFEST}")
 
 
-def write_claude_agent(export, wt, conf):
-    """The handover path's agent: the definition of the instance's setting as
-    `.claude/agents/policy-finder.md`, the one policy-finder-host starts. Its
-    mode is free (the one-change mode is the open-weight path's)."""
-    mode, setting = conf.get("mode", "free"), conf.get("setting", "exp2")
-    if mode != "free":
-        raise ExportError(f"no agent for mode {mode} on the handover path")
-    agent_path = SETTINGS[setting]["agent"]
-    agent = os.path.join(export, agent_path)
-    target = os.path.join(export, ".claude/agents/policy-finder.md")
-    if not os.path.isfile(agent):
-        raise ExportError(f"no agent definition {agent_path} in {wt}")
-    if agent != target:
-        # policy-finder-host starts the subagent by its frontmatter name
-        text = Path(agent).read_text()
-        head, sep, body = text.partition("\n---\n")
-        head = re.sub(r"(?m)^name: .*$", "name: policy-finder", head, count=1)
-        Path(target).write_text(head + sep + body)
-
-
 def build(wt, main, exports):
     """Build `<exports>/<stem>/` from the worktree; return its path."""
     wt, main = os.path.realpath(wt), os.path.realpath(main)
@@ -751,14 +653,9 @@ def build(wt, main, exports):
     shutil.copytree(
         wt, export, symlinks=False, ignore=shutil.ignore_patterns(".git")
     )
-    open_weight = instance_settings.open_weight(conf)
-    if open_weight:
-        # the open-weight path's own prompts; no .claude/ (write_agent_dir)
-        write_opencode(export, conf)
-        _rm(os.path.join(export, ".claude"))
-        write_agent_dir(export, conf)
-    else:
-        write_claude_agent(export, wt, conf)
+    write_opencode(export, conf)
+    _rm(os.path.join(export, ".claude"))
+    write_agent_dir(export, conf)
     for pattern in setting["agent_data"]:
         base = os.path.dirname(pattern)
         source_dir = os.path.join(main, base)
@@ -775,15 +672,12 @@ def build(wt, main, exports):
         for f in matched:
             shutil.copy2(os.path.join(source_dir, f), os.path.join(export, base, f))
     _prune(export, name, setting["deny"])
-    if open_weight:
-        cut_notes(export, conf)
-        slim_sweep_files(export)
-    found = leaks(export, name, setting.get("leak_terms", ()))
+    cut_notes(export, conf)
+    slim_sweep_files(export)
+    found = leaks(export, name)
     if found:
         listing = ", ".join(f"{p} ({n})" for p, n in found[:20])
-        raise ExportError(
-            f"the export of {stem} names other instances or its opponents: {listing}"
-        )
+        raise ExportError(f"the export of {stem} names other instances: {listing}")
     dirs = write_dirs(name, stem)
     for d in dirs:
         os.makedirs(os.path.join(export, d), exist_ok=True)

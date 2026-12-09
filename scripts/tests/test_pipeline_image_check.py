@@ -37,7 +37,7 @@ def answers(monkeypatch, *logs):
         log = queue.pop(0)
         return log.startswith("Valid"), log
 
-    monkeypatch.setattr(pl.cluster_proxy, "validate_rule", fake)
+    monkeypatch.setattr(pl.local_cluster, "validate_rule", fake)
     return calls
 
 
@@ -56,63 +56,47 @@ def test_the_login_node_is_retried(version, monkeypatch):
 
 def test_a_login_node_that_never_works_is_an_error(version, monkeypatch):
     answers(monkeypatch, *["  File numpy\nKeyboardInterrupt\n"] * pl.IMAGE_CHECK_TRIES)
-    with pytest.raises(pl.cluster_proxy.ClusterError):
+    with pytest.raises(pl.local_cluster.ClusterError):
         version.step_image_check()
 
 
-def test_a_second_pipeline_waits_and_sees_the_state(version, monkeypatch):
-    import fcntl
-    import threading
-    holder = open(version.wt_root / "pf-x.lock", "w")
-    fcntl.flock(holder, fcntl.LOCK_EX)
-    result = {}
-    t = threading.Thread(target=lambda: result.setdefault("state", version.run()))
-    t.start()
-    t.join(0.3)
-    assert t.is_alive()  # waiting on the lock
-    version.state_path.write_text(json.dumps({"status": "scored", "done": [], "data": {}}))
-    fcntl.flock(holder, fcntl.LOCK_UN)
-    t.join(5)
-    assert result["state"]["status"] == "scored"
-
-
 def test_a_fetch_during_an_outage_costs_no_job(version, monkeypatch):
-    version.data["sweep_jobs"] = {"c.yml": ["1"]}
+    version.data["sweep_jobs"] = {"c.yml": ["local-1"]}
     submitted = []
-    monkeypatch.setattr(pl.cluster_proxy, "submit", lambda *a, **k: submitted.append(a) or "2")
+    monkeypatch.setattr(pl.local_cluster, "submit",
+                        lambda *a, **k: submitted.append(a) or "local-2")
+    monkeypatch.setattr(pl.local_cluster, "lost", lambda job: False)
 
     def down(*a, **k):
-        raise pl.cluster_proxy.ClusterError("could not look: Connection closed")
+        raise pl.local_cluster.ClusterError("could not look: Connection closed")
 
-    monkeypatch.setattr(pl.cluster_proxy, "fetch", down)
-    with pytest.raises(pl.cluster_proxy.ClusterError):
+    monkeypatch.setattr(pl.local_cluster, "fetch", down)
+    with pytest.raises(pl.local_cluster.ClusterError):
         version._fetch_all("sweep_jobs", "a" * 40, [("c.yml", "plots/x", version.wt_root / "x")])
     assert submitted == []
 
     def missing(*a, **k):
-        raise pl.cluster_proxy.NoOutput("no plots/x on snapshot")
+        raise pl.local_cluster.NoOutput("no plots/x on snapshot")
 
-    monkeypatch.setattr(pl.cluster_proxy, "fetch", missing)
-    monkeypatch.setattr(pl.cluster_proxy, "wait", lambda jobs: None)
+    monkeypatch.setattr(pl.local_cluster, "fetch", missing)
+    monkeypatch.setattr(pl.local_cluster, "wait", lambda jobs: None)
     with pytest.raises(pl.Failed):
         version._fetch_all("sweep_jobs", "a" * 40, [("c.yml", "plots/x", version.wt_root / "x")])
     assert len(submitted) == pl.JOB_ATTEMPTS - 1
 
 
 def test_transcripts_are_kept(version, tmp_path, monkeypatch):
-    """Every agent run's session transcripts are copied next to the state file."""
-    state = tmp_path / "spawner"
-    projects = state / "runs/run-1/home/.claude/projects/-opt-repo"
-    (projects / "sub").mkdir(parents=True)
-    (projects / "a.jsonl").write_text("{}\n")
-    (projects / "sub/b.jsonl").write_text("{}\n")
-    (projects / "notes.txt").write_text("not a transcript\n")
-    monkeypatch.setattr(pl.agent_runner, "SPAWNER_STATE", str(state))
-    assert version.keep_transcripts("run-1") == 2
-    kept = tmp_path / "worktrees/pf-x.transcripts/run-1/-opt-repo"
-    assert (kept / "a.jsonl").exists() and (kept / "sub/b.jsonl").exists()
-    assert not (kept / "notes.txt").exists()
-    assert version.keep_transcripts("run-missing") == 0  # logged, not an error
+    """Every agent run's transcripts (the runner's opencode/ folder in the
+    run's home) are copied next to the state file."""
+    monkeypatch.setenv("PF_AGENT_ROOT", str(tmp_path / "runs"))
+    out = tmp_path / "runs/apt-1/home/opencode"
+    (out / "sub").mkdir(parents=True)
+    (out / "session.json").write_text("{}\n")
+    (out / "sub/ignored.json").write_text("{}\n")  # the runner writes no folders
+    assert version.keep_transcripts("apt-1") == 1
+    kept = tmp_path / "worktrees/pf-x.transcripts/apt-1"
+    assert (kept / "session.json").exists() and not (kept / "sub").exists()
+    assert version.keep_transcripts("apt-2") == 0  # logged, not an error
 
 
 def test_single_idea_version_1_is_the_seed(tmp_path, monkeypatch):
@@ -123,17 +107,16 @@ def test_single_idea_version_1_is_the_seed(tmp_path, monkeypatch):
     (wt / ".claude").mkdir(parents=True)
     (wt / ".claude/policy_finder.json").write_text(json.dumps(
         {"rule_name": "pf-s", "version": 1, "mode": "single_idea"}))
-    monkeypatch.setattr(pl.cluster_proxy, "BACKEND", "local")  # DAIS's split
     v = pl.Version("pf-s")
     assert v.seeded
-    monkeypatch.setattr(pl.agent_runner, "start", lambda *a: pytest.fail("agent started"))
+    monkeypatch.setattr(pl.agent_apptainer, "start", lambda *a: pytest.fail("agent started"))
     v.step_export()
     v.step_agent()
     v.step_collect()
     rule = (wt / "configs/managers/rule_based/pf-s.yml").read_text()
     assert "punishment = th.zeros_like(c[..., -1])" in rule
     # no parameters: the design is one point, so the sweep is one part
-    monkeypatch.setattr(pl, "MAX_JOB_EPISODES", 1000)
+    monkeypatch.delenv("PF_LOCAL_PART_EPISODES", raising=False)
     v.state = {"data": {"episodes": {"sweep": 500}}}
     v.conf["sobol_points"] = 256
     assert v.design_points() == 1 and v.parts() == ["pf-s_sweep"]
@@ -141,7 +124,7 @@ def test_single_idea_version_1_is_the_seed(tmp_path, monkeypatch):
         "params: {a: {definition: d, type: float}}\nsweep_config: {a: [0, 1]}\n"
         "code: |\n  punishment = a\n")
     v.state = {"data": {"episodes": {"sweep": 500}}}  # the split is kept in the state
-    assert v.design_points() == 256 and len(v.parts()) == 128
+    assert v.design_points() == 256 and len(v.parts()) == 32  # parts of 4000
     notes = (wt / "notes/policy_finder/pf-s.md").read_text()
     assert notes.startswith("# pf-s\n") and "## Rationale" in notes
     (wt / ".claude/policy_finder.json").write_text(json.dumps(
@@ -151,8 +134,7 @@ def test_single_idea_version_1_is_the_seed(tmp_path, monkeypatch):
 
 def test_snapshots_go_only_when_scored(version, monkeypatch):
     removed = []
-    version.local = True  # DAIS removes its snapshots; Raven's are the server's
-    monkeypatch.setattr(pl.cluster_proxy, "cleanup", lambda sha: removed.append(sha) or True)
+    monkeypatch.setattr(pl.local_cluster, "cleanup", lambda sha: removed.append(sha) or True)
     version.data["final_sha"] = "b" * 40
     version.state["done"] = list(pl.STEPS)
     assert version._run()["status"] == "scored"
@@ -191,7 +173,7 @@ class FakePool:
         job = max((j for j, c in self.config.items() if remote.endswith(
             Path(c).stem)), key=lambda j: int(j.split("-")[1]))
         if job in self.dead:
-            raise pl.cluster_proxy.NoOutput("none")
+            raise pl.local_cluster.NoOutput("none")
         Path(local).mkdir(parents=True, exist_ok=True)
         text = json.dumps({"points": [{"name": "x"}]})
         if remote in self.truncate:
@@ -202,10 +184,9 @@ class FakePool:
 
 
 def test_killed_twice_mid_sweep_resumes(version, monkeypatch):
-    version.local = True
     pool = FakePool(kills=2, truncate={f"{pl.OUT_DIR}/pf-x_sweep_p3of4"})
     for name in ("submit", "wait", "lost", "fetch"):
-        monkeypatch.setattr(pl.cluster_proxy, name, getattr(pool, name))
+        monkeypatch.setattr(pl.local_cluster, name, getattr(pool, name))
     version.data.update(episodes={"sweep": 500, "final": 2000}, n_parts=4)
     for _ in range(2):  # two kills: each resume resubmits all four together
         with pytest.raises(RuntimeError):
@@ -219,11 +200,6 @@ def test_killed_twice_mid_sweep_resumes(version, monkeypatch):
 
 
 def test_the_split_is_of_the_real_design_and_kept(version, monkeypatch):
-    sys.path.insert(0, str(HERE))
-    import local_cluster
-
-    monkeypatch.setattr(pl.cluster_proxy, "sweep_parts", local_cluster.sweep_parts)
-    version.local = True
     version.data.update(episodes={"sweep": 500, "final": 2000}, design_points=11)
     assert len(version.parts()) == 2 and version.data["parts_aligned"] is True
     monkeypatch.setenv("PF_LOCAL_PART_EPISODES", "1000")  # a resume keeps the split
@@ -232,11 +208,10 @@ def test_the_split_is_of_the_real_design_and_kept(version, monkeypatch):
 
 def test_jobs_dying_while_the_pipeline_runs_fail_the_version(version, monkeypatch):
     """Workers that die without a status every time are not rerun forever."""
-    version.local = True
     pool = FakePool(kills=0)
     pool.wait = lambda jobs: (pool.rounds.append(sorted(jobs)), pool.dead.update(jobs))
     for name in ("submit", "wait", "lost", "fetch"):
-        monkeypatch.setattr(pl.cluster_proxy, name, getattr(pool, name))
+        monkeypatch.setattr(pl.local_cluster, name, getattr(pool, name))
     monkeypatch.setattr(pl, "LOST_PAUSE", 0)
     version.data.update(episodes={"sweep": 500, "final": 2000}, n_parts=2)
     with pytest.raises(pl.Failed, match="keep dying"):
@@ -268,7 +243,7 @@ def test_a_failed_sweep_restarts_as_the_readme_says(version, monkeypatch):
     """README: status error, the jobs step out of done, its lists deleted."""
     pool = FakePool(kills=0)
     for name in ("submit", "wait", "lost", "fetch"):
-        monkeypatch.setattr(pl.cluster_proxy, name, getattr(pool, name))
+        monkeypatch.setattr(pl.local_cluster, name, getattr(pool, name))
     version.data.update(episodes={"sweep": 500, "final": 2000}, n_parts=2,
                         sweep_jobs={"c": ["local-1", "local-2"]})
     version.state.update(status="error", done=["export", "agent", "collect", "check",

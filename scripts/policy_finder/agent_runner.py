@@ -1,29 +1,18 @@
-"""Run a policy-finder agent in its own container, through the container spawner.
+"""What a policy-finder agent run needs besides its process (agent_apptainer.py).
 
-The container is the only sandbox (no Claude Code permissions, sandbox or
-hooks inside; the spawner starts `claude` with --dangerously-skip-permissions).
-It mounts the instance's export (export_instance.py) read-only at the repo
-path, with the version's write folders read-write on top, and has no network
-but api.anthropic.com. It cannot reach the command server, the spawner or the
-proxy container.
+The agent is OpenCode against the job's own model server, run by
+opencode_run.py inside the agent image: `command` passes the runner's source
+as `python3 -c`, with the prompt, the run's output folder in its home and the
+write folders; `runner_options` adds the runner's own limits. The runner
+exports the session, prints a summary line (`parse_result`) and writes the
+session's transcripts to `opencode/` in the run's home (`transcripts`).
 
-`run_agent` starts `claude -p <prompt> --agent policy-finder-host` there,
-waits for it, and returns the run: its status, Claude's JSON result (the
-report in `result`, cost and token usage) and the models the session used,
-read from its transcripts in the run's home (kept by the spawner, mounted at
-SPAWNER_STATE). At most PF_AGENT_SLOTS agents run at once across all
-pipelines (lock files under `<exports>/../locks`), below the spawner's own cap.
-
-That is harness `claude`, the default. Harness `opencode` (OpenCode against
-a model server of our own) runs only with PF_AGENT_BACKEND=apptainer: the
-command is opencode_run.py, passed as `python3 -c`: it runs OpenCode, exports
-the session and prints a summary line, which takes the place of Claude's
-JSON result; its transcripts are the files it writes to `opencode/` in the
-run's home.
-
-PF_AGENT_BACKEND=apptainer replaces the spawner by Apptainer processes on
-this node (agent_apptainer.py, for DAIS): the same `start`, `finish` and
-`run_home`, the same mounts, command and records, the same slots.
+A run is a folder `<PF_AGENT_ROOT>/<id>` (default $PF_RUNS/agent_runs, see
+agent_apptainer.py) with the run's home in `home/`. At most PF_AGENT_SLOTS
+agents run at once across all pipelines (`slot`: lock files under
+`<PF_RUNS>/locks`). `scrub` redacts the model server's key, found by the
+runner's salted hash, from a run's files, for a run whose runner did not get
+to its own redaction.
 """
 
 import contextlib
@@ -34,23 +23,16 @@ import json
 import os
 import re
 import time
-import urllib.error
-import urllib.request
+from pathlib import Path
 
-URL = os.environ.get("PF_SPAWNER", "http://container_spawner:8877")
-#: The spawner's state dir as mounted here (run homes, saved logs)
-SPAWNER_STATE = os.environ.get("PF_SPAWNER_STATE", "/var/spawner")
-PROFILE = "cpu"
+#: The export's mount point in the container, and the run's home there
 REPO = "/opt/algorithmic-institutions"
-#: The run's home in the container (the profile's `home`)
 HOME = "/home/claude"
 SLOTS = int(os.environ.get("PF_AGENT_SLOTS", "4"))
 CPUS = float(os.environ.get("PF_AGENT_CPUS", "2"))
 MEMORY_MB = int(os.environ.get("PF_AGENT_MEMORY_MB", "4096"))
 TIMEOUT = int(os.environ.get("PF_AGENT_TIMEOUT", "7200"))
-POLL = 30
-TERMINAL = ("succeeded", "failed", "cancelled", "expired", "error")
-#: The in-container runner of harness opencode, and where it writes in the home
+#: The in-container runner, and where it writes in the home
 OPENCODE_RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "opencode_run.py")
 OPENCODE_OUT = "opencode"
 #: The runner's salted hash of the key, in the run's home (opencode_run.py)
@@ -71,25 +53,31 @@ class EndpointError(AgentError):
         self.record = record or {}
 
 
-def run_home(run_id, harness="claude"):
-    """The run's home as mounted here."""
-    return os.path.join(SPAWNER_STATE, "runs", run_id, "home")
+def _env(name, default=None):
+    value = os.environ.get(name)
+    return value if value not in (None, "") else default
 
 
-def _request(method, path, body=None, timeout=120):
-    data = None if body is None else json.dumps(body).encode()
-    req = urllib.request.Request(
-        URL + path, data=data, method=method,
-        headers={"Content-Type": "application/json"} if data else {},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.loads(r.read().decode())
-    except urllib.error.HTTPError as e:
-        detail = e.read().decode(errors="replace")
-        raise AgentError(f"{method} {path}: HTTP {e.code}: {detail}") from e
-    except urllib.error.URLError as e:
-        raise AgentError(f"{method} {path}: {e.reason}") from None
+def root():
+    """The folder of the agent runs."""
+    path = _env("PF_AGENT_ROOT")
+    if not path:
+        pf_runs = _env("PF_RUNS")
+        if not pf_runs:
+            raise AgentError("set PF_AGENT_ROOT or PF_RUNS")
+        path = os.path.join(pf_runs, "agent_runs")
+    return Path(path)
+
+
+def run_dir(run_id):
+    if not re.fullmatch(r"apt-\d+", str(run_id)):
+        raise AgentError(f"not an apptainer agent run: {run_id!r}")
+    return root() / str(run_id)
+
+
+def run_home(run_id):
+    """The run's home as seen here."""
+    return str(run_dir(run_id) / "home")
 
 
 @contextlib.contextmanager
@@ -114,48 +102,24 @@ def slot(lock_dir, slots=None):
         time.sleep(20)
 
 
-def mounts(stem, write_dirs):
-    """The export read-only at the repo path, its write folders read-write.
-
-    Paths are relative to the spawner's `pf_exports` root, which must be the
-    exports folder the pipeline builds into (PF_RUNS/exports).
-    """
-    out = [{"root": "pf_exports", "path": stem, "target": REPO, "read_only": True}]
-    for d in write_dirs:
-        out.append({
-            "root": "pf_exports",
-            "path": f"{stem}/{d}",
-            "target": f"{REPO}/{d}",
-            "read_only": False,
-        })
-    return out
-
-
-def command(prompt, harness="claude", title="policy-finder", write_dirs=()):
-    """The agent's command. Harness opencode: against the job's model server
+def command(prompt, title="policy-finder", write_dirs=()):
+    """The agent's command: opencode_run.py against the job's model server
     (export_instance.opencode_config with base_url), its key in
     PF_LLM_API_KEY."""
-    if harness == "opencode":
-        with open(OPENCODE_RUN) as f:
-            source = f.read()
-        out = ["python3", "-c", source, prompt, "--title", title,
-               "--out", f"{HOME}/{OPENCODE_OUT}", "--repo", REPO,
-               "--key-env", "PF_LLM_API_KEY"]
-        for d in write_dirs:
-            out += ["--write-dir", d]
-        return out
-    return [
-        "claude", "-p", prompt,
-        "--agent", "policy-finder-host",
-        "--strict-mcp-config",
-        "--output-format", "json",
-    ]
+    with open(OPENCODE_RUN) as f:
+        source = f.read()
+    out = ["python3", "-c", source, prompt, "--title", title,
+           "--out", f"{HOME}/{OPENCODE_OUT}", "--repo", REPO,
+           "--key-env", "PF_LLM_API_KEY"]
+    for d in write_dirs:
+        out += ["--write-dir", d]
+    return out
 
 
 def opencode_time_limit(timeout=None):
     """OpenCode's own time limit (opencode_run.py --timeout): 600 s before
-    the agent's time limit (PF_AGENT_TIMEOUT, the container's), so that the
-    runner always gets to save, redact and report."""
+    the agent's time limit (PF_AGENT_TIMEOUT), so that the runner always gets
+    to save, redact and report."""
     return max((TIMEOUT if timeout is None else timeout) - 600, 60)
 
 
@@ -170,10 +134,9 @@ def time_limits(timeout=None):
 
 
 def runner_options():
-    """opencode_run.py's own limits, appended to `command` by a backend:
-    OpenCode stops before the container's timeout (so the runner redacts),
-    and the tool budget (PF_TOOL_BUDGET calls,
-    PF_TOOL_WARN left at the warning)."""
+    """opencode_run.py's own limits, appended to `command`: OpenCode stops
+    before the run's timeout (so the runner redacts), and the tool budget
+    (PF_TOOL_BUDGET calls, PF_TOOL_WARN left at the warning)."""
     out = ["--timeout", str(opencode_time_limit())]
     # the tool budget (opencode_run.py: default 100 calls, the reminder at 10
     # left; PF_TOOL_BUDGET=0 switches it off)
@@ -185,6 +148,21 @@ def runner_options():
         # unless told they are meant (a test or a check, not the rerun)
         out.append("--budget-override")
     return out
+
+
+def parse_result(stdout):
+    """The runner's summary: the last JSON object in its stdout."""
+    for line in reversed(stdout.strip().splitlines()):
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                return json.loads(line)
+            except json.JSONDecodeError:
+                continue
+    try:
+        return json.loads(stdout)
+    except json.JSONDecodeError:
+        return None
 
 
 def _key_matcher(home):
@@ -214,30 +192,28 @@ def _key_matcher(home):
     return find
 
 
-def scrub(run_id, harness, paths=(), texts=(), log=None):
+def scrub(run_id, paths=(), texts=(), log=None):
     """Redact the key (found by the runner's salted hash) in `paths`, in the
     run's own opencode/ folder, and in `texts` (returned redacted); delete
     OpenCode's database and logs in the run's home. For a run whose runner
     did not get to its own redaction (killed with its container). Returns
     (redacted texts, paths that held the key)."""
-    home = run_home(run_id, harness)
+    home = run_home(run_id)
     find = _key_matcher(home)
     hits = []
-    if harness == "opencode":
-        data = os.path.join(home, ".local", "share", "opencode")
-        for path in glob.glob(os.path.join(data, "opencode.db*")) + glob.glob(
-                os.path.join(data, "log", "*")):
-            try:
-                os.remove(path)
-            except OSError:
-                pass
+    data = os.path.join(home, ".local", "share", "opencode")
+    for path in glob.glob(os.path.join(data, "opencode.db*")) + glob.glob(
+            os.path.join(data, "log", "*")):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
     if find is None:
-        if harness == "opencode" and log:
+        if log:
             log(f"no key hash in the run home of {run_id}: its transcripts were not "
                 "scanned for the key (the runner did not start?)")
         return list(texts), hits
-    own = transcripts(run_id, harness)[1] if harness == "opencode" else []
-    for path in [*paths, *own]:
+    for path in [*paths, *transcripts(run_id)[1]]:
         try:
             with open(path, "rb") as f:
                 text = f.read().decode("utf-8", "replace")
@@ -258,118 +234,8 @@ def scrub(run_id, harness, paths=(), texts=(), log=None):
     return out, hits
 
 
-def transcripts(run_id, harness="claude"):
+def transcripts(run_id):
     """The run's transcript files: (folder, [paths under it])."""
-    home = run_home(run_id, harness)
-    if harness == "opencode":
-        source = os.path.join(home, OPENCODE_OUT)
-        pattern = os.path.join(source, "*")
-    else:
-        source = os.path.join(home, ".claude", "projects")
-        pattern = os.path.join(source, "**", "*.jsonl")
-    return source, sorted(p for p in glob.glob(pattern, recursive=True)
+    source = os.path.join(run_home(run_id), OPENCODE_OUT)
+    return source, sorted(p for p in glob.glob(os.path.join(source, "*"))
                           if os.path.isfile(p))
-
-
-def models(run_id):
-    """The models the run's Claude sessions called, from their transcripts."""
-    found = set()
-    home = run_home(run_id)
-    for path in glob.glob(os.path.join(home, ".claude", "projects", "**", "*.jsonl"),
-                          recursive=True):
-        try:
-            with open(path, errors="replace") as f:
-                for line in f:
-                    if '"model"' not in line:
-                        continue
-                    try:
-                        msg = json.loads(line).get("message") or {}
-                    except json.JSONDecodeError:
-                        continue
-                    if isinstance(msg, dict) and msg.get("model"):
-                        found.add(msg["model"])
-        except OSError:
-            continue
-    return sorted(found - {"<synthetic>"})
-
-
-def parse_result(stdout):
-    """Claude's --output-format json result: the last JSON object in stdout."""
-    for line in reversed(stdout.strip().splitlines()):
-        line = line.strip()
-        if line.startswith("{"):
-            try:
-                return json.loads(line)
-            except json.JSONDecodeError:
-                continue
-    try:
-        return json.loads(stdout)
-    except json.JSONDecodeError:
-        return None
-
-
-def start(stem, write_dirs, prompt, harness="claude"):
-    """Start the agent on the export `<stem>`; return the spawner's run id.
-
-    Waits while the spawner is at its cap (HTTP 409). The spawner runs
-    harness claude only (harness opencode: PF_AGENT_BACKEND=apptainer).
-    """
-    if harness != "claude":
-        raise AgentError(f"harness {harness} runs only on the Apptainer backend "
-                         "(PF_AGENT_BACKEND=apptainer, agent_apptainer.py)")
-    body = {
-        "profile": PROFILE,
-        "command": command(prompt),
-        "workdir": REPO,
-        "mounts": mounts(stem, write_dirs),
-        "cpus": CPUS,
-        "memory_mb": MEMORY_MB,
-        "timeout_seconds": TIMEOUT,
-    }
-    while True:
-        try:
-            return _request("POST", "/runs", body)["id"]
-        except AgentError as e:
-            if "HTTP 409" not in str(e):
-                raise
-            time.sleep(60)
-
-
-def finish(run_id, log=print, harness="claude"):
-    """Wait for the run; return its record (status, report, cost, models)."""
-    started = time.time()
-    run = _request("GET", f"/runs/{run_id}")
-    while run["status"] not in TERMINAL:
-        time.sleep(POLL)
-        try:
-            run = _request("GET", f"/runs/{run_id}")
-        except AgentError as e:
-            log(f"poll of run {run_id} failed: {e}")
-    logs = _request("GET", f"/runs/{run_id}/logs?tail=5000")
-    result = parse_result(logs.get("stdout", ""))
-    return {
-        "run_id": run_id,
-        "status": run["status"],
-        "exit_code": run.get("exit_code"),
-        "error": run.get("error"),
-        "started_at": run.get("started_at"),
-        "finished_at": run.get("finished_at"),
-        "waited_seconds": round(time.time() - started),
-        "home_host_path": run.get("home_host_path"),
-        "result": {k: v for k, v in (result or {}).items() if k != "result"},
-        "report": (result or {}).get("result") or "",
-        "models": models(run_id),
-        "stderr_tail": logs.get("stderr", "")[-3000:],
-    }
-
-
-#: PF_AGENT_BACKEND=apptainer: the agent as an Apptainer process on this node
-#: (agent_apptainer.py, for DAIS) instead of a container from the spawner
-BACKEND = os.environ.get("PF_AGENT_BACKEND", "spawner")
-if BACKEND == "apptainer":
-    import sys
-
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from agent_apptainer import finish, run_home, start  # noqa: E402,F401,F811
-elif BACKEND != "spawner":
-    raise ImportError(f"PF_AGENT_BACKEND is spawner or apptainer, not {BACKEND!r}")
