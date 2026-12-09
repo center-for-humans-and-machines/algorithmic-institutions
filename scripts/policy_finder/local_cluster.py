@@ -749,7 +749,8 @@ def sweep_parts(points, per_point, setting, max_job_episodes):
     batch = SWEEP_BATCH[setting]
     target = int(_env("PF_LOCAL_PART_EPISODES", "4000"))
     total = points * per_point
-    for n in range(max(1, math.ceil(total / target)), points + 1):
+    # from the fewest parts of at most `target` (never more than points)
+    for n in range(max(1, min(points, math.ceil(total / target))), points + 1):
         if aligned(points, per_point, batch, n):
             return n, True
     n = min(points, max(1, math.ceil(total / max_job_episodes)))

@@ -41,6 +41,7 @@ with open(os.path.join(out, "sweep.json"), "w") as f:
     (100, 500, "exp1", (25, True)),     # 13 to 24 parts give odd ones
     (11, 500, "exp2", (2, True)),       # a design of few distinct points
     (3, 100, "exp2", (1, True)),        # never more parts than points
+    (2, 10000, "exp2", (2, True)),      # more episodes than parts of 4000 hold
 ])
 def test_sweep_parts(monkeypatch, points, per_point, setting, expected):
     monkeypatch.delenv("PF_LOCAL_PART_EPISODES", raising=False)
@@ -129,6 +130,15 @@ def test_cleanup_keeps_a_snapshot_in_use(repo):
     (folder / "status.json").write_text(json.dumps({"state": "done"}))
     assert lc.cleanup(sha) and not (lc.root() / "snapshots" / sha).exists()
     assert lc.snapshot(sha) == sha and lc.tree(sha).exists()  # made afresh
+
+
+def test_reevaluate_slice_count():
+    assert rv.slice_count([0.6, None, 0.3], 0.3) == (0.6, 4)
+    assert rv.slice_count([0.1], 0.3) == (0.1, 1)  # at least one slice
+    assert rv.slice_count([0.0, None], 0.3, slices=3) == (0.0, 3)
+    for ses, slices in (([0.0, None], None), ([], None), ([0.5], 0)):
+        with pytest.raises(SystemExit):
+            rv.slice_count(ses, 0.3, slices)
 
 
 def test_reevaluate_keeps_only_the_gp_peak():

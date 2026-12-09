@@ -353,6 +353,7 @@ class Version:
                     # attempts; the version stops as an error, resumable
                     e.record.pop("report", None)
                     e.record["transcripts"] = self.keep_transcripts(run_id)
+                    self._lost_here = 0  # a run not lost ends the row
                     self.data.setdefault("endpoint_runs", []).append(e.record)
                     self.data.pop("agent_current", None)
                     self.save()
@@ -368,13 +369,14 @@ class Version:
                 self.save()
                 self.log(f"agent run {run_id} lost (its job ended); starting a new one")
                 # the cluster's trouble, not a verdict: after more lost runs
-                # than attempts in this pipeline run, the version stops as a
-                # resumable error (the campaign retries it, then stops)
+                # in a row than attempts, in this pipeline run, the version
+                # stops as a resumable error (the campaign retries it, then stops)
                 self._lost_here = getattr(self, "_lost_here", 0) + 1
                 if self._lost_here > limit:
                     raise AgentRunsLost(f"{self._lost_here} agent runs lost in a row:"
                                         f" {record.get('error')}")
                 continue
+            self._lost_here = 0  # a run not lost ends the row
             rule_written = (self.exports / self.stem / self.rule).exists()
             # judged by what the session left, however it ended (a limit
             # included): the runner's summary without failures
@@ -393,6 +395,9 @@ class Version:
                              + "; ".join(reasons))
             if ok:
                 record["accepted"] = True
+                # before the attempt is saved: a kill between the two then
+                # resumes to an accepted attempt with its report
+                (self.wt_root / f"{self.stem}.report.md").write_text(report + "\n")
             attempts.append(record)
             self.data.pop("agent_current", None)
             self.save()
@@ -411,7 +416,6 @@ class Version:
                          + "".join(f"\n  {f['kind']}: {f.get('matches') or f.get('text')}"
                                    for f in found[:10]))
             if ok:
-                (self.wt_root / f"{self.stem}.report.md").write_text(report + "\n")
                 return
         raise Failed(f"the agent failed {limit} times: {attempts[-1]}")
 
@@ -701,14 +705,18 @@ class Version:
             if lost and not first:  # lost while this run waited for them
                 self._lost_round(lost)
             first = False
-            for config, _, local in missing:
-                if not self._drop_lost(key, config) and len(jobs[config]) >= JOB_ATTEMPTS:
+            # every missing config's verdict before any is resubmitted: a
+            # failure then leaves no new job behind
+            dropped = {c: self._drop_lost(key, c) for c, _, _ in missing}
+            for config, _, _ in missing:
+                if not dropped[config] and len(jobs[config]) >= JOB_ATTEMPTS:
                     error = self._rule_code_error([c for c, _, _ in missing])
                     if error:
                         what = "final run's sims" if key == "final_jobs" else "sweep sims"
                         raise Failed(RULE_CODE_FAILED.format(what=what) + error)
                     raise Failed(f"{config} wrote no sweep.json in {JOB_ATTEMPTS} jobs"
                                  f" {jobs[config]}")
+            for config, _, local in missing:
                 shutil.rmtree(local, ignore_errors=True)  # a partial or truncated copy
                 self._submit(key, sha, config, why="resubmitted")
             local_cluster.wait([jobs[c][-1] for c, _, _ in missing])

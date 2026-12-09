@@ -377,8 +377,9 @@ def error_events(events_path):
                 except json.JSONDecodeError:
                     continue
                 if isinstance(event, dict) and event.get("type") == "error":
+                    error = event.get("error")
                     out.append((event.get("timestamp") or 0,
-                                (event.get("error") or {}).get("name")))
+                                error.get("name") if isinstance(error, dict) else None))
     except OSError:
         pass
     return out

@@ -85,6 +85,22 @@ def test_a_fetch_during_an_outage_costs_no_job(version, monkeypatch):
     assert len(submitted) == pl.JOB_ATTEMPTS - 1
 
 
+def test_a_failed_config_leaves_no_new_job(version, monkeypatch):
+    """Every missing config's verdict comes before any is resubmitted."""
+    version.data["sweep_jobs"] = {"a.yml": ["local-1"],
+                                  "b.yml": ["local-2"] * pl.JOB_ATTEMPTS}
+    submitted = []
+    monkeypatch.setattr(pl.local_cluster, "submit",
+                        lambda *a, **k: submitted.append(a) or "local-3")
+    monkeypatch.setattr(pl.local_cluster, "lost", lambda job: False)
+    monkeypatch.setattr(pl.local_cluster, "fetch", lambda *a, **k: (_ for _ in ()).throw(
+        pl.local_cluster.NoOutput("none")))
+    items = [(c, f"plots/{c}", version.wt_root / c) for c in ("a.yml", "b.yml")]
+    with pytest.raises(pl.Failed, match="b.yml wrote no sweep.json"):
+        version._fetch_all("sweep_jobs", "a" * 40, items)
+    assert submitted == []
+
+
 def test_transcripts_are_kept(version, tmp_path, monkeypatch):
     """Every agent run's transcripts (the runner's opencode/ folder in the
     run's home) are copied next to the state file."""

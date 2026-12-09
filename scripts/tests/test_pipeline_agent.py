@@ -308,3 +308,35 @@ def test_the_acceptance_check_validates_in_the_sim_image(tmp_path, monkeypatch):
     assert v.accept() == []
     assert calls[0].get("PF_VALIDATE_PYTHON") == str(pl.MAIN / "infra/dais/sim_python.sh")
     assert (pl.MAIN / "infra/dais/sim_python.sh").exists()
+
+
+def test_the_report_is_written_before_the_accepted_attempt_is_saved(version, monkeypatch):
+    write_rule(version)
+    runs(monkeypatch, version, [("succeeded", "the report")])
+    report = version.wt_root / "pf-x.report.md"
+    seen = []
+    monkeypatch.setattr(version, "save", lambda: seen.append(
+        (len(version.data["agent_runs"]), report.exists())))
+    version.step_agent()
+    # when the accepted attempt is first saved, its report is there
+    assert (1, True) in seen and (1, False) not in seen
+
+
+def test_lost_runs_count_only_in_a_row(version, monkeypatch):
+    # lost runs between attempts: never AGENT_ATTEMPTS + 1 of them in a row
+    write_rule(version)
+    limit = 3
+    monkeypatch.setattr(pl, "AGENT_ATTEMPTS", limit)
+    outcomes = ([("lost", "")] * limit + [("failed", "")]) * 2 + [("succeeded", "done")]
+    queue = list(outcomes)
+    monkeypatch.setattr(pl.agent_apptainer, "start", lambda *a, **k: "r1")
+
+    def finish(run_id, log=print):
+        status, report = queue.pop(0)
+        return {"status": status, "report": report, "result": summary(status),
+                "models": [], "error": "job ended" if status == "lost" else None}
+    monkeypatch.setattr(pl.agent_apptainer, "finish", finish)
+    version.step_agent()
+    assert len(version.data["lost_runs"]) == 2 * limit
+    assert version.data["agent_runs"][-1]["accepted"] is True
+

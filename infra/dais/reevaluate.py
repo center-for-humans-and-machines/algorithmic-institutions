@@ -149,6 +149,20 @@ def batches(config):
     return math.ceil(config["n_episodes"] * pairings / config.get("episode_batch_size", 1))
 
 
+def slice_count(ses, target_se, slices=None):
+    """(largest recorded se, K): `slices` when given, else the smallest K
+    with largest / sqrt(K) <= target_se; at least 1. Without --slices a
+    positive recorded se is required."""
+    largest = max((se for se in ses if se is not None), default=0.0)
+    if slices is not None:
+        if slices < 1:
+            sys.exit(f"--slices is at least 1, not {slices}")
+        return largest, slices
+    if not largest > 0:
+        sys.exit("no version has a positive recorded se: pass --slices")
+    return largest, max(1, math.ceil((largest / target_se) ** 2))
+
+
 def combine(slices):
     """Equal-sized slices: the mean of their means, its se."""
     k = len(slices)
@@ -343,8 +357,7 @@ def main():
     if not versions:
         sys.exit("no version has a final run")
 
-    largest = max(r["recorded_se"] for r in rows if r["recorded_se"] is not None)
-    k = args.slices or math.ceil((largest / args.target_se) ** 2)
+    largest, k = slice_count([r["recorded_se"] for r in rows], args.target_se, args.slices)
     print(f"largest recorded se {largest:.2f}: {k} slices per version", flush=True)
 
     check_resume(args, out, k)

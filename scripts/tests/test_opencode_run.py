@@ -604,3 +604,13 @@ def test_the_reminder_text_at_the_default():
     text = PLUGIN.read_text()
     assert ' left. Finish the rule and your notes now.`' in text
     assert '"No tool calls left. The session ends here."' in text
+
+
+def test_error_events_take_the_name_only_from_a_dict(tmp_path):
+    events = tmp_path / "events.jsonl"
+    events.write_text("\n".join(json.dumps(e) for e in (
+        {"type": "error", "timestamp": 1, "error": {"name": "APIError"}},
+        {"type": "error", "timestamp": 2, "error": "connection reset"},
+        {"type": "error", "timestamp": 3},
+    )) + "\n")
+    assert oc.error_events(events) == [(1, "APIError"), (2, None), (3, None)]
