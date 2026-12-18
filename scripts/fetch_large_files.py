@@ -9,7 +9,7 @@ sha256. See `docs/large_files.md`.
 
     python scripts/fetch_large_files.py --list 'artifacts/artificial_humans/*'
     python scripts/fetch_large_files.py 'experiments/*' 'artifacts/artificial_humans/raven_script_22/*'
-    python scripts/fetch_large_files.py --via command-server --lfs   # everything, from the Claude proxy
+    python scripts/fetch_large_files.py --lfs   # everything, LFS-only files included
 
 Patterns are shell globs on the repo path (`*` also crosses `/`); a pattern
 without glob characters also matches everything below it as a directory.
@@ -19,12 +19,9 @@ No pattern selects every file.
 import argparse
 import fnmatch
 import hashlib
-import json
 import shutil
 import subprocess
 import sys
-import time
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -33,9 +30,6 @@ TABLE = ROOT / "docs/large_files.tsv"
 BUCKET = "chm-algorithmic-institutions"
 # last commit of yannik/handover with the files as LFS pointers (tag lfs-archive/yannik-handover)
 LFS_COMMIT = "720a7075767de09330b72d32a049fa7766848a77"
-COMMAND_SERVER = "http://cc_command_server:8765"
-# the command server only writes under these roots
-SERVER_ROOTS = (Path("/opt/algorithmic-institutions"), Path("/var/cluster_transfer"))
 
 
 def read_table():
@@ -74,28 +68,6 @@ def via_s3cmd(row, dest):
     )
 
 
-def _http(method, url, body=None):
-    data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(url, data=data, method=method,
-                                 headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.load(r)
-
-
-def via_command_server(row, dest):
-    if not any(dest.is_relative_to(r) for r in SERVER_ROOTS):
-        raise RuntimeError(f"the command server only writes under {', '.join(map(str, SERVER_ROOTS))}")
-    run = _http("POST", f"{COMMAND_SERVER}/s3_sync_from",
-                {"local_path": str(dest), "key": row["s3_key"]})["run_id"]
-    while True:
-        time.sleep(2)
-        state = _http("GET", f"{COMMAND_SERVER}/runs/{run}")
-        if state["status"] == "exited":
-            break
-    if state["exit_code"] != 0:
-        raise RuntimeError(f"download failed, see /var/cc_output/{run}.log")
-
-
 def via_lfs(row, dest):
     pointer = subprocess.run(["git", "-C", str(ROOT), "show", f"{LFS_COMMIT}:{row['path']}"],
                              check=True, capture_output=True).stdout
@@ -124,8 +96,6 @@ def fetch(row, dest_root, download, use_lfs, force):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("patterns", nargs="*", help="globs on the repo path; none selects every file")
-    ap.add_argument("--via", choices=["s3cmd", "command-server"], default="s3cmd",
-                    help="s3cmd with ~/.s3cfg (default), or the Claude proxy's command server")
     ap.add_argument("--lfs", action="store_true",
                     help="restore files without an S3 copy from the LFS history (needs git-lfs)")
     ap.add_argument("--dest", type=Path, default=ROOT, help="write under this root instead of the repo")
@@ -143,9 +113,9 @@ def main():
         print(f"{len(rows)} files, {sum(int(r['bytes']) for r in rows) / 1e6:.1f} MB,"
               f" {sum(not r['s3_key'] for r in rows)} only in LFS")
         return
-    if args.via == "s3cmd" and not shutil.which("s3cmd"):
-        sys.exit("s3cmd not found (or use --via command-server from the Claude proxy)")
-    download = via_s3cmd if args.via == "s3cmd" else via_command_server
+    if not shutil.which("s3cmd"):
+        sys.exit("s3cmd not found")
+    download = via_s3cmd
     dest_root = args.dest.resolve()
 
     counts, failed = {}, []

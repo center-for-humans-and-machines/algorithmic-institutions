@@ -1,27 +1,40 @@
 """Build what a policy-finder agent sees, and take its work back (#236, #244).
 
-An agent runs in its own container (agent_runner.py), which mounts one export
-of its instance: a plain copy of the instance worktree's current state with
-no git, read-only except the version's write paths. The container is the only
-sandbox, so the export decides what the agent can see.
+An agent runs in its own container (agent_apptainer.py), which mounts one
+export of its instance: a plain copy of the instance's working folder
+(run_store.py), read-only except the version's write paths. The export decides
+what the agent can see.
 
 `build` copies into `<exports>/<stem>/`:
-  - the worktree (its sparse checkout, scripts/policy_finder/instance_paths:
+  - the working folder (the paths of scripts/policy_finder/instance_paths:
     code, configs, data, the game rules and the reference sims, and from
     version 2 on the lineage's earlier versions with their sweeps and final
-    runs), without `.git`;
+    runs), without any `.git`;
   - AGENT_DATA from the main checkout: the data files the agent reads, which
     are not in git (docs/large_files.md);
 then drops what tells of other instances or of earlier results (DENY and
-every rule, notes, sim config or scripts folder of another lineage), and keeps
-from `.claude/` only the agent definitions and the instance file. A leak check
-then fails the build if any other instance's name (`pf-<date>-<n>`) is left in
-a text file. Last, the version's write folders are made (they are mounted
-read-write) and every file in them is hashed into `.export_manifest.json`,
-outside the export.
+every rule, notes, sim config or scripts folder of another lineage) and all
+of `.claude/`. A leak check then fails the build if any other instance's name
+(`pf-<date>-<n>`) is left in a text file. Last, the version's write folders
+are made (they are mounted read-write) and every file in them is hashed into
+`.export_manifest.json`, outside the export.
+
+The agent is OpenCode: the export holds `.opencode/opencode.json` (the model
+server, its model and the key from the environment),
+`.opencode/agents/policy-finder.md`, the prompt of its mode and setting
+assembled from the blocks (build_prompts.py), and the tool budget's plugin.
+Its agent folder is a visible `policy_finder/` (instance_settings.agent_dir)
+with the instance file (the keys the reference describes, AGENT_KEYS) and the
+reference of its mode and setting. OpenCode loads AGENTS.md and CLAUDE.md
+into the context from the working directory up; the export holds neither
+(instance_paths leaves CLAUDE.md out), and the build removes any that
+turns up. A one-change version's export holds the earlier versions' notes cut
+to NOTE_CAPS (cut_notes) and their sweep results in a compact form
+(slim_sweep_files), fewer tool calls to read; the working folder keeps both
+whole.
 
 `collect` copies the version's rule and notes and the instance's scripts
-folder back into the worktree, and returns the files in the write folders
+folder back into the working folder, and returns the files in the write folders
 that the version may not touch but did: a new file other than its rule, notes
 or scripts, or a changed or deleted file that was there (an earlier
 version's rule, say). The pipeline fails the version on any.
@@ -33,17 +46,23 @@ Usage:
 
 import argparse
 import fnmatch
+import glob
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
 import sys
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import change_note  # noqa: E402
+import instance_settings  # noqa: E402
+
 #: Not in git (docs/large_files.md): the human data and the reference sims the
-#: agent reads, copied from the main checkout. The same files the old launcher
-#: pulled from LFS; the AH models and other large files stay out, as then.
+#: agent reads in experiment 2, copied from the main checkout; the AH models
+#: and other large files stay out.
 AGENT_DATA = (
     "experiments/2group_8agent_50ep.csv",
     "plots/simulation/25_LEVIN_run1_ah_zero_pairings_batched/*",
@@ -59,16 +78,14 @@ DENY = (
     "configs/simulation/manager_testing/32_LEVIN_multi_reference.yml",
     "configs/simulation/manager_testing/33_MULTI_h2h",
     "configs/simulation/manager_testing/34_DIFF_h2h",
-    "scripts/policy_finder/observation_app",
     "scripts/policy_finder/campaign.py",
     "scripts/policy_finder/campaigns",
     "scripts/tests",
 )
 #: Per game (the instance file's `setting`, manager/rule.py SETTINGS): the
-#: data the agent reads (AGENT_DATA's role), what else stays out (the other
-#: game's rules and data, and for experiment 1 the RL manager it is compared
-#: with), and the agent definition the export holds as
-#: `.claude/agents/policy-finder.md`, the one policy-finder-host starts.
+#: data the agent reads (AGENT_DATA's role) and what else stays out (the other
+#: games' rules and data, and for experiment 1 the RL manager it is compared
+#: with).
 SETTINGS = {
     "exp2": {
         "agent_data": AGENT_DATA,
@@ -77,7 +94,6 @@ SETTINGS = {
             "docs/reports/basics_exp2_multi.md",
             "docs/reports/basics_exp2_diff.md",
         ),
-        "agent": ".claude/agents/policy-finder.md",
     },
     "exp1": {
         "agent_data": (
@@ -91,57 +107,6 @@ SETTINGS = {
             "plots/simulation/25_LEVIN_run1_ah_zero_pairings_batched",
             "artifacts/manager",
         ),
-        "agent": ".claude/agents/policy-finder-exp1.md",
-    },
-    # experiment 2 against several governors: the agent learns nothing of them
-    # up front (no game doc naming one, no reference sim of any governor, no
-    # sim config, no opponents file) and sees its own results under opaque keys
-    "exp2_multi": {
-        "agent_data": ("experiments/2group_8agent_50ep.csv",),
-        "deny": (
-            "docs/reports/basics.md",
-            "docs/reports/basics_exp1.md",
-            "docs/reports/basics_exp2_diff.md",
-            "plots/simulation/25_LEVIN_run1_ah_zero_pairings_batched",
-            "plots/simulation/29_EXP1_reference",
-            "configs/simulation/manager_testing",
-            "configs/simulation/opponents",
-            "configs/simulation/policy_finder",
-            "configs/training/rl_manager",
-            "configs/training/baselines",
-            # the human-manager clone, one of the governors: its tests and training
-            "configs/simulation/ah_testing",
-            "configs/training/artificial_humans/punishment",
-            "artifacts/manager",
-            "artifacts/baselines",
-            "src/aimanager/tests",
-            # analyses of earlier sims and of the clones' training, naming the
-            # governors they played
-            "scripts/plotting",
-            "scripts/baselines",
-            "scripts/kinit_mpcdf.sh",
-        ),
-        "agent": ".claude/agents/policy-finder-exp2-multi.md",
-        # text that would tell an agent who its opponents are
-        "leak_terms": (
-            r"(?i)levin",
-            r"_vs_ah\b",
-            r"punishment_multinomial",
-            r"sigmoid_opt",
-            r"opponents/exp2_multi",
-        ),
-    },
-    # experiment 2 scored by the lead over `ah`'s group: exp2's view (the
-    # reference sims against `ah`), with its own game doc and agent
-    "exp2_diff": {
-        "agent_data": AGENT_DATA,
-        "deny": (
-            "docs/reports/basics.md",
-            "docs/reports/basics_exp1.md",
-            "docs/reports/basics_exp2_multi.md",
-            "plots/simulation/29_EXP1_reference",
-        ),
-        "agent": ".claude/agents/policy-finder-exp2-diff.md",
     },
 }
 #: Folders that hold one entry per instance or version; only the lineage's own
@@ -154,10 +119,29 @@ PER_INSTANCE = (
     "plots/simulation/policy_finder",
     "scripts/policy_finder",
 )
-#: What stays of .claude/
-CLAUDE_KEEP = ("agents/policy-finder.md", "agents/policy-finder-host.md", "policy_finder.json")
 #: An instance's name, as new_instance.sh and the campaign make them
 INSTANCE_NAME = re.compile(r"pf-\d{8}-\d+")
+
+
+def sibling_pattern(name):
+    """Names of instances of the same campaign as `name` (its prefix and any
+    lineage number), and of the reference campaigns' (INSTANCE_NAME): a
+    campaign's prefix need not look like pf-<date> (a DAIS campaign's prefix names
+    its experiment and date)."""
+    prefix = re.sub(r"-\d+$", "", name)
+    if prefix == name:
+        return INSTANCE_NAME
+    return re.compile(rf"{INSTANCE_NAME.pattern}|(?<![\w-]){re.escape(prefix)}-\d+")
+
+
+#: The folder OpenCode loads from the working directory,
+#: and the rule files OpenCode would load into the context
+OPENCODE_DIR = ".opencode"
+CONTEXT_FILES = ("AGENTS.md", "CLAUDE.md")
+#: OpenCode (1.19.6) writes this .gitignore into every config folder it loads
+#: and fails when it cannot; the export's folder is read-only, so it is
+#: written here with the same content, which OpenCode then leaves alone
+OPENCODE_GITIGNORE = "node_modules\npackage.json\npackage-lock.json\nbun.lock\n.gitignore"
 #: Text files above this size are not scanned (data files)
 SCAN_LIMIT = 20 * 2**20
 MANIFEST = ".export_manifest.json"
@@ -222,23 +206,383 @@ def _prune(export, name, deny=()):
             )
             if not keep:
                 _rm(os.path.join(directory, entry))
-    claude = os.path.join(export, ".claude")
-    if os.path.isdir(claude):
-        for root, dirs, files in os.walk(claude, topdown=False):
-            for f in files:
-                rel = os.path.relpath(os.path.join(root, f), claude)
-                if rel not in CLAUDE_KEEP:
-                    os.remove(os.path.join(root, f))
-            for d in dirs:
-                p = os.path.join(root, d)
-                if not os.listdir(p):
-                    os.rmdir(p)
 
 
-def leaks(export, name, terms=()):
-    """Text files that name another instance, or match one of `terms`
-    (regular expressions): [(path, match)]."""
-    patterns = [re.compile(term) for term in terms]
+#: A server of our own (base_url): the model card's sampling settings and
+#: its output limit, by served name. OpenCode sends the sampling options with
+#: every request. The context is the server's (PF_LLM_CONTEXT, which
+#: infra/dais/campaign.slurm.sh sets from MAX_MODEL_LEN; the value here when
+#: unset), so that OpenCode compacts a long session before the server refuses.
+LOCAL_MODELS = {
+    # huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017 (the dated card, at
+    # revision 08c8657f), "Recommended sampling parameters": temperature 1.0,
+    # top_p 1.0, max_tokens >= 256K, the same at every reasoning effort. The
+    # effort is the server's default, chosen per job (REASONING_EFFORT; the
+    # profile's default is max: infra/dais/model_profiles/
+    # deepseek-v4.1-flash-1017.sh), as is the context (1M tokens).
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017": {
+        "options": {"temperature": 1.0, "top_p": 1.0},
+        "limit": {"context": 1048576, "output": 262144},
+    },
+    # huggingface.co/zai-org/GLM-5.3 at revision ba32f8c1: generation_config
+    # temperature 1.0, top_p 0.95 (also the card's HLE and SWE-Marathon runs).
+    # The effort is the server's default, chosen per job (REASONING_EFFORT; the
+    # profile's default is max, the model's own; the campaigns run at high),
+    # as is the context (262,144: infra/dais/model_profiles/glm-5.3.sh).
+    # Output 65,536 per step (the card's agentic runs allowed 64K to 128K):
+    # OpenCode compacts at 262,144 - 65,536 - 65,536 = 131,072 tokens.
+    "zai-org/GLM-5.3": {
+        "options": {"temperature": 1.0, "top_p": 0.95},
+        "limit": {"context": 262144, "output": 65536},
+    },
+    # huggingface.co/tencent/Hy4-FP8 (revision 78037597), "Recommended
+    # parameters": temperature 0.9, top_p 1.0 (also generation_config.json).
+    # The effort is the server's default, chosen per job (REASONING_EFFORT;
+    # high or no_think, the profile's default high), as is the context
+    # (294,912: infra/dais/model_profiles/hy4-fp8.sh). The card gives no
+    # output limit; 65,536 per step is ours: at 32,768 every failed agent
+    # attempt of the first real runs was one step's reasoning cut at the
+    # limit (94 of 270 attempts). OpenCode compacts at 294,912 - 65,536 -
+    # 65,536 = 163,840 tokens.
+    "tencent/Hy4-FP8": {
+        "options": {"temperature": 0.9, "top_p": 1.0},
+        "limit": {"context": 294912, "output": 65536},
+    },
+}
+#: Tokens OpenCode keeps free before it compacts (its `compaction.reserved`),
+#: beyond the output limit: room for the tool results one step adds (one
+#: tool output is capped at 50 KB or 2000 lines, 20-25k tokens of numeric
+#: text; a step may make two) and for the compaction request itself. Without
+#: it OpenCode sent a request past the server's context, the server refused
+#: it, and the compaction that followed failed the same way (9 runs of the
+#: first campaigns ended so).
+COMPACTION_MARGIN = 65536
+
+
+def local_model(model):
+    """A local model's OpenCode entry and the compaction setting for it."""
+    entry = {"name": model, **LOCAL_MODELS.get(model, {})}
+    limit = dict(entry.get("limit") or {"context": 131072, "output": 16384})
+    context = os.environ.get("PF_LLM_CONTEXT")
+    if context:
+        try:
+            limit["context"] = int(context)
+        except ValueError:
+            raise ExportError(f"PF_LLM_CONTEXT is not a number of tokens: {context!r}") from None
+    # OpenCode 1.19.6 (session/overflow.ts) applies `compaction.reserved` only
+    # to a model with `limit.input`; without one it compacts at context minus
+    # the output limit, with no margin at all
+    limit["input"] = limit["context"]
+    entry["limit"] = limit
+    reserved = limit["output"] + COMPACTION_MARGIN
+    if limit["context"] - reserved < 32768:  # too little left to work in
+        raise ExportError(f"context {limit['context']} is too small for output "
+                          f"{limit['output']} and a compaction margin of {COMPACTION_MARGIN}")
+    return entry, {"auto": True, "reserved": reserved}
+
+
+def opencode_config(conf):
+    """The instance's OpenCode config: its model, nothing else.
+
+    The instance's model server, `base_url` (an OpenAI-compatible vLLM
+    endpoint, provider id `local`, its key in PF_LLM_API_KEY, `model` the
+    served name). The image's global config
+    (infra/images/opencode/) holds the permissions and
+    turns off what would call out. The key comes from the agent's
+    environment and is never written here.
+    """
+    model = conf["model"]
+    if not conf.get("base_url"):
+        raise ExportError("the instance needs a model server of our own (base_url)")
+    entry, compaction = local_model(model)
+    return {
+        "$schema": "https://opencode.ai/config.json",
+        "enabled_providers": ["local"],
+        "model": f"local/{model}",
+        "small_model": f"local/{model}",
+        "compaction": compaction,
+        "provider": {"local": {
+            "npm": "@ai-sdk/openai-compatible",
+            "options": {"baseURL": conf["base_url"],
+                        "apiKey": "{env:PF_LLM_API_KEY}"},
+            "models": {model: entry},
+        }},
+    }
+
+
+#: The sweep results an agent reads, under each earlier version's sweep
+#: folder: written for the agent in a compact form (slim_sweep_files)
+SWEEP_FILES = ("sweep.json", "landscapes.json", "final/sweep.json")
+
+
+#: Significant digits of the compact files (Levin, 2026-11-29)
+SLIM_DIGITS = 4
+
+
+def _round(x, digits=SLIM_DIGITS):
+    """`x` with every float rounded to `digits` significant digits."""
+    if isinstance(x, float):
+        return float(f"{x:.{digits}g}") if math.isfinite(x) else x
+    if isinstance(x, dict):
+        return {k: _round(v, digits) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_round(v, digits) for v in x]
+    return x
+
+
+#: OpenCode's read tool returns at most 2000 lines or 50 KB of a file
+READ_LIMIT_BYTES = 50 * 1000
+READ_LIMIT_LINES = 2000
+
+
+#: OpenCode's read tool also cuts every line at 2000 characters
+READ_LIMIT_LINE_CHARS = 2000
+#: Lines this file writes stay under it, with room to spare
+LINE_CHARS = 1500
+
+
+def _dump(x):
+    """Compact JSON of `x` in lines of at most LINE_CHARS where it can: a
+    dict or list too long for one line puts its items on lines of their
+    own, short items grouped (only an atom longer than that, a long
+    string, keeps a long line)."""
+    one = json.dumps(x, separators=(",", ":"))
+    if len(one) <= LINE_CHARS or not isinstance(x, (dict, list)) or not x:
+        return one
+    if isinstance(x, dict):
+        items = [json.dumps(k) + ":" + _dump(v) for k, v in x.items()]
+        opening, closing = "{", "}"
+    else:
+        items = [_dump(v) for v in x]
+        opening, closing = "[", "]"
+    lines, line = [], ""
+    for item in items:
+        if line and ("\n" in item or len(line) + 1 + len(item) > LINE_CHARS):
+            lines.append(line)
+            line = item
+        else:
+            line = f"{line},{item}" if line else item
+    lines.append(line)
+    return opening + ",\n".join(lines) + closing
+
+
+#: A point's name in a sweep file: `<version>_s<index>`
+POINT_NAME = re.compile(r"(?:^|_)(s\d+)$")
+
+
+def _table(head, entries):
+    """`entries` as a table: (columns, rows), or None when they do not share
+    one layout. A row is the point (`s<index>`, the end of its name), its
+    params in order, then its other values; `n_episodes` goes when the head
+    holds it with the value every point has."""
+    if "columns" in head or not entries or not all(isinstance(e, dict) for e in entries):
+        return None
+    keys = list(entries[0])
+    params = list(entries[0].get("params") or {}) if "params" in keys else []
+    if any(list(e) != keys or (params and list(e["params"]) != params) for e in entries):
+        return None
+    names = [POINT_NAME.search(str(e.get("name", ""))) for e in entries]
+    if "name" not in keys or not all(names):
+        return None
+    values = [k for k in keys if k not in ("name", "params")]
+    if "n_episodes" in values and all(
+            e["n_episodes"] == head.get("n_episodes") for e in entries):
+        values.remove("n_episodes")
+    if set(params) & set(values + ["point"]):
+        return None  # a param named like a column: no table
+    rows = [[m.group(1), *[e["params"][p] for p in params], *[e[v] for v in values]]
+            for e, m in zip(entries, names)]
+    return ["point", *params, *values], rows
+
+
+def slim_json(data, rows="points", sort_by=None):
+    """A sweep file as the agent gets it: the same keys, floats to SLIM_DIGITS
+    significant digits, compact, the head first and then `rows` as a table
+    (Levin, 2026-11-29): `columns` once, each point one JSON array in that
+    order on its own line (sorted by `sort_by`, highest first, when given);
+    without a common layout, one point's object per line. No line over
+    LINE_CHARS where it can be broken (the read tool cuts lines at 2000
+    characters)."""
+    head = {k: v for k, v in data.items() if k != rows}
+    entries = list(data.get(rows) or [])
+    if sort_by and all(isinstance(e, dict) and isinstance(e.get(sort_by), (int, float))
+                       for e in entries):
+        entries.sort(key=lambda e: -e[sort_by])
+    table = _table(head, entries) if rows in data else None
+    if table:
+        head = {**head, "columns": table[0]}
+        entries = table[1]
+    compact = _dump(_round(head))
+    if rows not in data:
+        return compact + "\n"
+    lines = ",\n".join(_dump(_round(e)) for e in entries)
+    sep = ",\n" if head else ""
+    return f'{compact[:-1]}{sep}"{rows}":[\n{lines}\n]}}\n'
+
+
+def slim_sweep_files(export):
+    """Rewrite the earlier versions' sweep results in the export compactly:
+    the agent reads them whole (a pretty-printed sweep.json of 256 points was
+    over 3,000 lines and 90k characters, cut by the read tool at 50 KB). The
+    worktree keeps the full files for the pipeline (fit_surrogate.py,
+    generate_sim_config.py --final, merge_sweeps.py, reevaluate.py), and
+    collect() never copies these back: they are outside the write folders.
+    Returns {path: (characters before, after)}."""
+    sizes = {}
+    root = os.path.join(export, "plots/simulation/policy_finder")
+    for sweep in sorted(glob.glob(os.path.join(root, "*_sweep"))):
+        for rel in SWEEP_FILES:
+            path = os.path.join(sweep, rel)
+            if not os.path.isfile(path):
+                continue
+            try:
+                with open(path) as f:
+                    text = f.read()
+                data = json.loads(text)
+            except (OSError, ValueError):
+                continue  # not ours to judge: left as it is
+            sort_by = "pool" if rel.endswith("sweep.json") else "mean"
+            slim = slim_json(data, "points", sort_by)
+            if (len(slim.encode()) > READ_LIMIT_BYTES
+                    or slim.count("\n") >= READ_LIMIT_LINES):
+                # the read tool cuts the tail, the lowest-scoring points
+                # (best first); fewer digits would merge the scores instead
+                print(f"WARNING: {os.path.relpath(path, export)} is {len(slim.encode())} "
+                      f"bytes, over the agent's read limit of {READ_LIMIT_BYTES}: its "
+                      f"lowest points are cut when read", file=sys.stderr, flush=True)
+            with open(path, "w") as f:
+                f.write(slim)
+            sizes[os.path.relpath(path, export)] = (len(text), len(slim))
+    return sizes
+
+
+#: The tool budget's OpenCode plugin (opencode_run.py --tool-budget)
+TOOL_BUDGET_PLUGIN = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                  "opencode_plugins", "tool-budget.js")
+
+
+#: The agent's prompts and references (build_prompts.py)
+PROMPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "built")
+#: What the agent's copy of the instance file holds (the reference lists them)
+AGENT_KEYS = ("name", "version", "rule_name", "min_params", "max_params",
+              "sobol_points", "python", "setting", "mode", "base_version")
+INSTANCE_FILE = "policy_finder.json"
+REFERENCE_FILE = "policy_finder_reference.md"
+
+
+def prompt_files(conf):
+    """The prompt and reference of an instance version."""
+    mode, setting = change_note.prompt_mode(conf), conf.get("setting", "exp2")
+    agent = os.path.join(PROMPTS, f"{mode}-{setting}.md")
+    reference = os.path.join(PROMPTS, f"reference-{mode}-{setting}.md")
+    for path in (agent, reference):
+        if not os.path.isfile(path):
+            raise ExportError(f"no prompt for {mode} in setting {setting}: "
+                              f"{path}")
+    return agent, reference
+
+
+def write_agent_dir(export, conf):
+    """The agent's folder: its instance file and reference."""
+    folder = os.path.join(export, instance_settings.agent_dir(conf))
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, INSTANCE_FILE), "w") as f:
+        json.dump({k: conf[k] for k in AGENT_KEYS if k in conf}, f, indent=2)
+        f.write("\n")
+    shutil.copy2(prompt_files(conf)[1], os.path.join(folder, REFERENCE_FILE))
+
+
+#: What a later version receives of an earlier version's notes, in characters
+#: per section (Levin, 2026-11-29). A section runs from the first line that is
+#: its heading to the next such template heading, so other headings, and a
+#: `## ` line in a code fence, stay inside it and are capped with it; a
+#: repeated template heading too. Text before the first template heading but
+#: the title line is not passed on (PREAMBLE_MARK). The Rule only from the
+#: version built on (RULE_MARK for the others).
+NOTE_CAPS = {"## Explorations": 6000, "## Findings": 2500, "## Change": 1500,
+             "## Rule": 2000, "## Rationale": 2000, "## References": 1000}
+CUT_MARK = ("[cut: the next {cut:,} of {total:,} characters of this section are not "
+            "shown; the full note is kept]")
+RULE_MARK = "[not passed on: the Rule of a version other than the one you build on]"
+PREAMBLE_MARK = "[not passed on: the text before the first section]"
+
+
+def cut_note(text, base):
+    """An earlier version's notes as a later version receives them; `base`:
+    whether it is the version built on.
+
+    Known limit (accepted, Fable review 2026-11-29): only a heading's first
+    occurrence starts a section, so a second `## Rule` line inside a later
+    section passes a non-base version's Rule text on within that section (at
+    that section's cap)."""
+    lines = text.splitlines(keepends=True)
+    starts, seen = [], set()
+    for i, line in enumerate(lines):
+        heading = line.rstrip()
+        if heading in NOTE_CAPS and heading not in seen:
+            seen.add(heading)
+            starts.append(i)
+    head = lines[:starts[0]] if starts else lines
+    title = head[0] if head and head[0].startswith("# ") else ""
+    out = [title]
+    if "".join(head[1 if title else 0:]).strip():
+        out.append(f"\n{PREAMBLE_MARK}\n\n" if title else f"{PREAMBLE_MARK}\n\n")
+    elif title:
+        out.append("\n")
+    for k, start in enumerate(starts):
+        end = starts[k + 1] if k + 1 < len(starts) else len(lines)
+        heading = lines[start].rstrip()
+        content = "".join(lines[start + 1:end]).strip("\n")
+        cap = NOTE_CAPS[heading]
+        if heading == "## Rule" and not base:
+            content = RULE_MARK
+        elif len(content) > cap:
+            stop = content.rfind("\n", 0, cap + 1)
+            kept = content[:stop if stop > 0 else cap].rstrip("\n")
+            mark = CUT_MARK.format(cut=len(content) - len(kept), total=len(content))
+            content = f"{kept}\n{mark}"
+        out.append(f"{heading}\n\n{content}\n\n")
+    return "".join(out).rstrip("\n") + "\n"
+
+
+def cut_notes(export, conf):
+    """Cut every earlier version's notes in the export (cut_note); returns
+    {path: (characters before, after)}."""
+    name, base = conf["name"], conf.get("base_version")
+    sizes = {}
+    for v in range(1, int(conf.get("version", 1))):
+        stem = instance_settings.rule_name(name, v)
+        path = os.path.join(export, "notes/policy_finder", f"{stem}.md")
+        if not os.path.isfile(path):
+            continue
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+        short = cut_note(text, stem == base)
+        Path(path).write_text(short, encoding="utf-8")
+        sizes[os.path.relpath(path, export)] = (len(text), len(short))
+    return sizes
+
+
+def write_opencode(export, conf):
+    folder = os.path.join(export, OPENCODE_DIR)
+    os.makedirs(os.path.join(folder, "agents"), exist_ok=True)
+    with open(os.path.join(folder, "opencode.json"), "w") as f:
+        json.dump(opencode_config(conf), f, indent=2)
+        f.write("\n")
+    shutil.copy2(prompt_files(conf)[0], os.path.join(folder, "agents", "policy-finder.md"))
+    Path(folder, ".gitignore").write_text(OPENCODE_GITIGNORE)
+    # the tool budget's plugin, inactive unless the runner sets PF_TOOL_BUDGET
+    # (opencode_run.py --tool-budget); OpenCode loads .opencode/plugins/
+    os.makedirs(os.path.join(folder, "plugins"), exist_ok=True)
+    shutil.copy2(TOOL_BUDGET_PLUGIN, os.path.join(folder, "plugins", "tool-budget.js"))
+    for root, _, files in os.walk(export):
+        for f in files:
+            if f in CONTEXT_FILES:
+                os.remove(os.path.join(root, f))
+
+
+def leaks(export, name):
+    """Text files that name another instance: [(path, match)]."""
+    siblings = sibling_pattern(name)
     found = []
     for root, _, files in os.walk(export):
         for f in files:
@@ -254,13 +598,9 @@ def leaks(export, name, terms=()):
                 continue
             text = data.decode("utf-8", "replace")
             rel = os.path.relpath(path, export)
-            for match in set(INSTANCE_NAME.findall(text)):
+            for match in set(m.group(0) for m in siblings.finditer(text)):
                 if match != name:
                     found.append((rel, match))
-            for pattern in patterns:
-                hit = pattern.search(text)
-                if hit:
-                    found.append((rel, hit.group(0)))
     return sorted(found)
 
 
@@ -297,16 +637,9 @@ def build(wt, main, exports):
     shutil.copytree(
         wt, export, symlinks=False, ignore=shutil.ignore_patterns(".git")
     )
-    agent = os.path.join(export, setting["agent"])
-    target = os.path.join(export, ".claude/agents/policy-finder.md")
-    if not os.path.isfile(agent):
-        raise ExportError(f"no agent definition {setting['agent']} in {wt}")
-    if agent != target:
-        # policy-finder-host starts the subagent by its frontmatter name
-        text = Path(agent).read_text()
-        head, sep, body = text.partition("\n---\n")
-        head = re.sub(r"(?m)^name: .*$", "name: policy-finder", head, count=1)
-        Path(target).write_text(head + sep + body)
+    write_opencode(export, conf)
+    _rm(os.path.join(export, ".claude"))
+    write_agent_dir(export, conf)
     for pattern in setting["agent_data"]:
         base = os.path.dirname(pattern)
         source_dir = os.path.join(main, base)
@@ -323,12 +656,12 @@ def build(wt, main, exports):
         for f in matched:
             shutil.copy2(os.path.join(source_dir, f), os.path.join(export, base, f))
     _prune(export, name, setting["deny"])
-    found = leaks(export, name, setting.get("leak_terms", ()))
+    cut_notes(export, conf)
+    slim_sweep_files(export)
+    found = leaks(export, name)
     if found:
         listing = ", ".join(f"{p} ({n})" for p, n in found[:20])
-        raise ExportError(
-            f"the export of {stem} names other instances or its opponents: {listing}"
-        )
+        raise ExportError(f"the export of {stem} names other instances: {listing}")
     dirs = write_dirs(name, stem)
     for d in dirs:
         os.makedirs(os.path.join(export, d), exist_ok=True)

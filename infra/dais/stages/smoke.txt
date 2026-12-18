@@ -1,0 +1,5 @@
+# Smoke check for the model of the job's MODEL_PROFILE: both modes, both
+# experiments at once (8 agents: AGENT_CORES=8, PF_AGENT_SLOTS=8). The gate
+# tests the mechanics, not the model: each campaign finishes, at least one of
+# its agent versions scores, and no run failed on the model server.
+run finished/1 20 20 scripts/policy_finder/campaigns/dais-smoke-one-change-exp2.yml scripts/policy_finder/campaigns/dais-smoke-one-change-exp1.yml scripts/policy_finder/campaigns/dais-smoke-zero-shot-exp2.yml scripts/policy_finder/campaigns/dais-smoke-zero-shot-exp1.yml
