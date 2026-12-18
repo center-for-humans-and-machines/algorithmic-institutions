@@ -79,11 +79,10 @@ docs/tasks/                       # Task writeups; finished tasks move to archiv
 docs/plans/                       # Implementation plans (status in the title)
   archive/                        # Completed plans (DONE, ABANDONED)
 docs/reports/                     # Research documentation and reports
-docs/handover/                    # Setting up the Claude proxy and policy finder on a new machine
 notes/                            # Normative definitions (evaluation metrics, scoring schema)
-infra/claude_proxy/               # The Claude proxy: compose, Dockerfiles, algoinst.def, skills,
-                                  #   spawner allowlist, host_check.sh, secrets layout
-infra/raven/raven_setup.sh        # One-time Raven setup for a new user (run on a login node)
+infra/images/                     # Image build files: the policy-finder agent image (Dockerfile,
+                                  #   Dockerfile.opencode, opencode config) and the sim image (algoinst.def)
+infra/dais/                       # The open-weight policy finder on the DAIS cluster (see its README)
 run/                              # Legacy DJX run definitions (djx no longer used)
 ```
 
@@ -164,10 +163,11 @@ evaluation suite likewise keeps one copy per game.
   records 0). A punishment aimed at a timed-out player is always charged 0.
 - The punisher reads round t's contribution (the manager punishes after that
   round's contributions); see `notes/baseline_feature_defs.md`.
-- Reference sim: `plots/simulation/24_FRONTIER_vnode_curpun_self_gnncopar1_contr_gnn_switch`
-  (seed replicates and ablations: `configs/simulation/manager_testing/ablation_224/`).
-  It is the evaluation-suite reference only; manager sims and RL runs use
-  Levin's stack (see Manager Comparison).
+- Reference sim: `plots/simulation/24_LEVIN_vnode_skip_timeoutpun_self_gnncopar1_contr_gnn_switch`
+  (seed replicates: `configs/simulation/manager_testing/levin_seeds/`). This is the
+  clone stack of experiment 2, also used for manager sims and RL runs (see Manager
+  Comparison). The other stacks of the clone search (Frontier, the `23_*` arms, the
+  #224 ablations) are in the tag `pre-restructure-2026-12-18`.
 - A sim run directory looks like `plots/simulation/<name>/{per_round.parquet,
   evaluation/{metrics.csv, scores.csv, visuals/}}`.
 - `scripts/data_analysis/evaluation_sweep.py` aggregates a sweep's `scores.csv`
@@ -238,8 +238,8 @@ evaluation suite likewise keeps one copy per game.
 
 - PyG/CUDA packages are Linux-only (see `sys_platform` markers in `pyproject.toml`)
 - Local macOS has CPU-only `torch==1.11.0` without PyG subpackages
-- Raven jobs use the frozen stack: Python 3.9, `torch==1.11.0+cu113`, PyG 2.5, in `algoinst.sif` when launched from the Claude proxy, or the remote `.venv` on the manual SSH path
-- The Claude proxy's own image is a different stack (torch 2.5 CPU, or cu124 on an RTX 4090). Checkpoints do not move between that image and Raven
+- Raven jobs use the frozen stack: Python 3.9, `torch==1.11.0+cu113`, PyG 2.5, in the remote `.venv`; the sim image `algoinst.sif` (`infra/images/algoinst.def`) holds the same stack
+- The policy-finder agent image is a different stack (torch 2.5 CPU). Checkpoints do not move between that image and Raven
 - No Git LFS on this branch: `*.csv`, `*.parquet`, `*.pt` are gitignored and not in a
   clone. `python scripts/fetch_large_files.py <glob>` gets them from S3 (or with `--lfs`
   from the LFS history). See `docs/large_files.md`
@@ -248,12 +248,12 @@ evaluation suite likewise keeps one copy per game.
 
 | Stage | Where |
 |---|---|
-| `train-ah`, `train-manager`, `simulate` | Raven. Manual path: `train_cluster.sh` / `simulate_cluster.sh`. Proxy path: `POST /submit_slurm_job` with `python -m aimanager ...` |
+| `train-ah`, `train-manager`, `simulate` | Raven: `train_cluster.sh` / `simulate_cluster.sh` |
 | `evaluate`, plotting/analysis scripts | Local macOS |
 | PyG-dependent tests (encoder, environment, edge encoder, linear manager) | Raven (`remote_test.sh`) |
 | Evaluation-suite tests, `scripts/tests/` | Local |
 
-On the manual path, results come back with `scripts/fetch_cluster.sh`. On the proxy path they come back through `cluster_transfer` (`POST /sync_from_cluster`).
+Results come back with `scripts/fetch_cluster.sh`.
 
 ### Testing
 
@@ -291,7 +291,7 @@ scripts/remote_test.sh -- -k test_encoder -v
 - `src/aimanager/tests/test_eval_evaluate.py` - Evaluation-suite end to end (local)
 - `src/aimanager/tests/test_eval_visuals.py` - Evaluation-suite figures (local)
 - `src/aimanager/tests/test_*copula*.py`, `test_joint_exodus*.py`, `test_group_vnode*.py`,
-  `test_conditional_bernoulli.py` - Frontier-stack mechanisms (the copula, joint-exodus
+  `test_conditional_bernoulli.py` - Clone-stack mechanisms (the copula, joint-exodus
   and group-vnode tests run locally; some substitute PyG stand-ins on macOS)
 - `src/aimanager/tests/test_baseline_features.py` - Linear-baseline feature parity (local;
   fixture in `src/aimanager/tests/fixtures/`)
@@ -300,16 +300,6 @@ scripts/remote_test.sh -- -k test_encoder -v
 - `src/aimanager/tests/test_rule_validate.py` - Rule sweep design and `validate-rule`
   (local; `test_rule_config.py`, the rule-based manager, runs on Raven)
 - `scripts/tests/test_remote_test.py` - Remote test script tests (local)
-
-### Claude proxy (command server)
-
-The proxy in `infra/claude_proxy` submits Raven jobs through `CC_command_server` (`CC_PROJECT=algoinst`). That container has no Raven SSH keys. The checkout it syncs is `/u/$RAVEN_USER/algorithmic-institutions`. A job is `python -m aimanager <train-ah|train-manager|simulate> <config>` inside `/raven/ptmp/ykeller/cc/containers/apptainer/algoinst.sif`. `WANDB_ENTITY=chm-ml` and `WANDB_PROJECT=algorithmic-institutions` are set on the container; the API key comes from the cluster secrets file. The `run_on_cluster` skill in the proxy is the agent path. The SSH scripts below stay the manual path.
-
-- `/sync_to_cluster` with `{"ref": "<sha or branch>"}` publishes that commit to `/u/$RAVEN_USER/cc-snapshots/<sha>/` and returns the sha. Pass it as `checkout` on `/submit_slurm_job` and `/run_in_container`. The snapshot is not written again. Artifacts stay in the live tree, read-only; `plots/` and `.log/` for that job are `/u/$RAVEN_USER/cc-snapshot-outputs/<sha>/`.
-- Without `ref`, `/sync_to_cluster` still rsyncs the working tree. It excludes `artifacts/` and `plots/`; send what a job reads with `"includes": ["artifacts"]`. That sync never deletes remote files, so the Raven checkout must be kept a mirror of the local tree by hand (a stray top-level `aimanager/` there shadows `src/`). It can also change files under a running job.
-- `train-ah` on an orchestrator YAML takes its `job_id` from the labels, as `run.py` does (`cli.py:default_job_id`), so a repo config writes the shipped artifact's path.
-- The image runs torch 1.11: validate a new rule there (`validate-rule` via `/run_in_container`), since torch 2.5 accepts code 1.11 rejects.
-- Handover status and the Raven checks: `docs/reports/handover/06_raven_integration_check.md`.
 
 ### Remote Cluster (Raven)
 
