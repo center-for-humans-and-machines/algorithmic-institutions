@@ -28,7 +28,7 @@ The analysis scripts are organised in a second step, not here.
 - **Remote branches:** deleted, after a bundle of all refs is on S3. Kept: `main`,
   `experiment`, `dev`, `policy-finder-labeling`, and until decided
   `feat/llm-manager-serving`, `llm-manager-prompt`, `opencode-tool-budget`,
-  `annot/step-classification`.
+  `annot/step-classification`, and `policy-finder-dais-review` (the head of PR #263).
 - **History** is not rewritten.
 
 ## Run folders
@@ -60,7 +60,7 @@ the archive, not the working copy.
 | # | Step | State |
 |---|---|---|
 | 1 | Tags `pre-restructure-2026-12-18` (main) and `pre-restructure-open-weight-pruned-2026-12-18`, pushed | done |
-| 2 | Bundle of all 220 refs | made locally; not yet on S3 |
+| 2 | Bundle of all 220 refs, on S3 at `code_repo/bundles/` (sha256 checked after upload) | done |
 | 3 | Remove the Claude proxy; image build files to `infra/images` | done |
 | 4 | Remove the clone autoresearch tooling | done |
 | 5 | Remove `run/archive` and `manager/archive` | done |
@@ -68,8 +68,8 @@ the archive, not the working copy.
 | 7 | Remove unused training configs, baseline bundles and model options | open, needs the tests on Raven |
 | 8 | Run-folder storage layer in the pipeline, with tests | open |
 | 9 | Smoke campaign on DAIS on the new layout | open |
-| 10 | Export the Opus runs to S3 | open, needs S3 access |
-| 11 | Delete the remote branches | open, after step 2 is on S3 |
+| 10 | Opus runs in the run-folder layout on S3 | open: they are on S3 in the old layout (`policy_finder/pf_runs/`), to be converted once step 8 fixes the layout |
+| 11 | Delete the remote branches (202 deleted, every tip checked against the bundle) | done |
 | 12 | Final run | open |
 
 ## Notes from the build
