@@ -1,13 +1,14 @@
 # syntax=docker/dockerfile:1.6
-# The policy-finder agent image for harness opencode: the claude service's
+# The policy-finder agent image for harness opencode: the base
 # image (Dockerfile) plus a pinned OpenCode, converted to a SIF for DAIS
 # (infra/dais/agent_image.slurm.sh), where the agent reaches nothing but the
 # job's model server, so nothing OpenCode would fetch at run time may be left
 # to the network: no update check, no model catalogue, no language servers,
 # no sharing (the environment below), and its plugin package is installed here.
 #
-# Build from infra/claude_proxy, after the claude service's image:
-#   docker build -t algoinst_claude:opencode -f container/CC_env/Dockerfile.opencode .
+# Build from infra/images, after the base image:
+#   docker build -t algoinst_claude:latest -f Dockerfile .
+#   docker build -t algoinst_claude:opencode -f Dockerfile.opencode .
 
 FROM algoinst_claude:latest
 
@@ -34,7 +35,7 @@ RUN npm install -g "opencode-ai@${OPENCODE_VERSION}" \
 # build has network (`debug wait` starts an instance and gives the install
 # time), so the agent tries nothing but its model server. With the package and the
 # .gitignore OpenCode writes in place, it needs no write access there.
-COPY container/CC_env/opencode/opencode.json /opt/opencode/config/opencode/opencode.json
+COPY opencode/opencode.json /opt/opencode/config/opencode/opencode.json
 RUN mkdir -p /tmp/oc-warm && cd /tmp/oc-warm \
     && HOME=/tmp/oc-warm XDG_CONFIG_HOME=/opt/opencode/config \
         OPENCODE_DISABLE_AUTOUPDATE=1 OPENCODE_DISABLE_MODELS_FETCH=1 \

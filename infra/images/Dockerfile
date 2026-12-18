@@ -1,5 +1,8 @@
 # syntax=docker/dockerfile:1.6
-# CPU-only image for the algorithmic-institutions Claude proxy.
+# Base of the policy-finder agent image (Dockerfile.opencode builds on it).
+# It was the Claude proxy's image until December 2026 and still installs
+# Claude Code; its content is left as built, since the agent SIF on DAIS is
+# pinned by sha256 (infra/dais/common.sh).
 #
 # The agent container. Torch is the CPU build of 2.5.1 and PyG wheels are
 # the CPU wheels for that torch. This is not the Raven stack (torch 1.11
@@ -51,8 +54,8 @@ RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
 RUN python3 -m pip install --upgrade pip setuptools wheel \
     && python3 -m pip install "uv==0.9.5"
 
-COPY container/CC_env/requirements.local.txt /opt/requirements.local.txt
-COPY container/CC_env/constraints.local-cpu.txt /opt/constraints.local-cpu.txt
+COPY requirements.local.txt /opt/requirements.local.txt
+COPY constraints.local-cpu.txt /opt/constraints.local-cpu.txt
 
 RUN uv pip install --system \
         --index-url https://download.pytorch.org/whl/cpu \

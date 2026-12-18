@@ -267,7 +267,7 @@ def opencode_permission(rules, path):
 
 def test_the_agent_may_use_its_own_tmp_only():
     conf = json.loads((Path(__file__).resolve().parents[2]
-                       / "infra/claude_proxy/container/CC_env/opencode/opencode.json")
+                       / "infra/images/opencode/opencode.json")
                       .read_text())
     rules = conf["permission"]["external_directory"]
     # /tmp in the agent's container is its run's own folder (a bind of

@@ -63,7 +63,7 @@ The driver runs on the host, not in the sim image: it calls `apptainer` for ever
 
 For the agents, also:
 
-- **The agent image.** `algoinst_claude:opencode` (OpenCode 1.19.6) is built on the group's Hetzner host from `infra/claude_proxy/container/CC_env/Dockerfile.opencode`. Stream it as `docker save | gzip` to `$S/images/algoinst_claude_opencode.tar.gz` and convert it with `sbatch --export=ALL infra/dais/agent_image.slurm.sh`. Its sha256 is `AGENT_SIF_SHA256` in `common.sh`.
+- **The agent image.** `algoinst_claude:opencode` (OpenCode 1.19.6) is built on the group's Hetzner host from `infra/images/Dockerfile.opencode`. Stream it as `docker save | gzip` to `$S/images/algoinst_claude_opencode.tar.gz` and convert it with `sbatch --export=ALL infra/dais/agent_image.slurm.sh`. Its sha256 is `AGENT_SIF_SHA256` in `common.sh`.
 - **The vLLM images.** `sbatch --export=VLLM_TAG=v0.34.0 infra/dais/vllm_image.slurm.sh` writes `$PF_SCRATCH/images/vllm-v0.34.0.sif` (DeepSeek, GLM-5.3). Hy4 needs `VLLM_TAG=nightly-70b67cf80585b671b57ea748232ff6c68e7ba4d7`. Each profile names its image (`VLLM_SIF`) and the tag the job asserts (`EXPECT_VLLM_TAG`).
 - **The weights.** `download_model.sh <repo> <revision>` on the login node, with the profile's `MODEL` and `MODEL_REV`.
 - **The human data.** `experiments/2group_8agent_50ep.csv` and `experiments/pilot_random1_player_round_slim.csv` are not in git. Put them into the checkout (`scripts/fetch_large_files.py`, docs/large_files.md).

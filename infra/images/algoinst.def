@@ -18,17 +18,17 @@ From: nvidia/cuda:11.3.1-cudnn8-devel-ubuntu20.04
 # %environment, so the slurm template and the server exec line repeat
 # WANDB_ENTITY and WANDB_PROJECT.
 #
-# Build from infra/claude_proxy in the repo (so %files resolves):
+# Build from infra/images in the repo (so %files resolves):
 #
-#   apptainer build --fakeroot algoinst.sif container/CC_env/algoinst.def
+#   apptainer build --fakeroot algoinst.sif algoinst.def
 #
 # Upload the finished image to:
 #   /raven/ptmp/ykeller/cc/containers/apptainer/algoinst.sif (shared by every user)
 #-----------------------------------------------------------------------------
 
 %files
-    container/CC_env/requirements.raven.txt /opt/requirements.raven.txt
-    container/CC_env/constraints.raven.txt /opt/constraints.raven.txt
+    requirements.raven.txt /opt/requirements.raven.txt
+    constraints.raven.txt /opt/constraints.raven.txt
 
 %post
     set -e

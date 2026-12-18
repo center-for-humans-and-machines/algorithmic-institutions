@@ -1,6 +1,6 @@
 #!/bin/bash -l
 # Convert the OpenCode agent image (algoinst_claude:opencode, built on the
-# group's Hetzner host from infra/claude_proxy/container/CC_env/Dockerfile.opencode)
+# group's Hetzner host from infra/images/Dockerfile.opencode)
 # from a `docker save | gzip` tarball to a SIF, without root, and check it.
 #
 #   # on a machine that can reach both (the tarball is streamed, not stored):

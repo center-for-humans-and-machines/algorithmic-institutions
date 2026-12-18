@@ -97,7 +97,7 @@ SHELL_TARGET = f"{SHELL_DIR}/shell"
 POLL = 15
 #: The image's global OpenCode config (Dockerfile.opencode) and where it is
 GLOBAL_CONFIG = (Path(__file__).resolve().parents[2]
-                 / "infra/claude_proxy/container/CC_env/opencode/opencode.json")
+                 / "infra/images/opencode/opencode.json")
 GLOBAL_CONFIG_TARGET = "/opt/opencode/config/opencode/opencode.json"
 #: Folders of the run's home bound empty and read-only (see binds)
 HOME_READONLY = (".opencode", ".config", ".claude", ".agents")

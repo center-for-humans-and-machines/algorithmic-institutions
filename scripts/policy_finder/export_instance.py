@@ -286,7 +286,7 @@ def opencode_config(conf):
     The instance's model server, `base_url` (an OpenAI-compatible vLLM
     endpoint, provider id `local`, its key in PF_LLM_API_KEY, `model` the
     served name). The image's global config
-    (infra/claude_proxy/container/CC_env/opencode/) holds the permissions and
+    (infra/images/opencode/) holds the permissions and
     turns off what would call out. The key comes from the agent's
     environment and is never written here.
     """

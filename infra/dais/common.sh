@@ -26,7 +26,7 @@ SIM_SIF="${SIM_SIF:-$PF_SCRATCH/images/algoinst.sif}"
 SIM_SIF_SHA256="fe358c025561e9fac4831abd1f03afcdf2931ed7bb683d6a86f19a39591550ff"
 
 # Agent image: algoinst_claude:opencode, built on the group's Hetzner host
-# from infra/claude_proxy/container/CC_env/Dockerfile.opencode (Docker image
+# from infra/images/Dockerfile.opencode (Docker image
 # sha256:9ad094d1..., OpenCode 1.19.6), converted by agent_image.slurm.sh.
 # Used by campaign.slurm.sh.
 AGENT_SIF="${AGENT_SIF:-$PF_SCRATCH/images/algoinst_claude_opencode.sif}"
