@@ -96,7 +96,7 @@ holds the code only: no instance branches, no worktrees, no commits by the pipel
 | 7 | Remove unused training configs, baseline bundles and model options | open, needs the tests on Raven |
 | 8 | Run-folder storage layer in the pipeline (`run_store.py`), with tests | done; not yet run on a cluster |
 | 9 | Smoke campaign on DAIS on the new layout | open |
-| 10 | Opus runs in the run-folder layout on S3 | open: they are on S3 in the old layout (`policy_finder/pf_runs/`), to be converted once step 8 fixes the layout |
+| 10 | Opus runs in the run-folder layout on S3: four campaigns under `policy_finder/runs/` (its README says what each holds and what was not kept) | done; the old `policy_finder/pf_runs/` and `spawner_runs/` are left as they were |
 | 11 | Delete the remote branches (202 deleted, every tip checked against the bundle) | done |
 | 12 | Final run | open |
 
