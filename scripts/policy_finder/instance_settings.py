@@ -1,12 +1,11 @@
 """Write a policy-finder instance's settings for one version (#236, #244).
 
 new_instance.sh runs it once per version of an instance: version 1 when the
-instance is made, version k when it iterates on its own branch. It writes
-the instance's gitignored .claude/policy_finder.json: the instance `name`,
-its `version`, the version's `rule_name` (the stem of its rule, notes and
-sweep: `<name>` for version 1, `<name>-v<k>` after), `start_commit` (the
-commit the version starts from, which check_instance.sh checks the changes
-since), `min_params` and `max_params` (always 0 and 5: PARAMS),
+instance is made, version k when it iterates in its working folder. It writes
+the instance's .claude/policy_finder.json (never recorded: run_store.IGNORED_PATHS):
+the instance `name`, its `version`, the version's `rule_name` (the stem of
+its rule, notes and sweep: `<name>` for version 1, `<name>-v<k>` after),
+`min_params` and `max_params` (always 0 and 5: PARAMS),
 `sobol_points`, `python` (the interpreter the agent and the check run),
 `setting` (exp2 or exp1), `model` (the served model's name) and `base_url`
 (the OpenAI-compatible model server of our own, such as the DAIS job's vLLM;
@@ -27,7 +26,7 @@ The prompts (scripts/policy_finder/prompts/) name the instance file
 `policy_finder/policy_finder.json` in the export (agent_dir) and the
 validation command with `--min-params 0 --max-params 5 --setting <setting>`.
 The driver's own copy of the instance file is `.claude/policy_finder.json`
-in the worktree.
+in the working folder.
 
 The write paths are the version's rule and notes and the instance's scripts
 folder, shared by every version. The agent's copy of the instance
@@ -35,11 +34,11 @@ folder, shared by every version. The agent's copy of the instance
 
 `--check` only checks the options (and the previous version's instance file
 for a later version) and writes nothing: new_instance.sh runs it before it
-makes a branch or worktree.
+makes a working folder.
 
 Usage:
-    python scripts/policy_finder/instance_settings.py <worktree> <name>
-        --version K --start-commit SHA --min-params 0 --max-params 5
+    python scripts/policy_finder/instance_settings.py <working folder> <name>
+        --version K --min-params 0 --max-params 5
         --sobol-points N --python PATH [--setting exp2|exp1]
         [--mode free|single_idea] [--model NAME --base-url URL] [--check]
 """
@@ -143,7 +142,6 @@ def write(args):
         "name": args.name,
         "version": args.version,
         "rule_name": rule_name(args.name, args.version),
-        "start_commit": args.start_commit,
         "min_params": args.min_params,
         "max_params": args.max_params,
         "sobol_points": args.sobol_points,
@@ -171,7 +169,6 @@ def main():
     ap.add_argument("worktree")
     ap.add_argument("name")
     ap.add_argument("--version", type=int, default=1)
-    ap.add_argument("--start-commit", required=True)
     ap.add_argument("--min-params", type=int, default=PARAMS[0])
     ap.add_argument("--max-params", type=bound, default=PARAMS[1], help="a number or none")
     ap.add_argument("--sobol-points", type=int, default=256)

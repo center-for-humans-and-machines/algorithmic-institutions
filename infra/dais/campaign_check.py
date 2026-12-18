@@ -44,7 +44,7 @@ def failure(state):
             "the rule's code failed in the"):
         own = True  # every sim failed in the version's own rule (pipeline.py)
     if step == "check" and re.search(r"FAIL: cannot (read|diff|list)", error):
-        own = False  # check_instance.sh could not read the worktree
+        own = False  # check_instance.sh could not read the working folder
     # (a run on a failing model server is no attempt: the pipeline keeps it
     # in endpoint_runs, apart from agent_runs)
     return step, reason, own

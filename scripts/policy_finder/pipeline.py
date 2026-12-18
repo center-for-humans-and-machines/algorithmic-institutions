@@ -1,7 +1,7 @@
 """Run one version of a policy-finder instance, from its agent to its final run.
 
-new_instance.sh prepares the version (branch, worktree, instance file) and
-then runs `pipeline.py run <name>`. Each step is recorded in
+new_instance.sh prepares the version (its working folder in the run folder,
+the instance file) and then runs `pipeline.py run <name>`. Each step is recorded in
 `<worktrees>/<stem>.state.json` as it finishes, so `run` resumes a version
 where it stopped (after a crash, a restart of the container or a kill)
 without redoing finished steps or resubmitting jobs it already submitted.
@@ -14,29 +14,35 @@ Steps (STEPS):
                 <stem>.report.md, its runs (tokens, models) in the state, its
                 transcripts copied to <stem>.transcripts/<run id>/
   collect       the agent's copy removed (the accepted attempt's rule, notes
-                and scripts are already in the worktree)
+                and scripts are already in the working folder)
                 (version 1 of a single-idea instance has no agent: these
                 three steps write the seed rule of seeds/ and its notes)
   check         check_instance.sh --commit: the acceptance check, and the
-                commit of the agent's work on policy-finder/<name>
-  sweep_config  the sweep's sim configs (generate_sim_config.py), committed
-  sweep_snap    the commit as a snapshot (local_cluster.py)
+                record of the agent's work (run_store.record)
+  sweep_config  the sweep's sim configs (generate_sim_config.py), recorded
+  sweep_snap    that record as a snapshot (local_cluster.py)
   image_check   validate-rule in the sim image (torch 1.11) on the snapshot
   sweep_jobs    one sim job per part, then waiting for them
   sweep_fetch   each part's output; parts without a whole sweep.json are
                 rerun together, once (a sim that died with its runner, the
                 Slurm job, is rerun without counting)
-  fit           merge the parts, fit the Gaussian process, commit the sweep
+  fit           merge the parts, fit the Gaussian process, record the sweep
   final_config  the final run's config: the GP peak and the 5 best measured
-                points (generate_sim_config.py --final), committed
-  final_snap    that commit as a snapshot
+                points (generate_sim_config.py --final), recorded
+  final_snap    that record as a snapshot
   final_jobs    the final run's job, then waiting for it
   final_fetch   its output (rerun once without sweep.json), marked with
-                --score-final, committed: the version's result
+                --score-final, recorded: the version's result
 
-Paths come from PF_RUNS: worktrees and side files in PF_RUNS/worktrees
-(PF_WORKTREE_ROOT overrides), exports in PF_RUNS/exports, agent slot locks in
-PF_RUNS/locks (PF_LOCKS overrides).
+Then, however the version ended, its side files go into its version folder
+(run_store.archive_version), and a scored or failed version is uploaded when
+PF_S3_URI is set (run_store.sync; a failed upload is logged, never a failed
+version). Nothing here uses git: a record is a copy into the run folder.
+
+Paths come from PF_RUNS, the run folder (run_store.py): working folders and
+side files in PF_RUNS/worktrees (PF_WORKTREE_ROOT overrides), the record in
+PF_RUNS/chains, exports in PF_RUNS/exports, agent slot locks in PF_RUNS/locks
+(PF_LOCKS overrides).
 
 Usage:
     python scripts/policy_finder/pipeline.py run <name> [--prompt TEXT]
@@ -64,6 +70,7 @@ import agent_apptainer  # noqa: E402
 import agent_runner  # noqa: E402
 import export_instance  # noqa: E402
 import local_cluster  # noqa: E402
+import run_store  # noqa: E402
 
 MAIN = HERE.parents[1]
 SEEDS = HERE / "seeds"
@@ -142,7 +149,7 @@ def roots():
     pf_runs = os.environ.get("PF_RUNS")
     wt_root = os.environ.get("PF_WORKTREE_ROOT") or (pf_runs and f"{pf_runs}/worktrees")
     if not pf_runs or not wt_root:
-        sys.exit("set PF_RUNS (the folder of the worktrees, exports and runs)")
+        sys.exit("set PF_RUNS (the run folder: working folders, exports, records)")
     return Path(pf_runs), Path(wt_root)
 
 
@@ -214,18 +221,39 @@ class Version:
         return self.sh(sys.executable, MAIN / "scripts/policy_finder" / script, *args,
                        env=env, check=check)
 
-    def git(self, *args, check=True):
-        return self.sh("git", "-C", self.wt, *args, check=check)
+    def record(self, paths, what):
+        """The paths recorded in the version's folder (run_store.record); the
+        record's id, which is its snapshot's."""
+        try:
+            record = run_store.record(self.pf_runs, self.name, self.stem, paths,
+                                      wt=self.wt)
+        except run_store.RunStoreError as e:
+            raise Failed(f"recording the {what}: {e}") from None
+        self.log(f"recorded the {what}: {record[:12]}")
+        return record
 
-    def commit(self, paths, message):
-        self.git("add", "--", *paths)
-        if self.git("diff", "--cached", "--quiet", check=False).returncode == 0:
-            return self.head()
-        self.git("commit", "-q", "-m", f"policy-finder {self.stem}: {message}")
-        return self.head()
+    def snapshot(self, key):
+        """The chain's record `data[key]` as a snapshot (local_cluster); its id,
+        the record's: the chain's files must not have changed since."""
+        code, commit, files = run_store.snapshot_source(self.pf_runs, self.name)
+        sha = local_cluster.snapshot(code, commit, files)
+        if sha != self.data[key]:
+            raise Failed(f"the chain's recorded files changed after record "
+                         f"{self.data[key][:12]}: snapshot {sha[:12]}")
+        self.log(f"snapshot {sha[:12]}")
+        return sha
 
-    def head(self):
-        return self.git("rev-parse", "HEAD").stdout.strip()
+    def archive(self):
+        """The version's folder completed (run_store.archive_version) and, for
+        a scored or failed version with PF_S3_URI set, uploaded. Never fails
+        the version."""
+        try:
+            run_store.archive_version(self.pf_runs, self.name, self.stem, wt=self.wt)
+        except Exception as e:  # noqa: BLE001 - the version's result stands
+            self.log(f"version folder not completed: {type(e).__name__}: {e}")
+            return
+        if self.state["status"] in ("scored", "failed") and os.environ.get("PF_S3_URI"):
+            run_store.sync(self.pf_runs, self.stem, log=self.log)
 
     # -- the run -------------------------------------------------------------
 
@@ -259,6 +287,9 @@ class Version:
         ))
         self.data.setdefault("episodes", self.default_episodes())
         self.save()
+        # the version folder follows the state: a failed version that is run
+        # again is no longer finished, so its files may be recorded again
+        self.archive()
         try:
             for step in STEPS:
                 if step in self.state["done"]:
@@ -282,11 +313,12 @@ class Version:
             self.state["error"] = traceback.format_exc()[-6000:]
             self.log(f"ERROR: {traceback.format_exc()}")
         self.save()
+        self.archive()
         return self.state
 
     def release_snapshots(self):
         """A scored version's snapshots: its results are fetched and
-        committed, so they may go (local_cluster.cleanup; a failed version's
+        recorded, so they may go (local_cluster.cleanup; a failed version's
         stay, for debugging). Never fails the version."""
         for key in ("sweep_sha", "final_sha"):
             sha = self.data.get(key)
@@ -337,7 +369,7 @@ class Version:
                     if again:
                         # an acceptance check cut short (a kill between
                         # collect and uncollect) may have left an attempt's
-                        # files in the worktree, which the export copies
+                        # files in the working folder, which the export copies
                         self.uncollect()
                         export_instance.build(self.wt, MAIN, self.exports)
                     self.data["agent_starts"] = self.data.get("agent_starts", 0) + 1
@@ -421,11 +453,11 @@ class Version:
 
     def accept(self):
         """The acceptance check on an attempt's files, before they count: the
-        rule, notes and scripts collected into the worktree, then
+        rule, notes and scripts collected into the working folder, then
         check_instance.sh (the notes' template, the rule passing
         validate-rule, nothing written elsewhere). Returns why it fails, []
         when it passes; a rejected attempt's files are taken out of the
-        worktree again (the collect and check steps then run as ever)."""
+        working folder again (the collect and check steps then run as ever)."""
         reasons = [f"wrote outside its paths: {path}"
                    for path in export_instance.collect(self.wt, self.exports)]
         if not reasons:
@@ -453,17 +485,10 @@ class Version:
         return reasons
 
     def uncollect(self):
-        """The worktree's write paths back as committed (collect undone)."""
-        for rel in export_instance.write_paths(self.name, self.stem):
-            path = self.wt / rel
-            if path.is_dir():
-                shutil.rmtree(path)
-            elif path.exists():
-                path.unlink()
-            tracked = self.sh("git", "ls-tree", "--name-only", "HEAD", "--", rel,
-                              check=False).stdout.strip()
-            if tracked:
-                self.sh("git", "checkout", "HEAD", "--", rel)
+        """The working folder's write paths back as recorded (collect undone)."""
+        run_store.restore(self.pf_runs, self.name,
+                          list(export_instance.write_paths(self.name, self.stem)),
+                          wt=self.wt)
 
     def keep_transcripts(self, run_id):
         """Copy an agent run's session transcripts next to the state file.
@@ -573,11 +598,10 @@ class Version:
             self.data["design_points"] = self.count_design()
         self._generate_sweep(len(self.parts()))
         configs = [f"{CONFIG_DIR}/{p}.yml" for p in self.parts()]
-        self.data["sweep_commit"] = self.commit(configs, "sweep configs")
+        self.data["sweep_record"] = self.record(configs, "sweep configs")
 
     def step_sweep_snap(self):
-        self.data["sweep_sha"] = local_cluster.snapshot(self.data["sweep_commit"])
-        self.log(f"snapshot {self.data['sweep_sha'][:12]}")
+        self.data["sweep_sha"] = self.snapshot("sweep_record")
 
     def step_image_check(self):
         """validate-rule in the sim image. Only its own "Invalid:" is a
@@ -754,8 +778,8 @@ class Version:
             for part in self.parts()])
 
     def step_fit(self):
-        """Merge the parts, fit, commit. The parts are removed only after the
-        commit, so a fit cut short (a job killed) runs again from them; parts
+        """Merge the parts, fit, record. The parts are removed only after the
+        record, so a fit cut short (a job killed) runs again from them; parts
         missing on a resume (removed by an older pipeline before its fit was
         done) are fetched or rerun, as sweep_fetch does."""
         parts = self.parts()
@@ -769,14 +793,15 @@ class Version:
                 self._fetch_all("sweep_jobs", self.data["sweep_sha"], missing)
             self.py("merge_sweeps.py", *[self.part_dir(p) for p in parts],
                     "--out", self.wt / self.sweep / "sweep.json")
-            # each part's per-round data beside the sweep (not in git: *.parquet)
+            # each part's per-round data beside the sweep (*.parquet: not
+            # recorded unless PF_ARCHIVE_PARQUET=1)
             for part in parts:
                 source = self.part_dir(part) / "per_round.parquet"
                 if source.exists():
                     shutil.copy2(source, self.wt / self.sweep /
                                  f"per_round_{part.rsplit('_sweep_', 1)[1]}.parquet")
         self.py("fit_surrogate.py", self.wt / self.sweep)
-        self.data["fit_commit"] = self.commit([self.sweep], "sweep")
+        self.data["fit_record"] = self.record([self.sweep], "sweep")
         if len(parts) > 1:
             shutil.rmtree(self.wt_root / f"{self.stem}.sweep_parts", ignore_errors=True)
 
@@ -787,11 +812,10 @@ class Version:
                 "--final", self.wt / self.sweep / "sweep.json",
                 "--n-episodes", self.data["episodes"]["final"], "--setting", self.setting)
         config = f"{CONFIG_DIR}/{self.stem}_sweep_final.yml"
-        self.data["final_commit"] = self.commit([config], "final run config")
+        self.data["final_record"] = self.record([config], "final run config")
 
     def step_final_snap(self):
-        self.data["final_sha"] = local_cluster.snapshot(self.data["final_commit"])
-        self.log(f"snapshot {self.data['final_sha'][:12]}")
+        self.data["final_sha"] = self.snapshot("final_record")
 
     def step_final_jobs(self):
         self._jobs("final_jobs", self.data["final_sha"],
@@ -811,7 +835,7 @@ class Version:
             "best_of_n_name": top["name"], "best_of_n_params": top["params"],
             "n_points": final["n_points"],
         }
-        self.commit([self.final], "final run")
+        self.record([self.final], "final run")
 
 
 def main():

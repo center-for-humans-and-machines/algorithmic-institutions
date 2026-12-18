@@ -1,7 +1,8 @@
 """Tests for scripts/policy_finder/check_instance.sh (#236).
 
-Each test builds a throwaway repo with a base branch and an instance worktree,
-the layout new_instance.sh makes, and runs the check from the repo's copy.
+Each test builds a throwaway repo, its run folder and an instance's working
+folder, the layout new_instance.sh makes (run_store.py), and runs the check
+from the repo's copy.
 """
 
 import json
@@ -14,6 +15,9 @@ from pathlib import Path
 import pytest
 
 CHECK = Path(__file__).resolve().parents[1] / "policy_finder/check_instance.sh"
+sys.path.insert(0, str(CHECK.parent))
+import run_store  # noqa: E402
+
 NAME = "probe1"
 RULE = f"configs/managers/rule_based/{NAME}.yml"
 NOTES = f"notes/policy_finder/{NAME}.md"
@@ -55,22 +59,25 @@ def git(cwd, *args):
 
 
 @pytest.fixture
-def repo(tmp_path):
+def repo(tmp_path, monkeypatch):
     main = tmp_path / "main"
     (main / "scripts/policy_finder").mkdir(parents=True)
     (main / "configs/managers/rule_based").mkdir(parents=True)
     (main / "configs/managers/rule_based/.gitkeep").write_text("")
     (main / "src.py").write_text("x = 1\n")
-    (main / ".gitignore").write_text(".claude/policy_finder.json\n")
-    shutil.copy(CHECK, main / "scripts/policy_finder/check_instance.sh")
-    shutil.copy(CHECK.parent / "change_note.py", main / "scripts/policy_finder/change_note.py")
+    # the whole repository in the working folder
+    (main / "scripts/policy_finder/instance_paths").write_text("/*\n")
+    for script in (CHECK, CHECK.parent / "change_note.py", CHECK.parent / "run_store.py"):
+        shutil.copy(script, main / "scripts/policy_finder" / script.name)
     git(tmp_path, "init", "-q", "-b", "main", str(main))
     git(main, "config", "user.email", "t@t")
     git(main, "config", "user.name", "t")
     git(main, "add", "-A")
     git(main, "commit", "-q", "-m", "base")
-    wt = tmp_path / "worktrees" / NAME
-    git(main, "worktree", "add", "-q", "-b", f"policy-finder/{NAME}", str(wt))
+    monkeypatch.delenv("PF_BASE", raising=False)
+    monkeypatch.setenv("PF_WORKTREE_ROOT", str(tmp_path / "worktrees"))
+    run_store.init(tmp_path / "run", main)
+    wt = run_store.new_chain(tmp_path / "run", NAME, wt=tmp_path / "worktrees" / NAME)
     (wt / ".claude").mkdir()
     # gitignored; the interpreter runs validate-rule
     config = {"python": sys.executable, "min_params": 1, "max_params": 4}
@@ -79,8 +86,9 @@ def repo(tmp_path):
 
 
 def check(main, *args):
-    # the worktree root beside main, as PF_WORKTREE_ROOT names it (repo())
-    env = {**os.environ, "PF_WORKTREE_ROOT": str(main.parent / "worktrees")}
+    # the run folder and the working folders beside main (repo())
+    env = {**os.environ, "PF_RUNS": str(main.parent / "run"),
+           "PF_WORKTREE_ROOT": str(main.parent / "worktrees")}
     return subprocess.run(
         ["bash", str(main / "scripts/policy_finder/check_instance.sh"), NAME, *args],
         capture_output=True,
@@ -180,29 +188,32 @@ def test_deleted_file_fails(repo):
     assert "outside the write paths: src.py" in check(main).stderr
 
 
-def test_committed_change_outside_fails(repo):
+def run_of(main):
+    return main.parent / "run"
+
+
+def test_a_change_outside_is_never_recorded(repo):
     main, wt = repo
     write_rule(wt)
     (wt / "src.py").write_text("x = 2\n")
-    git(wt, "commit", "-q", "-am", "sneak")
+    with pytest.raises(run_store.RunStoreError, match="not a file"):
+        run_store.record(run_of(main), NAME, NAME, ["src.py"])
     result = check(main)
     assert result.returncode == 1
     assert "outside the write paths: src.py" in result.stderr
 
 
-def test_commit_commits_only_write_paths(repo):
+def test_commit_records_only_write_paths(repo):
     main, wt = repo
     write_rule(wt)
     (wt / f"scripts/policy_finder/{NAME}").mkdir(parents=True)
     (wt / f"scripts/policy_finder/{NAME}/a.py").write_text("")
     result = check(main, "--commit")
     assert result.returncode == 0, result.stderr
-    files = git(
-        main, "diff", "--name-only", f"main...policy-finder/{NAME}"
-    )
-    assert files.split() == [RULE, NOTES, f"scripts/policy_finder/{NAME}/a.py"]
-    assert git(wt, "status", "--porcelain") == ""
-    assert check(main).returncode == 0  # still passes once committed
+    files = run_store.version_files(run_of(main), NAME, NAME)
+    assert sorted(files) == [RULE, NOTES, f"scripts/policy_finder/{NAME}/a.py"]
+    assert run_store.changed(run_of(main), NAME) == []
+    assert check(main).returncode == 0  # still passes once recorded
 
 
 def test_commit_rule_only(repo):
@@ -210,29 +221,27 @@ def test_commit_rule_only(repo):
     write_rule(wt)
     result = check(main, "--commit")
     assert result.returncode == 0, result.stderr
-    assert (
-        git(wt, "log", "-1", "--format=%s")
-        == f"policy-finder {NAME}: rule, notes and analysis\n"
-    )
+    assert f"recorded {NAME}: rule, notes and analysis" in result.stdout
+    assert sorted(run_store.version_files(run_of(main), NAME, NAME)) == [RULE, NOTES]
 
 
 def test_committed_sweep_passes(repo):
-    """pipeline.py commits the sweep configs and the merged sweep, its
+    """pipeline.py records the sweep configs and the merged sweep, its
     landscapes.json and its final run."""
     main, wt = repo
     write_rule(wt)
     assert check(main, "--commit").returncode == 0
-    for path in (
+    paths = (
         f"configs/simulation/policy_finder/{NAME}_sweep_p1of2.yml",
         f"plots/simulation/policy_finder/{NAME}_sweep/sweep.json",
         f"plots/simulation/policy_finder/{NAME}_sweep/landscapes.json",
         f"configs/simulation/policy_finder/{NAME}_sweep_final.yml",
         f"plots/simulation/policy_finder/{NAME}_sweep/final/sweep.json",
-    ):
+    )
+    for path in paths:
         (wt / path).parent.mkdir(parents=True, exist_ok=True)
         (wt / path).write_text("{}\n")
-    git(wt, "add", "-A")
-    git(wt, "commit", "-q", "-m", "sweep")
+    run_store.record(run_of(main), NAME, NAME, list(paths))
     result = check(main)
     assert result.returncode == 0, result.stderr
     (wt / f"plots/simulation/policy_finder/{NAME}_sweepx.json").write_text("")
@@ -257,13 +266,12 @@ def test_check_uses_the_instance_sobol_points(repo):
 
 
 def _version_2(wt, **extra):
-    """Make the worktree's current version 2, starting from its HEAD (#244)."""
+    """Make the working folder's current version 2 (#244)."""
     config = {
         "python": sys.executable,
         "name": NAME,
         "version": 2,
         "rule_name": f"{NAME}-v2",
-        "start_commit": git(wt, "rev-parse", "HEAD").strip(),
         "min_params": 1,
         "max_params": 4,
         **extra,
@@ -272,7 +280,7 @@ def _version_2(wt, **extra):
 
 
 def _version_1_done(main, wt):
-    """Version 1 checked, committed and swept."""
+    """Version 1 checked, recorded and swept."""
     write_rule(wt)
     (wt / f"scripts/policy_finder/{NAME}").mkdir(parents=True)
     (wt / f"scripts/policy_finder/{NAME}/a.py").write_text("x = 1\n")
@@ -280,8 +288,10 @@ def _version_1_done(main, wt):
     sweep = wt / f"plots/simulation/policy_finder/{NAME}_sweep/sweep.json"
     sweep.parent.mkdir(parents=True)
     sweep.write_text("{}\n")
-    git(wt, "add", "-A")
-    git(wt, "commit", "-q", "-m", "sweep")
+    run_store.record(run_of(main), NAME, NAME, [f"plots/simulation/policy_finder/{NAME}_sweep"])
+    # the version is finished: its files are frozen
+    vman = run_of(main) / f"chains/{NAME}/versions/{NAME}/manifest.json"
+    run_store.write_json(vman, {**run_store.read_json(vman), "status": "scored"})
 
 
 def write_v2(wt):
@@ -299,9 +309,9 @@ def test_version_2_checks_its_own_files(repo):
     (wt / f"scripts/policy_finder/{NAME}/a.py").write_text("x = 2\n")  # shared
     result = check(main, "--commit")
     assert result.returncode == 0, result.stderr
-    assert git(wt, "log", "-1", "--format=%s") == (
-        f"policy-finder {NAME}-v2: rule, notes and analysis\n"
-    )
+    assert f"recorded {NAME}-v2: rule, notes and analysis" in result.stdout
+    v2 = run_store.version_files(run_of(main), NAME, f"{NAME}-v2")
+    assert f"scripts/policy_finder/{NAME}/a.py" in v2  # the shared folder, as v2 left it
     for path in (
         f"configs/simulation/policy_finder/{NAME}-v2_sweep.yml",
         f"plots/simulation/policy_finder/{NAME}-v2_sweep/sweep.json",
@@ -324,16 +334,18 @@ def test_version_2_needs_its_own_rule(repo):
     "path",
     [RULE, NOTES, f"plots/simulation/policy_finder/{NAME}_sweep/sweep.json"],
 )
-@pytest.mark.parametrize("committed", [False, True])
-def test_version_2_cannot_change_version_1(repo, path, committed):
-    """An earlier version's rule, notes and results are read-only."""
+@pytest.mark.parametrize("recorded", [False, True])
+def test_version_2_cannot_change_version_1(repo, path, recorded):
+    """An earlier version's rule, notes and results are read-only: the check
+    fails, and the change cannot be recorded."""
     main, wt = repo
     _version_1_done(main, wt)
     _version_2(wt)
     write_v2(wt)
     (wt / path).write_text((wt / path).read_text() + "\n# changed\n")
-    if committed:
-        git(wt, "commit", "-q", "-am", "sneak")
+    if recorded:
+        with pytest.raises(run_store.RunStoreError, match="not rewritten"):
+            run_store.record(run_of(main), NAME, NAME, [path])
     result = check(main)
     assert result.returncode == 1
     assert f"outside the write paths: {path}" in result.stderr

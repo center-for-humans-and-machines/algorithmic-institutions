@@ -111,7 +111,7 @@ if [ "${PF_NO_MODEL:-0}" != 1 ]; then
   source "${PF_HERE:-$(dirname "${BASH_SOURCE[0]}")}/reasoning_effort.sh"
   resolve_reasoning_effort || exit 2
   # an effort other than the profile's default is part of the model's tag, so
-  # that campaigns at another effort get prefixes (and branches) of their own
+  # that campaigns at another effort get prefixes of their own
   if [ "$REASONING_EFFORT" != "$REASONING_EFFORT_DEFAULT" ]; then
     MODEL_TAG="$MODEL_TAG-$REASONING_EFFORT"
   fi

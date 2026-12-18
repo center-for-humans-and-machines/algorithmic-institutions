@@ -8,11 +8,11 @@
 # .claude/policy_finder.json. Passes when the version changed nothing outside
 # its write paths, configs/managers/rule_based/<rule_name>.yml,
 # notes/policy_finder/<rule_name>.md and scripts/policy_finder/<name>/
-# (<rule_name> is <name> for version 1, <name>-v<k> after):
-# neither on branch policy-finder/<name> since the version's start_commit
-# (since the base branch for an instance from before versions) nor in its
-# worktree (uncommitted or untracked files), its sweep (pipeline.py) aside;
-# so an earlier version's rule, notes or results changed fail it. It also
+# (<rule_name> is <name> for version 1, <name>-v<k> after): its working
+# folder against what the run recorded (run_store.py changed: the code of
+# the run and the chain's recorded files; new, changed and deleted files),
+# its sweep (pipeline.py) aside; so an earlier version's rule, notes or
+# results changed fail it. It also
 # needs the rule and its notes, with the notes' sections in order, and the
 # rule passing `validate-rule` (#227) within the instance's min_params and
 # max_params (null: no upper bound) on its sobol_points design, run with the
@@ -21,9 +21,8 @@
 # text (change_note.py: zero-shot and a first version Explorations, Findings,
 # Rule, Rationale, References; a single-idea version from 2 on also Change,
 # before Rule). What the sections say is not checked.
-# --commit then commits the write paths on the instance's branch, since the
-# agent has no git. PF_BASE, PF_RUNS and PF_WORKTREE_ROOT as in
-# new_instance.sh; PF_PYTHON overrides the instance's python, and
+# --commit then records the write paths in the version's folder
+# (run_store.py record). PF_RUNS and PF_WORKTREE_ROOT as in new_instance.sh; PF_PYTHON overrides the instance's python, and
 # PF_VALIDATE_PYTHON that python for validate-rule alone (the acceptance check
 # on DAIS: the sim image, infra/dais/sim_python.sh).
 
@@ -46,59 +45,46 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -n "$NAME" ]] || usage
 
-MAIN="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-BASE="${PF_BASE:-main}"
-BRANCH="policy-finder/$NAME"
-WT_ROOT="${PF_WORKTREE_ROOT:-${PF_RUNS:+$PF_RUNS/worktrees}}"
-[[ -n "$WT_ROOT" ]] || { echo "set PF_RUNS (or PF_WORKTREE_ROOT)" >&2; exit 2; }
+[[ -n "${PF_RUNS:-}" ]] || { echo "set PF_RUNS (the run folder)" >&2; exit 2; }
+WT_ROOT="${PF_WORKTREE_ROOT:-$PF_RUNS/worktrees}"
+export PF_WORKTREE_ROOT="$WT_ROOT"
 WT="$WT_ROOT/$NAME"
+STORE="$(dirname "$0")/run_store.py"
 
-git -C "$MAIN" rev-parse --verify --quiet "$BRANCH" >/dev/null \
-    || { echo "no branch $BRANCH" >&2; exit 1; }
-[[ -d "$WT" ]] || { echo "no worktree at $WT" >&2; exit 1; }
+[[ -d "$WT" ]] || { echo "no working folder at $WT" >&2; exit 1; }
 
 # the current version, from the instance file (instance_settings.py)
 CONF="$WT/.claude/policy_finder.json"
-{ read -r PY; read -r STEM; read -r START; read -r MIN_PARAMS; read -r MAX_PARAMS
+{ read -r PY; read -r STEM; read -r MIN_PARAMS; read -r MAX_PARAMS
   read -r SOBOL_POINTS; read -r SETTING; } < <(
     python3 -c 'import json, sys
 c = json.load(open(sys.argv[1]))
-print(c["python"], c.get("rule_name") or sys.argv[2], c.get("start_commit") or "",
-      c["min_params"], "none" if c["max_params"] is None else c["max_params"],
+print(c["python"], c.get("rule_name") or sys.argv[2], c["min_params"], "none" if c["max_params"] is None else c["max_params"],
       c.get("sobol_points", 256), c.get("setting", "exp2"), sep="\n")' "$CONF" "$NAME"
 ) || { echo "FAIL: cannot read the instance from $CONF" >&2; exit 1; }
 PY="${PF_PYTHON:-$PY}"
 RULE="configs/managers/rule_based/$STEM.yml"
 NOTES="notes/policy_finder/$STEM.md"
 SCRIPTS="scripts/policy_finder/$NAME/"
-# what pipeline.py commits once the check passed
+# what pipeline.py records once the check passed
 SWEEP_CONFIGS="configs/simulation/policy_finder/${STEM}_sweep"
 SWEEP="plots/simulation/policy_finder/${STEM}_sweep"
-# the version's changes: since its start, or since the base for an instance
-# from before versions
-SINCE="${START:+$START $BRANCH}"
-SINCE="${SINCE:-$BASE...$BRANCH}"
-
-# a diff that fails (an unknown base, say) must not read as "no changes"
-committed="$(git -C "$MAIN" diff --name-only --no-renames $SINCE)" \
-    || { echo "FAIL: cannot diff $SINCE" >&2; exit 1; }
-uncommitted="$(git -C "$WT" diff --name-only --no-renames HEAD)" \
-    || { echo "FAIL: cannot diff $WT" >&2; exit 1; }
-untracked="$(git -C "$WT" ls-files --others --exclude-standard)" \
-    || { echo "FAIL: cannot list $WT" >&2; exit 1; }
-changed="$(printf '%s\n%s\n%s\n' "$committed" "$uncommitted" "$untracked" | sort -u)"
+# the working folder against the run's record: a listing that fails must not
+# read as "no changes"
+changed="$(python3 "$STORE" changed "$PF_RUNS" "$NAME")" \
+    || { echo "FAIL: cannot list the changes in $WT" >&2; exit 1; }
 
 bad=0
-while IFS= read -r path; do
+while read -r status path; do
     [[ -n "$path" ]] || continue
     if [[ "$path" != "$RULE" && "$path" != "$NOTES" && "$path" != "$SCRIPTS"* \
         && "$path" != "$SWEEP_CONFIGS"* && "$path" != "$SWEEP/"* ]]; then
-        echo "outside the write paths: $path" >&2
+        echo "outside the write paths: $path ($status)" >&2
         bad=1
     fi
 done <<< "$changed"
 if [[ "$bad" == 1 ]]; then
-    echo "FAIL: $BRANCH changed files outside $RULE, $NOTES and $SCRIPTS" >&2
+    echo "FAIL: $NAME changed files outside $RULE, $NOTES and $SCRIPTS" >&2
     exit 1
 fi
 
@@ -122,17 +108,14 @@ if ! (cd "$WT" && PYTHONPATH="$WT/src${PYTHONPATH:+:$PYTHONPATH}" "${PF_VALIDATE
     exit 1
 fi
 
-echo "OK: $BRANCH touches only $RULE, $NOTES and $SCRIPTS"
+echo "OK: $NAME touches only $RULE, $NOTES and $SCRIPTS"
 
 if [[ "$COMMIT" == 1 ]]; then
-    git -C "$WT" add -- "$RULE" "$NOTES"
+    paths=("$RULE" "$NOTES")
     if [[ -n "$(find "$WT/$SCRIPTS" -type f 2>/dev/null)" ]]; then
-        git -C "$WT" add -- "$SCRIPTS"
+        paths+=("$SCRIPTS")
     fi
-    if git -C "$WT" diff --cached --quiet; then
-        echo "nothing to commit"
-    else
-        git -C "$WT" commit -q -m "policy-finder $STEM: rule, notes and analysis"
-        git -C "$WT" log --oneline -1
-    fi
+    record="$(python3 "$STORE" record "$PF_RUNS" "$NAME" "$STEM" "${paths[@]}")" \
+        || { echo "FAIL: cannot record $STEM's rule, notes and analysis" >&2; exit 1; }
+    echo "recorded $STEM: rule, notes and analysis ($record)"
 fi

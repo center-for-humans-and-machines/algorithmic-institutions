@@ -39,7 +39,7 @@ MODEL = ("--model", "zai-org/GLM-5.3", "--base-url", "http://node:8000/v1")
 
 
 def write(wt, monkeypatch, *flags):
-    argv = ["settings", str(wt), NAME, "--start-commit", "abc", *flags]
+    argv = ["settings", str(wt), NAME, *flags]
     monkeypatch.setattr(sys, "argv", argv)
     inst.main()
     return json.loads((wt / ".claude/policy_finder.json").read_text())
@@ -51,7 +51,6 @@ def test_version_1(wt, monkeypatch):
         "name": NAME,
         "version": 1,
         "rule_name": NAME,
-        "start_commit": "abc",
         "min_params": 0,
         "max_params": 5,
         "sobol_points": 256,
@@ -94,9 +93,9 @@ def test_what_the_prompts_cannot_say_is_refused(wt, monkeypatch, flags, why):
 
 
 def test_check_writes_nothing(wt, monkeypatch):
-    """new_instance.sh runs --check before it makes a branch or worktree."""
+    """new_instance.sh runs --check before it makes a working folder."""
     missing = wt / "not-yet"
-    argv = ["settings", str(missing), NAME, "--start-commit", "none", "--check", *MODEL]
+    argv = ["settings", str(missing), NAME, "--check", *MODEL]
     monkeypatch.setattr(sys, "argv", argv)
     inst.main()
     assert not missing.exists()

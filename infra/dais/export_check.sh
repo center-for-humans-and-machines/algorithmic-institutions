@@ -3,7 +3,8 @@
 # exp2 exp1) from this checkout, as new_instance.sh and pipeline.py do, and
 # check that every path its agent definition names (in backticks, without
 # placeholders) is in the export as a file or a non-empty folder. Leaves the
-# checkout as it was (a detached worktree in a temp folder, removed after).
+# checkout as it was: the instance lives in a run folder in a temp folder
+# (run_store.py: this checkout's HEAD as its code), removed after.
 #
 #   MODEL_PROFILE=<name> bash infra/dais/export_check.sh [setting ...]
 #
@@ -19,7 +20,7 @@
 set -euo pipefail
 module load apptainer/1.5.2 >/dev/null 2>&1 || true
 AGENT_SIF="${AGENT_SIF:-/dais/fs/scratch/$USER/policy-finder-agents/images/algoinst_claude_opencode.sif}"
-MAIN="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
+MAIN="$(cd "$(dirname "$0")/../.." && pwd -P)"
 PY="${PF_PYTHON:-/dais/fs/scratch/$USER/policy-finder-agents/venv/bin/python}"
 PROFILE="$MAIN/infra/dais/model_profiles/${MODEL_PROFILE:-}.sh"
 if [ -z "${MODEL_PROFILE:-}" ] || [ ! -f "$PROFILE" ]; then
@@ -29,8 +30,8 @@ if [ -z "${MODEL_PROFILE:-}" ] || [ ! -f "$PROFILE" ]; then
 fi
 MODEL=$(PF_SCRATCH=/unused bash -c 'source "$1"; echo "$MODEL"' _ "$PROFILE")
 TMP=$(mktemp -d)
-# shellcheck disable=SC2154  # w: the trap's own loop variable
-trap 'for w in "$TMP"/wt-*; do git -C "$MAIN" worktree remove --force "$w" 2>/dev/null || true; done; rm -rf "$TMP"' EXIT
+trap 'rm -rf "$TMP"' EXIT
+"$PY" "$MAIN/scripts/policy_finder/run_store.py" init "$TMP/run" "$MAIN" >/dev/null
 fails=0
 # named by a definition but not in a fresh version 1's export, by design:
 # `final/` (a sweep's subfolder, from version 2 on), and exp1's mention of
@@ -39,12 +40,11 @@ EXPECTED_ABSENT="exp2:final exp1:final exp1:docs/reports/basics.md"
 for setting in "${@:-exp2 exp1}"; do
   for s in $setting; do
     name="pfcheck$(echo "$s" | tr -d _)-1"
-    wt="$TMP/wt-$name"
-    git -C "$MAIN" worktree add -q --detach "$wt" HEAD
-    grep -v '^#' "$MAIN/scripts/policy_finder/instance_paths" \
-      | git -C "$wt" sparse-checkout set --no-cone --stdin
+    wt="$TMP/wt/$name"
+    PF_WORKTREE_ROOT="$TMP/wt" "$PY" "$MAIN/scripts/policy_finder/run_store.py" \
+      new-chain "$TMP/run" "$name" >/dev/null
     "$PY" "$MAIN/scripts/policy_finder/instance_settings.py" "$wt" "$name" \
-      --version 1 --start-commit "$(git -C "$wt" rev-parse HEAD)" --min-params 0 \
+      --version 1 --min-params 0 \
       --max-params 5 --sobol-points 256 --python "${PF_AGENT_PYTHON:-python3}" \
       --setting "$s" --mode free \
       --model "$MODEL" --base-url '{env:PF_LLM_BASE_URL}'

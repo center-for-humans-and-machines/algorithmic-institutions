@@ -1,15 +1,15 @@
 """Build what a policy-finder agent sees, and take its work back (#236, #244).
 
 An agent runs in its own container (agent_apptainer.py), which mounts one
-export of its instance: a plain copy of the instance worktree's current state
-with no git, read-only except the version's write paths. The export decides
+export of its instance: a plain copy of the instance's working folder
+(run_store.py), read-only except the version's write paths. The export decides
 what the agent can see.
 
 `build` copies into `<exports>/<stem>/`:
-  - the worktree (its sparse checkout, scripts/policy_finder/instance_paths:
+  - the working folder (the paths of scripts/policy_finder/instance_paths:
     code, configs, data, the game rules and the reference sims, and from
     version 2 on the lineage's earlier versions with their sweeps and final
-    runs), without `.git`;
+    runs), without any `.git`;
   - AGENT_DATA from the main checkout: the data files the agent reads, which
     are not in git (docs/large_files.md);
 then drops what tells of other instances or of earlier results (DENY and
@@ -27,13 +27,14 @@ Its agent folder is a visible `policy_finder/` (instance_settings.agent_dir)
 with the instance file (the keys the reference describes, AGENT_KEYS) and the
 reference of its mode and setting. OpenCode loads AGENTS.md and CLAUDE.md
 into the context from the working directory up; the export holds neither
-(the sparse checkout leaves CLAUDE.md out), and the build removes any that
+(instance_paths leaves CLAUDE.md out), and the build removes any that
 turns up. A one-change version's export holds the earlier versions' notes cut
 to NOTE_CAPS (cut_notes) and their sweep results in a compact form
-(slim_sweep_files), fewer tool calls to read; the worktree keeps both whole.
+(slim_sweep_files), fewer tool calls to read; the working folder keeps both
+whole.
 
 `collect` copies the version's rule and notes and the instance's scripts
-folder back into the worktree, and returns the files in the write folders
+folder back into the working folder, and returns the files in the write folders
 that the version may not touch but did: a new file other than its rule, notes
 or scripts, or a changed or deleted file that was there (an earlier
 version's rule, say). The pipeline fails the version on any.

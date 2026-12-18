@@ -78,6 +78,7 @@ def make(tmp_path, monkeypatch, outcomes=None, pools=None, **settings):
     fake = Fake(campaign.wt_root, outcomes or {},
                 default_pool=lambda stem: pools.get(stem, 60.0))
     monkeypatch.setattr(campaign, "execute", fake)
+    monkeypatch.setattr(campaign, "start_run", lambda: None)  # no run folder's code
     monkeypatch.setattr(cm.time, "sleep", lambda s: None)
     return campaign, fake
 

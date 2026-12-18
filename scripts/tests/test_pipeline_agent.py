@@ -21,10 +21,8 @@ SPEC.loader.exec_module(pl)
 def version(tmp_path, monkeypatch):
     monkeypatch.setenv("PF_RUNS", str(tmp_path))
     monkeypatch.delenv("PF_WORKTREE_ROOT", raising=False)
-    conf = tmp_path / "worktrees/pf-x/.claude/policy_finder.json"
-    conf.parent.mkdir(parents=True)
-    conf.write_text(json.dumps({"name": "pf-x", "rule_name": "pf-x", "version": 1,
-                                "model": "q/c", "base_url": "http://x"}))
+    make_run(tmp_path, "pf-x", {"name": "pf-x", "rule_name": "pf-x", "version": 1,
+                                "model": "q/c", "base_url": "http://x"})
     sleeps = []
     monkeypatch.setattr(pl.time, "sleep", sleeps.append)
     monkeypatch.setattr(pl.agent_runner, "slot", lambda d: contextlib.nullcontext(0))
@@ -181,19 +179,31 @@ def test_an_attempt_the_acceptance_check_rejects_is_retried(version, monkeypatch
     assert (version.wt_root / "pf-x.report.md").read_text() == "second\n"
 
 
+def make_run(tmp_path, name, conf):
+    """A run folder by hand (run_store.py): its code, a manifest, the chain's
+    working folder with its instance file."""
+    code = tmp_path / "code"
+    (code / "scripts/policy_finder").mkdir(parents=True)
+    (code / "scripts/policy_finder/instance_paths").write_text("/scripts/\n/src/\n")
+    (code / "src/sim.py").parent.mkdir(parents=True)
+    (code / "src/sim.py").write_text("x = 1\n")
+    (tmp_path / "manifest.json").write_text(json.dumps({"commit": "c" * 40}))
+    wt = pl.run_store.new_chain(tmp_path, name)
+    (wt / ".claude").mkdir()
+    (wt / ".claude/policy_finder.json").write_text(json.dumps(conf))
+    return wt
+
+
 def test_a_rejected_attempts_files_leave_the_worktree(tmp_path, monkeypatch):
     monkeypatch.setenv("PF_RUNS", str(tmp_path))
     monkeypatch.delenv("PF_WORKTREE_ROOT", raising=False)
-    wt = tmp_path / "worktrees/pf-x"
-    (wt / ".claude").mkdir(parents=True)
-    (wt / ".claude/policy_finder.json").write_text(json.dumps(
-        {"name": "pf-x", "rule_name": "pf-x-v2", "version": 2}))
+    wt = make_run(tmp_path, "pf-x", {"name": "pf-x", "rule_name": "pf-x", "version": 1})
     helper = wt / "scripts/policy_finder/pf-x/helper.py"
     helper.parent.mkdir(parents=True)
-    helper.write_text("committed\n")
-    for args in (["init", "-q"], ["add", "-A"],
-                 ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "v1"]):
-        subprocess.run(["git", "-C", str(wt), *args], check=True)
+    helper.write_text("recorded\n")
+    pl.run_store.record(tmp_path, "pf-x", "pf-x", ["scripts/policy_finder/pf-x"])
+    (wt / ".claude/policy_finder.json").write_text(json.dumps(
+        {"name": "pf-x", "rule_name": "pf-x-v2", "version": 2}))
     v = pl.Version("pf-x")
     monkeypatch.setattr(pl.export_instance, "collect", lambda *a: [])
 
@@ -210,7 +220,8 @@ def test_a_rejected_attempts_files_leave_the_worktree(tmp_path, monkeypatch):
     monkeypatch.setattr(v, "sh", check)
     assert v.accept() == ["no rule"]
     assert not (wt / v.rule).exists() and not list((wt / "notes/policy_finder").glob("*.md"))
-    assert helper.read_text() == "committed\n" and not (helper.parent / "new.py").exists()
+    assert helper.read_text() == "recorded\n" and not (helper.parent / "new.py").exists()
+    assert pl.run_store.changed(tmp_path, "pf-x") == []
 
 
 def test_sims_failing_in_the_rules_own_code():
@@ -262,13 +273,13 @@ def test_a_fit_cut_short_reruns_its_missing_sweep_parts(tmp_path, monkeypatch):
     monkeypatch.setattr(pl.local_cluster, "wait", lambda jobs: None)
     monkeypatch.setattr(pl.local_cluster, "lost", lambda job: False)
     monkeypatch.setattr(v, "py", lambda *a: merged.append(a))
-    monkeypatch.setattr(v, "commit", lambda paths, what: "c0ffee")
+    monkeypatch.setattr(v, "record", lambda paths, what: "c0ffee")
     v.step_fit()
     assert len(submitted) == 32  # every missing part rerun once
     assert all(len(jobs) == 2 for jobs in v.data["sweep_jobs"].values())
     assert merged[0][0] == "merge_sweeps.py" and merged[1][0] == "fit_surrogate.py"
-    assert v.data["fit_commit"] == "c0ffee"
-    assert not (v.wt_root / f"{stem}.sweep_parts").exists()  # removed after the commit
+    assert v.data["fit_record"] == "c0ffee"
+    assert not (v.wt_root / f"{stem}.sweep_parts").exists()  # removed after the record
 
 
 def test_lost_runs_stop_the_version_as_a_resumable_error(version, monkeypatch):
@@ -340,3 +351,48 @@ def test_lost_runs_count_only_in_a_row(version, monkeypatch):
     assert len(version.data["lost_runs"]) == 2 * limit
     assert version.data["agent_runs"][-1]["accepted"] is True
 
+
+
+def test_records_snapshots_and_the_version_folder(tmp_path, monkeypatch):
+    """The sweep configs are recorded, their snapshot is the record; a
+    changed record fails the version; the end of a run archives the version
+    and uploads it when scored or failed, an upload's failure aside."""
+    monkeypatch.setenv("PF_RUNS", str(tmp_path))
+    monkeypatch.delenv("PF_WORKTREE_ROOT", raising=False)
+    monkeypatch.setenv("PF_LOCAL_ROOT", str(tmp_path / "local_cluster"))
+    wt = make_run(tmp_path, "pf-x", {"name": "pf-x", "rule_name": "pf-x", "version": 1,
+                                     "model": "q/c"})
+    v = pl.Version("pf-x")
+    config = f"{pl.CONFIG_DIR}/pf-x_sweep.yml"
+    (wt / config).parent.mkdir(parents=True)
+    (wt / config).write_text("managers: {}\n")
+    v.data["sweep_record"] = v.record([config], "sweep configs")
+    v.step_sweep_snap()
+    assert v.data["sweep_sha"] == v.data["sweep_record"]
+    tree = pl.local_cluster.tree(v.data["sweep_sha"])
+    assert (tree / config).read_text() == "managers: {}\n"
+    assert (tree / "src/sim.py").exists()
+    # a step redone records its files again: another record, another snapshot
+    (wt / config).write_text("managers: {a: 1}\n")
+    assert v.record([config], "sweep configs") != v.data["sweep_record"]
+    with pytest.raises(pl.Failed, match="changed after record"):
+        v.snapshot("sweep_record")
+    v.data["final_record"] = "0" * 64
+    with pytest.raises(pl.Failed, match="changed after record"):
+        v.snapshot("final_record")
+    uploads = []
+    monkeypatch.setattr(pl.run_store, "sync", lambda run, stem, log: uploads.append(stem))
+    monkeypatch.setattr(pl, "STEPS", ())
+    monkeypatch.delenv("PF_S3_URI", raising=False)
+    assert v._run()["status"] == "scored" and uploads == []
+    folder = tmp_path / "chains/pf-x/versions/pf-x"
+    manifest = json.loads((folder / "manifest.json").read_text())
+    assert manifest["status"] == "scored" and manifest["model"] == "q/c"
+    assert (folder / "state.json").exists() and (folder / "pipeline.log").exists()
+    monkeypatch.setenv("PF_S3_URI", "s3://b/runs")
+    v.state["status"] = "running"
+    assert v._run()["status"] == "scored" and uploads == ["pf-x"]
+    monkeypatch.setattr(pl, "STEPS", ("agent",))
+    monkeypatch.setattr(v, "step_agent", lambda: (_ for _ in ()).throw(RuntimeError("x")))
+    v.state.update(status="running", done=[])
+    assert v._run()["status"] == "error" and uploads == ["pf-x"]  # resumable: no upload

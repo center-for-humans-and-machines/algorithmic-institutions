@@ -1,6 +1,7 @@
 """Version.accept with the real check_instance.sh (the template, validate-rule)
-on a real instance: a clone of this repository, the instance made by
-new_instance.sh, its export by export_instance.py."""
+on a real instance: a copy of this checkout (conftest.working_copy), the
+instance made by new_instance.sh in a run folder, its export by
+export_instance.py."""
 
 import importlib.util
 import os
@@ -31,13 +32,8 @@ none
 
 
 @pytest.fixture
-def version(tmp_path, monkeypatch):
-    branch = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--abbrev-ref", "HEAD"],
-                            capture_output=True, text=True).stdout.strip()
-    repo = tmp_path / "repo"
-    if subprocess.run(["git", "clone", "-q", "--shared", "-b", branch, str(ROOT),
-                       str(repo)], capture_output=True).returncode != 0:
-        pytest.skip("this checkout's branch cannot be cloned")
+def version(tmp_path, monkeypatch, working_copy):
+    repo = working_copy
     stub = tmp_path / "py"  # new_instance.sh execs the pipeline last: not here
     stub.write_text(f'#!/bin/sh\ncase "$1" in *pipeline.py) exit 0;; esac\n'
                     f'exec {sys.executable} "$@"\n')
@@ -50,7 +46,6 @@ def version(tmp_path, monkeypatch):
         if key.startswith("PF_"):
             monkeypatch.delenv(key)
     monkeypatch.setenv("PF_PYTHON", str(stub))
-    monkeypatch.setenv("PF_BASE", branch)
     monkeypatch.setenv("PF_RUNS", str(tmp_path / "runs"))
     subprocess.run([str(repo / "scripts/policy_finder/new_instance.sh"), "pfacc-1",
                     "--model", "m/m", "--base-url", "http://x",

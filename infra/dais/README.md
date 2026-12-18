@@ -45,8 +45,6 @@ S=/dais/fs/scratch/$USER/policy-finder-agents
 mkdir -p $S/logs $S/images $S/artifacts
 # the code (this branch has no git-lfs files; DAIS's git has no lfs)
 GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/center-for-humans-and-machines/algorithmic-institutions.git <checkout>
-git -C <checkout> config user.name "policy-finder (DAIS)"   # the pipeline commits
-git -C <checkout> config user.email "policy-finder@invalid"
 # the sim image: a byte copy of Raven's algoinst.sif (common.sh checks its sha256)
 cp <algoinst.sif> $S/images/algoinst.sif
 # the model files the sims read, not in git (docs/large_files.md); they are
@@ -87,16 +85,17 @@ sbatch $REAL infra/dais/pipeline.slurm.sh resume <name>
 sbatch infra/dais/pipeline.slurm.sh python <script> [args]
 ```
 
-Everything the pipeline keeps is in `PF_RUNS` (default `$PF_SCRATCH/pf_runs`):
+Everything the pipeline keeps is in `PF_RUNS` (default `$PF_SCRATCH/pf_runs`), the run folder (below):
 
-- worktrees, state files and logs: `worktrees/<stem>.{state.json,pipeline.log}`;
+- the working folders, state files and logs: `worktrees/<name>/`, `worktrees/<stem>.{state.json,pipeline.log}`;
+- the record: `code/` and `chains/<name>/versions/<stem>/`;
 - campaign state: `campaign/<campaign>.json`;
-- snapshots: `local_cluster/snapshots/<sha>/tree`, where the sims also write;
+- snapshots: `local_cluster/snapshots/<id>/tree`, where the sims also write;
 - the pool's jobs: `local_cluster/jobs/local-<n>/` with `job.json` (image, threads, CPUs), `sim.log` and `status.json` (exit code, CPU, wall time, peak memory).
 
 The job log is `$PF_SCRATCH/logs/pfpipe.<job id>.out`. A job that ends mid-version leaves the state to resume from with `resume` or `campaign`.
 
-Snapshots take about 165 MB each by `du`, plus their sims' output (a real sweep about 100 MB). A version has two (sweep and final). When a version is scored, its results are committed and its snapshots are removed (`local_cluster.cleanup`), unless a live pool job still runs on one. A failed version's snapshots stay for debugging.
+Snapshots take about 165 MB each by `du`, plus their sims' output (a real sweep about 100 MB). A version has two (sweep and final). When a version is scored, its results are recorded and its snapshots are removed (`local_cluster.cleanup`), unless a live pool job still runs on one. A failed version's snapshots stay for debugging.
 
 Measured on a `small` node (48 cores, 92 pool slots): the seed of a one-change chain through all steps in 80 s at the real size; a 5-parameter rule's real sweep in 20 s and its whole version from `sweep_config` to `scored` in 80 s.
 
@@ -109,6 +108,42 @@ Limits of the local pool:
 - Some designs have no aligned split. A design with an odd number of distinct points above 16 (a rule with int params merges points) has no split into 3 or more parts with `generate_sim_config.py`'s edges. It runs as one or two single-threaded sims: 120 of the 256 possible sizes get parts above 8,000 episodes, minutes instead of about 20 s. The results are the same.
 - The pool's slot locks are in `/dev/shm` (per job, node-local). A queue poll reads only `local_cluster/jobs/active/<host>/`. Folders of done or lost jobs are pruned after 7 days (`PF_LOCAL_KEEP_DAYS`), at most once an hour. A snapshot is kept while another node's index lists a job on it, unless `squeue` says that node's Slurm job is gone.
 
+## The run folder
+
+A run is one folder, `PF_RUNS` (one per campaign job and model; `scripts/policy_finder/run_store.py`). Git holds the code only: the pipeline makes no branches, worktrees or commits. The layout (`docs/plans/repo-restructure.md`, "Run folders"):
+
+```
+<run>/
+  manifest.json            when, the code commit, whether the checkout was clean, the host,
+                           the campaigns (settings, effort, tool budget, image checksums)
+  code/                    the checkout's commit (git archive), once per run
+  chains/<name>/
+    index.json             the chain's recorded files: repo path -> sha256, version
+    versions/<stem>/       manifest.json (name, version, parent, mode, setting, model,
+                           status, score, every file with its sha256), instance.json,
+                           rule/, notes/, scripts/, sims/configs/, sims/sweep/ (final/),
+                           traces/<agent run>/, state.json, pipeline.log, report.md
+  campaign/                the campaigns' state and logs
+  worktrees/ exports/ local_cluster/ locks/ agent_runs/    working folders, not uploaded
+```
+
+- **The code.** The first `new_instance.sh` (or the campaign) archives the checkout's `HEAD` into `code/` (`PF_BASE` names another commit). A run keeps that code: a later job on a checkout that has moved on runs the old code and says so in its log and its preflight. New code needs a new `PF_RUNS`.
+- **A working folder** (`worktrees/<name>`) is a plain copy of the paths of `scripts/policy_finder/instance_paths` from `code/`, plus the chain's own files at their repo paths. The agent's export is built from it as before.
+- **The record.** The pipeline copies the rule, notes, scripts folder, sim configs, sweep and final run into the version's folder as it goes (`run_store.py record`, where git committed). A recorded file is never rewritten; the chain's shared scripts folder is recorded anew by each version. The acceptance check compares the working folder with `code/` and the record (`run_store.py changed`). A snapshot for the sims is `code/` with the chain's recorded files laid over it; its id hashes the code commit and those files. `*.parquet` is not recorded unless `PF_ARCHIVE_PARQUET=1` (a sweep's is hundreds of MB).
+- **Lineage** is `parent` in a version's manifest: the version it changes.
+- **At the end of a version** (scored, failed or an error) its state, log, report, transcripts and instance file are copied into its folder (`run_store.py archive-version`, safe to run again).
+
+### Uploads to S3
+
+S3 is the archive, not the working copy. With `PF_S3_URI` set (for example `s3://<bucket>/policy_finder/runs`), the pipeline uploads a version when it is scored or failed, and a campaign uploads the whole run at its end. A failed upload is logged and never fails a version. By hand:
+
+```bash
+PF_S3_URI=s3://<bucket>/policy_finder/runs python3 scripts/policy_finder/run_store.py sync $PF_RUNS
+PF_S3_URI=... python3 scripts/policy_finder/run_store.py sync $PF_RUNS --stem <stem>   # one version
+```
+
+`sync` uploads `manifest.json`, `code/`, `chains/*/index.json`, the version folders and `campaign/` to `$PF_S3_URI/<run folder name>/`, with `aws s3 sync` or `s3cmd sync` (`PF_S3_TOOL`; default whichever is on `PATH`). The aws CLI reads `AWS_ENDPOINT_URL` and its usual credentials, s3cmd its `~/.s3cfg`. A job gets `PF_S3_URI` and the credentials' variables only through `--export` or `$PF_SCRATCH/env.sh`. Syncing again uploads only what changed. Without `PF_S3_URI` nothing is uploaded.
+
 ## Agents on DAIS
 
 `campaign.slurm.sh` runs whole campaigns with their agents in one GPU job. vLLM serves the model of `MODEL_PROFILE` on the job's first `SERVER_GPUS` GPUs (8), on a free port with an API key of the job's own (`serve_model` and `wait_ready` of `common.sh`). The agents run OpenCode against it as Apptainer processes on the node (`scripts/policy_finder/agent_apptainer.py`). The sims run in the CPU pool as in `pipeline.slurm.sh`.
@@ -119,7 +154,7 @@ Limits of the local pool:
 - **Sampling and context.** The model card's sampling settings and our output limit per model are in `export_instance.LOCAL_MODELS`. The served context, `MAX_MODEL_LEN` of the profile, goes to the export as `PF_LLM_CONTEXT`; a version that resumes keeps its export's value. OpenCode compacts with a margin: `compaction.reserved` is the output limit + 65,536, with `limit.input` set (without it OpenCode ignores the margin). It compacts at 720,896 tokens for DeepSeek, 131,072 for GLM-5.3 and 163,840 for Hy4. One step that adds more than about 65k tokens of tool output can still pass the server's context. OpenCode then compacts, or the session ends at the context (`ended_by: context_overflow`). Either way the attempt is judged by the files it left. `opencode_run.py` raises OpenCode's own 32,000-token output cap (`OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX`) to the model's output limit. A step that ends at the output limit (`finish: length`) is a failed attempt (`length_stops`).
 - **The agent's container.** The export read-only at the repo path, the version's write folders writable on top, a home and `/tmp` of its own, `--containall`. Its CPUs are one group of `PF_AGENT_CPUS` hyperthreads (2), set with `taskset`. It has a wall-clock limit, `PF_AGENT_TIMEOUT` (5400 s in the campaign job; `agent_runner.py`'s default is 7200 s); the container is killed then (status `expired`). OpenCode itself is stopped 600 s earlier so that the runner can save the session. Every run's record carries both limits (`time_limit_s`, `opencode_time_limit_s`).
 - **Lost runs.** A run whose job ended is `lost` and is not one of the version's attempts. After more lost runs in a row than attempts the version fails, so a run lost for a deterministic reason is not retried without end.
-- **The preflight.** `preflight.py`, run by the job, checks both images against their checksums, the weights at the pinned revision, the driver's imports, every setting's agent data in the checkout, the sweep models in `PF_ARTIFACTS` and that the run folders are writable. With the job's campaigns it also fails when a campaign's branches exist without their worktrees in this `PF_RUNS`, and when a reference manager's model file is missing.
+- **The preflight.** `preflight.py`, run by the job, checks both images against their checksums, the weights at the pinned revision, the driver's imports, every setting's agent data in the checkout, the sweep models in `PF_ARTIFACTS` and that the run folders are writable. It warns when the run folder keeps code of another commit than the checkout's, and when `PF_S3_URI` is unset; it fails when `PF_S3_URI` is set but no upload tool is on `PATH`. With the job's campaigns it also fails when a reference manager's model file is missing.
 - **The agents' Python.** The agents run Python as the instance file's `python`: `python3`, the agent image's (`PF_AGENT_PYTHON`). The driver keeps its own (`PF_PYTHON`).
 
 ### The job's cores
@@ -176,7 +211,7 @@ A profile sets:
 
 `MAX_MODEL_LEN`, `SERVER_GPUS` and `READY_TIMEOUT` can be overridden in a submission's `--export`. `MODEL_VLLM_ENV` (environment variables for vLLM in the container) and `PROBE_MAX_TOKENS` (the endpoint probe's tokens per request, 8192 for a model with a reasoning parser) have defaults in `common.sh`.
 
-`reasoning_effort.sh` turns the effort in force into the server's default (`--default-chat-template-kwargs {"reasoning_effort":...}`) and into `PROMPT_MUST_CONTAIN`, the text the server's rendered prompt must contain. `wait_ready` checks it on the running server before any agent starts. An effort the profile does not declare stops the job before the server starts. An effort other than the profile's default is part of the model's tag (for example `glm53-high`), so its campaigns get prefixes and branches of their own. The job log prints the effort and its prompt text. Every agent run's record carries it (`reasoning_effort`), and `campaign_check.py` writes the efforts of a campaign's runs to `limits.json`.
+`reasoning_effort.sh` turns the effort in force into the server's default (`--default-chat-template-kwargs {"reasoning_effort":...}`) and into `PROMPT_MUST_CONTAIN`, the text the server's rendered prompt must contain. `wait_ready` checks it on the running server before any agent starts. An effort the profile does not declare stops the job before the server starts. An effort other than the profile's default is part of the model's tag (for example `glm53-high`), so its campaigns get prefixes of their own. The job log prints the effort and its prompt text. Every agent run's record carries it (`reasoning_effort`), and `campaign_check.py` writes the efforts of a campaign's runs to `limits.json`.
 
 Pass `REASONING_EFFORT=high` for every model. The one-change and zero-shot campaign files require it (`reasoning_effort: high`), and a campaign records its effort in its state and refuses a resume at another.
 
@@ -197,8 +232,8 @@ Both modes run for both experiments at once, for the model of the job's `MODEL_P
 - **Size.** `PF_CHAINS` (`n_fresh`, `parallel`) and `PF_CHANGES` (`generations` of the one-change files), 20 and 20 when unset. Another size joins the prefix as `-c<chains>x<changes>` (`PF_SIZE_TAG`).
 - **Tool budget.** `PF_TOOL_BUDGET`: 100 calls per session, the reminder at 10 left (`PF_TOOL_WARN`). The prompt states these numbers; the job refuses others unless `PF_TOOL_BUDGET_OVERRIDE=1`.
 - A campaign records its size, effort and tool budget in its state and refuses a resume with others. The log and the summary print them.
-- **One `PF_RUNS` per model.** The campaign files name the model and the prefix as `{env:PF_LLM_MODEL}` and `{env:PF_MODEL_TAG}`, set by the job from the profile. One file serves every model, and each model's chains get branches of their own. The state files are named after the campaign file, so each model's job needs its own `PF_RUNS`.
-- **A second run** of the same campaign files, model and size takes its own `RUN_TAG` (`[a-z0-9]+`, in `--export`). It joins every prefix as `-<tag>` (`PF_RUN_TAG`), so the new run's chains never meet the first run's branches. Without it, a fresh `PF_RUNS` meets those branches and the campaign stops at the first one that holds commits. It never removes them.
+- **One `PF_RUNS` per model.** The campaign files name the model and the prefix as `{env:PF_LLM_MODEL}` and `{env:PF_MODEL_TAG}`, set by the job from the profile. One file serves every model, and each model's chains get names of their own. The state files are named after the campaign file, so each model's job needs its own `PF_RUNS`.
+- **A second run** of the same campaign files, model and size takes its own `RUN_TAG` (`[a-z0-9]+`, in `--export`). It joins every prefix as `-<tag>` (`PF_RUN_TAG`), so the new run's chains never share names with the first run's. A second run needs its own `PF_RUNS` either way; give its folder a name of its own too, since it is the run's name on S3.
 
 ## Running a model
 
@@ -234,7 +269,7 @@ Where to look:
 
 - the job log: `$S/logs/pf_campaign.<job id>.out`; it prints `== stage: <kind> ...` when a stage starts and `== stage ... failed` or `... stopped` when one ends badly;
 - the run folder `$S/runs/pf_campaign.<job id>/`: the server's log (`vllm.log`), its token counters (`vllm_metrics.txt`), each campaign's driver log (`<campaign>.campaign.log`) and run report (`<campaign>.limits.json`);
-- agent runs: `$PF_RUNS/agent_runs/apt-<n>/` (`run.json`, `stdout.log`, `stderr.log`, `status.json`, the home with OpenCode's output), their transcripts also beside the state files.
+- agent runs: `$PF_RUNS/agent_runs/apt-<n>/` (`run.json`, `stdout.log`, `stderr.log`, `status.json`, the home with OpenCode's output), their transcripts also beside the state files and, once the version ends, in its folder (`chains/<name>/versions/<stem>/traces/`).
 
 `campaign_check.py` prints each failed version's step and reason. It reports per campaign the runs that ended at a limit (time, output, loop guard, context) and the agent run times against the time limit (quartiles, maximum, the longest run's share of OpenCode's limit), as numbers, never as a verdict.
 
@@ -244,7 +279,7 @@ A job cut by its time limit or a server failure is resubmitted with the same com
 
 ## Re-evaluation
 
-No stage re-evaluates in the GPU job. Afterwards, a CPU job per campaign plays every version's selected rule on common fresh seeds (`reevaluate.py`, about an hour of pool time per experiment for a one-change campaign of 420 versions). It resumes from its finished slices (`--resume`). Its result is the rule the search selected (the highest recorded score) at its re-evaluated score and standard error (`summary.json`: `selected`), with the curve over the changes (`curve.tsv`) and the reference managers of `references/<setting>.yml`:
+No stage re-evaluates in the GPU job. Afterwards, a CPU job per campaign plays every version's selected rule on common fresh seeds (`reevaluate.py`, about an hour of pool time per experiment for a one-change campaign of 420 versions). It resumes from its finished slices (`--resume`). It reads the versions' rules, final configs and results from the run folder (the version folders; `--run` names another run folder, one fetched from S3 say) and plays them on the run's code. Its result is the rule the search selected (the highest recorded score) at its re-evaluated score and standard error (`summary.json`: `selected`), with the curve over the changes (`curve.tsv`) and the reference managers of `references/<setting>.yml`:
 
 ```bash
 S=/dais/fs/scratch/$USER/policy-finder-agents; R=$S/pf_runs_<model>   # the campaign job's PF_RUNS
@@ -262,7 +297,7 @@ done
 
 ## Recovery by hand
 
-- **A stale git lock.** A kill during a git step (a commit, a merge, `new_instance.sh`'s set-up) can leave `<checkout>/.git/worktrees/<name>/index.lock` behind. Every later git command of that chain then fails ("Unable to create ... index.lock: File exists"). With no job of that run alive, remove the file and resubmit.
+- **A working folder out of step with its record.** `python3 scripts/policy_finder/run_store.py changed $PF_RUNS <name>` lists what differs; `run_store.py restore $PF_RUNS <name> [<path> ...]` puts it back as recorded. A lost working folder is made again from the run with `run_store.py new-chain $PF_RUNS <name>` (the instance file, `.claude/policy_finder.json`, is the version folder's `instance.json`).
 - **Running a failed version again.** Fix the cause, then edit `$PF_RUNS/worktrees/<stem>.state.json`: set `"status"` to `"error"`, remove the jobs step (`sweep_jobs`, or `final_jobs`) from `"done"`, and delete its job lists from `"data"` (`sweep_jobs` and `sweep_jobs_lost`, or `final_jobs` and `final_jobs_lost`). `resume` then submits all of that step's sims afresh.
 - **A version that keeps an error.** A version whose pipeline still has an error after `error_retries` resumes stops the campaign; that is the environment, not the agent. Fix it and resubmit.
 

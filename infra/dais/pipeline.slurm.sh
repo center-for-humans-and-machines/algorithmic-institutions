@@ -22,11 +22,14 @@
 # The account and the log path (-o, under the default PF_SCRATCH) are fixed
 # below; override them on the sbatch command line (--account, -o) if needed.
 #
-# State (worktrees, state files, campaign state, snapshots, the pool's jobs)
-# lives in PF_RUNS (default $PF_SCRATCH/pf_runs), so a later job resumes a
-# version or campaign where an earlier one stopped. The first PF_RESERVE_CORES
-# cores (default 2) run the driver (git, check_instance.sh, the GP fit); the
-# rest are the pool. The job exits non-zero unless the version (or campaign,
+# State (the run folder of scripts/policy_finder/run_store.py: the code, the
+# working folders, the recorded versions, state files, campaign state,
+# snapshots, the pool's jobs) lives in PF_RUNS (default $PF_SCRATCH/pf_runs),
+# so a later job resumes a version or campaign where an earlier one stopped.
+# A run keeps the code it started with. With PF_S3_URI in --export, finished
+# versions are uploaded (infra/dais/README.md). The first PF_RESERVE_CORES
+# cores (default 2) run the driver (check_instance.sh, the GP fit); the rest
+# are the pool. The job exits non-zero unless the version (or campaign,
 # or script) succeeded.
 #
 #SBATCH -J pfpipe
@@ -67,7 +70,6 @@ export PF_RUNS="${PF_RUNS:-$PF_SCRATCH/pf_runs}"
 export PF_SIM_SIF="$SIM_SIF"
 export PF_ARTIFACTS="${PF_ARTIFACTS:-$PF_SCRATCH/artifacts}"
 export PF_PYTHON="${PF_PYTHON:-$PF_SCRATCH/venv/bin/python}"
-export PF_BASE="${PF_BASE:-$(git rev-parse --abbrev-ref HEAD)}"
 # the pool's slot locks on node-local memory, shared by every pipeline of
 # this job (they only live as long as the job)
 export PF_POOL_LOCKS="/dev/shm/pfpipe-$USER-${SLURM_JOB_ID:-$$}"
@@ -91,7 +93,7 @@ PF_POOL_CPUS=$( { python3 "$PF_HERE/cpu_slots.py" slots "$RESERVE" 1 | cut -d, -
 export PF_POOL_CPUS
 echo "job ${SLURM_JOB_ID:-local} on $(hostname), commit $(git rev-parse HEAD)"
 echo "driver CPUs $DRIVER_CPUS; pool of $(tr ',' '\n' <<< "$PF_POOL_CPUS" | wc -l) slots;" \
-  "PF_RUNS $PF_RUNS; base $PF_BASE"
+  "PF_RUNS $PF_RUNS; uploads to ${PF_S3_URI:-nowhere (PF_S3_URI unset)}"
 
 case "$MODE" in
   instance) cmd=(scripts/policy_finder/new_instance.sh "$@") ;;

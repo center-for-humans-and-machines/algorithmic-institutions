@@ -5,6 +5,7 @@ snapshots and the pool, on the host (PF_LOCAL_CONTAINER=none) with a fake
 import importlib.util
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -61,19 +62,14 @@ def test_batches_match_generate_sim_config():
 
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
-    """A git repo with a fake simulator, and the pool's settings."""
-    main = tmp_path / "main"
+    """A run's code/ with a fake simulator, and the pool's settings."""
+    main = tmp_path / "code"
     (main / "src/aimanager").mkdir(parents=True)
     (main / "src/aimanager/__init__.py").write_text("")
     (main / "src/aimanager/__main__.py").write_text(FAKE_SIM)
     for name in ("ok1", "ok2", "fail", "slow"):
         (main / f"configs/{name}.yml").parent.mkdir(exist_ok=True)
         (main / f"configs/{name}.yml").write_text(f"output_dir: plots/{name}\n")
-    git = ["git", "-C", str(main)]
-    subprocess.run(git + ["init", "-q"], check=True)
-    subprocess.run(git + ["add", "."], check=True)
-    subprocess.run(git + ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"],
-                   check=True)
     monkeypatch.setattr(lc, "MAIN", main)
     monkeypatch.setenv("PF_LOCAL_ROOT", str(tmp_path / "pool"))
     monkeypatch.setenv("PF_POOL_LOCKS", str(tmp_path / "locks"))
@@ -83,9 +79,13 @@ def repo(tmp_path, monkeypatch):
     return main
 
 
+def snap(code, files=None):
+    return lc.snapshot(code, "c0ffee", files)
+
+
 def test_snapshot_pool_and_fetch(repo, tmp_path):
-    sha = lc.snapshot("HEAD")
-    assert lc.snapshot(sha) == sha  # reused
+    sha = snap(repo)
+    assert snap(repo) == sha  # reused
     assert (lc.tree(sha) / "configs/ok1.yml").exists()
     jobs = [lc.submit(f"configs/{n}.yml", sha) for n in ("ok1", "ok2", "fail")]
     assert len(set(jobs)) == 3
@@ -118,7 +118,7 @@ def test_a_dead_worker_leaves_the_queue(repo):
 
 
 def test_cleanup_keeps_a_snapshot_in_use(repo):
-    sha = lc.snapshot("HEAD")
+    sha = snap(repo)
     folder = lc.root() / "jobs" / "local-7"
     folder.mkdir(parents=True)
     (folder / "job.json").write_text(json.dumps({"sha": sha}))
@@ -129,7 +129,30 @@ def test_cleanup_keeps_a_snapshot_in_use(repo):
     assert not lc.cleanup(sha) and lc.tree(sha).exists()  # a live job runs on it
     (folder / "status.json").write_text(json.dumps({"state": "done"}))
     assert lc.cleanup(sha) and not (lc.root() / "snapshots" / sha).exists()
-    assert lc.snapshot(sha) == sha and lc.tree(sha).exists()  # made afresh
+    assert snap(repo) == sha and lc.tree(sha).exists()  # made afresh
+
+
+def test_a_snapshot_lays_the_chains_files_over_the_code(repo, tmp_path):
+    """The id is the record's (run_store.snapshot_id): the code commit and the
+    files' hashes, in any order; the tree holds copies, never links."""
+    rule = tmp_path / "recorded/rule.yml"
+    rule.parent.mkdir()
+    rule.write_text("params: {}\n")
+    files = {"configs/managers/rule_based/r.yml": rule,
+             "configs/ok1.yml": tmp_path / "recorded/ok1.yml"}
+    files["configs/ok1.yml"].write_text("output_dir: plots/other\n")
+    sha = snap(repo, files)
+    assert sha == lc.run_store.snapshot_id("c0ffee", {
+        rel: lc.run_store.sha256(path) for rel, path in files.items()})
+    assert sha == snap(repo, dict(reversed(list(files.items())))) != snap(repo)
+    assert sha != lc.snapshot(repo, "other", files)
+    tree = lc.tree(sha)
+    assert (tree / "configs/managers/rule_based/r.yml").read_text() == "params: {}\n"
+    assert (tree / "configs/ok1.yml").read_text() == "output_dir: plots/other\n"
+    assert (tree / "src/aimanager/__main__.py").stat().st_nlink == 1
+    assert (tree / "artifacts").is_dir()
+    (tree / "src/aimanager/__init__.py").write_text("changed")  # a sim writes here
+    assert (repo / "src/aimanager/__init__.py").read_text() == ""
 
 
 def test_reevaluate_slice_count():
@@ -199,7 +222,7 @@ def test_aligned_parts_play_the_whole_sims_batches(points):
 
 
 def test_lost_worker_and_timeout(repo, monkeypatch):
-    sha = lc.snapshot("HEAD")
+    sha = snap(repo)
     folder = lc.root() / "jobs" / "local-98"
     folder.mkdir(parents=True)
     done = subprocess.Popen(["true"])
@@ -215,7 +238,7 @@ def test_lost_worker_and_timeout(repo, monkeypatch):
 
 
 def test_a_rerun_never_returns_an_old_result(repo, tmp_path):
-    sha = lc.snapshot("HEAD")
+    sha = snap(repo)
     first = lc.submit("configs/ok1.yml", sha)
     lc.wait([first], poll=0.2)
     assert (lc.tree(sha) / "plots/ok1/sweep.json").exists()
@@ -240,7 +263,7 @@ def test_another_nodes_jobs_are_left_alone(repo):
 
 
 def test_a_worker_that_cannot_start_is_failed_not_lost(repo, tmp_path, monkeypatch):
-    sha = lc.snapshot("HEAD")
+    sha = snap(repo)
     (tmp_path / "not-a-dir").write_text("")
     monkeypatch.setenv("PF_POOL_LOCKS", str(tmp_path / "not-a-dir"))
     job = lc.submit("configs/ok1.yml", sha)
@@ -256,7 +279,7 @@ def test_half_written_files_are_tolerated(repo):
     (lc.active_dir() / "local-3").touch()
     assert lc.queue() == {"local-3"} and not lc.lost("local-3")
     (lc.jobs_dir() / "next_id").write_text("")  # cut short by a kill
-    sha = lc.snapshot("HEAD")
+    sha = snap(repo)
     assert lc.submit("configs/ok1.yml", sha) == "local-4"
 
 
@@ -283,7 +306,7 @@ def test_prune_removes_old_done_and_lost_jobs_only(repo):
 
 
 def test_cleanup_drops_entries_of_gone_slurm_jobs(repo, monkeypatch):
-    sha = lc.snapshot("HEAD")
+    sha = snap(repo)
     other = lc.jobs_dir() / "active" / "node-a"
     other.mkdir(parents=True)
     (other / "local-8").touch()
@@ -298,33 +321,61 @@ def test_cleanup_drops_entries_of_gone_slurm_jobs(repo, monkeypatch):
     assert lc.cleanup(sha) and not (other / "local-8").exists()
 
 
-def test_reevaluate_plays_other_code_and_needs_its_branches(tmp_path, monkeypatch):
+def test_reevaluate_reads_the_run_folder_and_plays_other_code(tmp_path, monkeypatch):
+    """A version's rule and final config come from its version folder, else
+    from the working folder; --code replaces the run's src/aimanager."""
+    sys.path.insert(0, str(HERE))
+    import run_store
+
+    run = tmp_path / "run"
+    (run / "code/src/aimanager").mkdir(parents=True)
+    (run / "code/src/aimanager/sim.py").write_text("old")
+    (run / "code/src/aimanager/gone.py").write_text("old")
+    (run / "code/rule.yml").write_text("rule old")
+    (run / "manifest.json").write_text(json.dumps({"commit": "a" * 40}))
+    stem, name = "pf-1-v2", "pf-1"
+    rel = {"rule": f"configs/managers/rule_based/{stem}.yml",
+           "config": f"{rv.CONFIGS}/{stem}_sweep_final.yml",
+           "final": f"{rv.OUT}/{stem}_sweep/final/sweep.json"}
+    wt = run / "worktrees" / name
+    for key, text in (("rule", "params: {}\n"), ("config", "n_episodes: 2000\n"),
+                      ("final", json.dumps({"best_name": f"{stem}_gp", "points": []}))):
+        (wt / rel[key]).parent.mkdir(parents=True, exist_ok=True)
+        (wt / rel[key]).write_text(text)
+    monkeypatch.delenv("PF_WORKTREE_ROOT", raising=False)
+    files, config, final = rv.version_files(run, name, stem)
+    assert files == {rel["rule"]: wt / rel["rule"], rel["config"]: wt / rel["config"]}
+    assert config == {"n_episodes": 2000} and final["best_name"] == f"{stem}_gp"
+    # recorded: from the version folder
+    (run / "code/scripts/policy_finder").mkdir(parents=True)
+    run_store.record(run, name, stem, list(rel.values()))
+    (wt / rel["rule"]).unlink()
+    files, _, _ = rv.version_files(run, name, stem)
+    assert files[rel["rule"]] == run / f"chains/{name}/versions/{stem}/rule/{stem}.yml"
+    assert rv.version_files(run, name, "pf-1-v3") is None  # no final
+    with pytest.raises(SystemExit, match="no chain"):
+        rv.version_files(run, "pf-missing", "pf-missing")
+    # another ref's simulator code on the run's code
     main = tmp_path / "m"
     (main / "src/aimanager").mkdir(parents=True)
+    (main / "src/aimanager/sim.py").write_text("new")
     git = ["git", "-C", str(main), "-c", "user.name=t", "-c", "user.email=t@t"]
     subprocess.run(git[:3] + ["init", "-q"], check=True)
-    for text in ("old", "new"):
-        (main / "src/aimanager/sim.py").write_text(text)
-        (main / "rule.yml").write_text(f"rule {text}")
-        subprocess.run(git + ["add", "."], check=True)
-        subprocess.run(git + ["commit", "-qm", text], check=True)
+    subprocess.run(git + ["add", "."], check=True)
+    subprocess.run(git + ["commit", "-qm", "new"], check=True)
     monkeypatch.setattr(rv, "MAIN", main)
-    old = rv.git("rev-parse", "HEAD~1")
-    mixed = rv.with_code(old, "HEAD")
-    assert rv.git("show", f"{mixed}:src/aimanager/sim.py") == "new"
-    assert rv.git("show", f"{mixed}:rule.yml") == "rule old"
-    with pytest.raises(SystemExit, match="no branch"):
-        rv.version_files("origin/policy-finder/missing", "missing")
+    folder, code_id = rv.code_tree(run / "code", "a" * 40, "HEAD", tmp_path / "out")
+    assert (folder / "src/aimanager/sim.py").read_text() == "new"
+    assert not (folder / "src/aimanager/gone.py").exists()
+    assert (folder / "rule.yml").read_text() == "rule old"
+    assert code_id.startswith("a" * 40 + "+src/aimanager@")
 
 
 def test_a_sim_must_import_the_snapshots_aimanager(repo, tmp_path):
     """A snapshot without its own aimanager (the venv's would be imported)
     fails the sim instead of running other code."""
-    (repo / "src/aimanager/__init__.py").unlink()
-    (repo / "src/aimanager/__main__.py").unlink()
-    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t",
-                    "commit", "-qam", "no aimanager"], check=True)
-    sha = lc.snapshot("HEAD")
+    shutil.rmtree(repo / "src/aimanager")  # as git archive leaves it: no empty folder
+    sha = snap(repo)
     job = lc.submit("configs/ok1.yml", sha)
     lc.wait([job], poll=0.2)
     assert lc.status(job)["exit_code"] == lc.WORKER_EXIT["foreign_code"]
@@ -332,7 +383,7 @@ def test_a_sim_must_import_the_snapshots_aimanager(repo, tmp_path):
 
 
 def test_squeue_is_asked_once_per_slurm_job(repo, monkeypatch):
-    sha = lc.snapshot("HEAD")
+    sha = snap(repo)
     other = lc.jobs_dir() / "active" / "node-a"
     other.mkdir(parents=True)
     for n in range(20, 25):  # five jobs of one Slurm job on another node
@@ -358,7 +409,7 @@ def test_a_worker_ended_with_its_slurm_job_is_lost(repo):
     import signal
     import time
 
-    sha = lc.snapshot("HEAD")
+    sha = snap(repo)
     job = lc.submit("configs/slow.yml", sha)
     for _ in range(100):  # until its sim runs
         if lc.status(job).get("state") == "running":
@@ -386,7 +437,8 @@ def test_reevaluate_resumes_from_finished_slices(tmp_path, monkeypatch):
         {"points": [{"name": "r_gp", "pool": 70.0, "pool_se": 1.0}]}))
     submitted = []
     tree = tmp_path / "tree"
-    monkeypatch.setattr(rv.local_cluster, "snapshot", lambda commit: "sha")
+    monkeypatch.setattr(rv.local_cluster, "snapshot", lambda *a: "sha")
+    monkeypatch.setattr(rv.local_cluster, "snapshot_id", lambda *a: "sha")
     monkeypatch.setattr(rv.local_cluster, "tree", lambda sha: tree)
 
     def submit(config, sha, run_group=None):
@@ -403,7 +455,7 @@ def test_reevaluate_resumes_from_finished_slices(tmp_path, monkeypatch):
     monkeypatch.setattr(rv.local_cluster, "fetch", fetch)
     args = types.SimpleNamespace(seed=100000, code=None, references_only=False,
                                  resume=True)
-    results, refs = rv.run_slices(args, {"r": ("commit", final, "r_gp")}, 2, out, {}, {})
+    results, refs = rv.run_slices(args, {"r": ({}, final, "r_gp")}, 2, out, {}, {})
     assert len(submitted) == 1 and submitted[0]["seed"] == 100000  # slice 0's seed
     # by slice: slice 0 (run now) first, slice 1 (finished before) second
     assert results["r"] == [(72.0, 1.0), (70.0, 1.0)]
@@ -411,7 +463,8 @@ def test_reevaluate_resumes_from_finished_slices(tmp_path, monkeypatch):
 
 def _fake_pool(monkeypatch, tmp_path, submitted):
     tree = tmp_path / "tree"
-    monkeypatch.setattr(rv.local_cluster, "snapshot", lambda commit: "sha")
+    monkeypatch.setattr(rv.local_cluster, "snapshot", lambda *a: "sha")
+    monkeypatch.setattr(rv.local_cluster, "snapshot_id", lambda *a: "sha")
     monkeypatch.setattr(rv.local_cluster, "tree", lambda sha: tree)
     monkeypatch.setattr(rv, "git", lambda *a, **k: "headsha")
 
@@ -449,7 +502,7 @@ def test_reevaluate_resumes_with_references(tmp_path, monkeypatch):
     submitted = []
     _fake_pool(monkeypatch, tmp_path, submitted)
     refs = {"zero": {"type": "dummy", "constant_punishment": 0}}
-    results, ref_rows = rv.run_slices(args, {"r": ("commit", final, "r_gp")}, 2, out,
+    results, ref_rows = rv.run_slices(args, {"r": ({}, final, "r_gp")}, 2, out,
                                       {}, {}, refs)
     assert {name for name, _ in submitted} == {f"ref-{run}-zero_r01", "r_r00", "r_r01"}
     assert ref_rows["zero"]["slices"] == 2 and ref_rows["zero"]["episodes"] == 4000
@@ -461,17 +514,17 @@ def test_reevaluate_resumes_with_references(tmp_path, monkeypatch):
 
 def test_reevaluate_refuses_slices_of_another_seed(tmp_path, monkeypatch):
     import types
-    monkeypatch.setattr(rv, "git", lambda *a, **k: "headsha")
     out = tmp_path / "out"
     (out / "slices" / "r_r00").mkdir(parents=True)
-    args = types.SimpleNamespace(seed=100000, code=None)
+    args = types.SimpleNamespace(seed=100000, code=None, code_id="headsha")
     rv.check_resume(args, out, 15)
     rv.check_resume(args, out, 20)  # another slice count: the slices still fit
     with pytest.raises(SystemExit, match="seed"):
-        rv.check_resume(types.SimpleNamespace(seed=5, code=None), out, 15)
-    monkeypatch.setattr(rv, "git", lambda *a, **k: "othersha")
+        rv.check_resume(types.SimpleNamespace(seed=5, code=None, code_id="headsha"),
+                        out, 15)
     with pytest.raises(SystemExit, match="commit"):
-        rv.check_resume(args, out, 15)
+        rv.check_resume(types.SimpleNamespace(seed=100000, code=None, code_id="othersha"),
+                        out, 15)
 
 
 def test_reevaluate_zero_shot_reports_the_selected_rule_only():

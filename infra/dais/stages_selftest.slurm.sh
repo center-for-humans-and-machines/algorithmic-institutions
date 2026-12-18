@@ -38,6 +38,7 @@ make_tree() {  # a fresh fake checkout in $T/repo
   mkdir -p "$T/repo/infra/dais" "$T/repo/scripts/policy_finder" "$T/bin"
   cp "$SRC/infra/dais/campaign.slurm.sh" "$SRC/infra/dais/kill_job_children.py" \
     "$T/repo/infra/dais/"
+  # the job logs the checkout's commit
   git -C "$T/repo" init -q
   git -C "$T/repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
   cat > "$T/repo/infra/dais/common.sh" <<'EOF'
@@ -99,7 +100,7 @@ run_job() {  # run_job <name> <stages text> [ENV=VALUE ...]: exit code; log in $
   shift 2
   printf '%s\n' "$stages" > "$T/repo/stages.txt"
   ( cd "$T/repo" && env PATH="$T/bin:$PATH" SLURM_SUBMIT_DIR="$T/repo" PF_REPO="$T/repo" \
-      PF_SCRATCH="$T/scratch" PF_RUNS="$T/scratch/pf_runs" PF_PYTHON=python3 PF_BASE=x \
+      PF_SCRATCH="$T/scratch" PF_RUNS="$T/scratch/pf_runs" PF_PYTHON=python3 \
       CUDA_VISIBLE_DEVICES=0,1 STUB_RUN="$T/scratch/run" WATCH_INTERVAL=1 WATCH_FAILS=2 "$@" \
       bash "$T/repo/infra/dais/campaign.slurm.sh" stages stages.txt ) > "$T/$name.log" 2>&1
 }

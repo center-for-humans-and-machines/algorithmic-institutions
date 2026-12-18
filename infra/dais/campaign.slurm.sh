@@ -101,7 +101,6 @@ export PF_PYTHON="${PF_PYTHON:-$PF_SCRATCH/venv/bin/python}"
 # the python the agents are told to use (their instance file's `python`):
 # the agent image's, as for the reference agents, not the driver's host path
 export PF_AGENT_PYTHON="${PF_AGENT_PYTHON:-python3}"
-export PF_BASE="${PF_BASE:-$(git rev-parse --abbrev-ref HEAD)}"
 
 export PF_AGENT_SIF="${PF_AGENT_SIF:-$AGENT_SIF}"
 # slot locks node-local, one folder per job: all pipelines and agents of the
@@ -128,6 +127,7 @@ fi
 mkdir -p "$PF_RUNS"
 
 echo "job ${SLURM_JOB_ID:-local} on $(hostname), commit $(git rev-parse HEAD)"
+echo "run folder $PF_RUNS; uploads to ${PF_S3_URI:-nowhere (PF_S3_URI unset)}"
 nvidia-smi --query-gpu=index,name,memory.total --format=csv,noheader \
   | sed 's/^/GPU /'
 export SIM_SIF_SHA256 AGENT_SIF_SHA256 MODEL MODEL_REV
@@ -150,8 +150,8 @@ else
 fi
 echo "size: $PF_CHAINS chains x $PF_CHANGES changes (prefix suffix '${PF_SIZE_TAG}')"
 # a run's own tag (RUN_TAG, [a-z0-9]+): a second run of the same campaign
-# files, model and size gets prefixes of its own (-<tag>), so it never meets
-# the first run's branches (which campaign.py would refuse to remove)
+# files, model and size gets prefixes of its own (-<tag>), so its chains
+# never share names with the first run's (in a shared PF_RUNS, and on S3)
 [[ -z "${RUN_TAG:-}" || "$RUN_TAG" =~ ^[a-z0-9]+$ ]] \
   || { echo "FATAL: RUN_TAG is [a-z0-9]+, not '$RUN_TAG'" >&2; exit 2; }
 export PF_RUN_TAG="${RUN_TAG:+-$RUN_TAG}"

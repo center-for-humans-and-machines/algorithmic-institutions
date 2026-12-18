@@ -3,21 +3,23 @@ seeds: the campaign's result is the rule its search selected (the highest
 recorded score), at its re-evaluated score and standard error.
 
     python infra/dais/reevaluate.py <campaign state.json> <out dir>
-        [--refs policy-finder/] [--target-se 0.3] [--seed 100000] [--slices K]
+        [--run <run folder>] [--target-se 0.3] [--seed 100000] [--slices K]
         [--keep-snapshots] [--references <file>] [--references-only] [--resume]
         [--code <ref>] [--slices-from <slices.tsv>]
 
 <campaign state.json> is campaign.py's state ($PF_RUNS/campaign/<name>.json:
 the members of each generation, {"generations": [{"index", "members":
 [{"name", "version"}]}]}), or the same written by hand for a campaign that
-ran elsewhere (with --refs naming its branches). Each version's
-files come from branch <refs><name>: its final run's config and result
+ran elsewhere. The versions' files come from the run folder (run_store.py;
+--run, default the folder that holds the state's campaign/, so a run fetched
+from S3 works too): from each version's folder,
+chains/<name>/versions/<stem>/, or, for a version not recorded there, from
+the chain's working folder: its final run's config and result
 (configs/simulation/policy_finder/<stem>_sweep_final.yml,
 plots/simulation/policy_finder/<stem>_sweep/final/sweep.json, whose `best_name`
-is the GP peak the campaign scored) and the rule and code of the commit that
-added that config. A version without them (it failed, or stopped before its
-final run) is listed as "no final" and counts as no improvement, as in
-campaign.py.
+is the GP peak the campaign scored) and its rule, played on the run's code
+(code/). A version without them (it failed, or stopped before its final run)
+is listed as "no final" and counts as no improvement, as in campaign.py.
 
 Each version's GP peak is played alone (with the setting's other managers,
 `ah` in exp2) in K slices of the final run's size, on seeds `--seed` + the
@@ -42,8 +44,8 @@ of a run from scratch.
 --references <file> (infra/dais/references/<setting>.yml) names fixed
 managers to play beside the versions: each in K slices of the same final
 run's setting and size (the first version with a final is the template: its
-artificial humans, its other managers and its score), with the code of
---code or of this checkout's HEAD. A batched reference plays the versions'
+artificial humans, its other managers and its score), with the run's code
+(its src/aimanager that of --code when given). A batched reference plays the versions'
 seeds; one that runs only unbatched (`rl`, `human`) plays its own, disjoint
 ones (`common_seeds` false), as a batch's seeds differ from an episode's. A
 reference is scored from its slices' per_round.parquet as the sweeps score a
@@ -52,7 +54,8 @@ references.tsv and the summary. --references-only plays the references
 alone, with the campaign's versions as the template only.
 
 Writes to <out dir>: versions.tsv (generation, lineage, version, stem, status,
-recorded score and se, re-evaluated score and se, episodes, commit),
+recorded score and se, re-evaluated score and se, episodes, commit: the
+run's code commit),
 slices.tsv (every slice's score), curve.tsv, lineages.tsv and summary.json
 (`selected`: the selected rule, its recorded and re-evaluated score and se;
 the curve; the references).
@@ -64,9 +67,9 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import yaml
@@ -74,6 +77,7 @@ import yaml
 MAIN = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(MAIN / "scripts/policy_finder"))
 import local_cluster  # noqa: E402
+import run_store  # noqa: E402
 
 CONFIGS = "configs/simulation/policy_finder"
 OUT = "plots/simulation/policy_finder"
@@ -93,37 +97,51 @@ def git(*args, check=True, env=None):
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-def version_files(ref, stem):
-    """(final config commit, final config dict, recorded final sweep.json), or
-    None when the version has no final run on `ref`. A missing branch is an
-    error, not a version without a final."""
-    if git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False) is None:
-        raise SystemExit(f"no branch {ref} here: fetch it first")
+def version_files(run, name, stem, wt_root=None):
+    """({repo path: file} of the version's rule and final run config, the final
+    config dict, the recorded final sweep.json), or None when the version has
+    no final run. From its version folder, else from the chain's working
+    folder; a chain the run does not have is an error, not a version without a
+    final."""
+    rule = f"configs/managers/rule_based/{stem}.yml"
     config = f"{CONFIGS}/{stem}_sweep_final.yml"
-    result = git("show", f"{ref}:{OUT}/{stem}_sweep/final/sweep.json", check=False)
-    commit = git("log", "-1", "--format=%H", ref, "--", config, check=False)
-    if not result or not commit:
+    final = f"{OUT}/{stem}_sweep/final/sweep.json"
+    files = run_store.version_files(run, name, stem)
+    if not all(path in files for path in (rule, config, final)):
+        wt = Path(wt_root or run_store.worktree_root(run)) / name
+        if not wt.is_dir() and not run_store.chain_dir(run, name).is_dir():
+            raise SystemExit(f"no chain {name} in {run}: fetch the run folder first")
+        files = {path: wt / path for path in (rule, config, final)
+                 if (wt / path).is_file()}
+    if not all(path in files for path in (rule, config, final)):
         return None
-    final = json.loads(result)
-    if "best_name" not in final:
+    result = json.loads(Path(files[final]).read_text())
+    if "best_name" not in result:
         return None  # not marked by --score-final: the version did not finish
-    return commit, yaml.safe_load(git("show", f"{commit}:{config}")), final
+    return ({path: files[path] for path in (rule, config)},
+            yaml.safe_load(Path(files[config]).read_text()), result)
 
 
-def with_code(commit, code_ref):
-    """A commit (on no branch) with `commit`'s files but src/aimanager of
-    `code_ref`: the version's rule and configs played by other simulator
-    code."""
-    with tempfile.TemporaryDirectory() as tmp:
-        env = {"GIT_INDEX_FILE": os.path.join(tmp, "index")}
-        git("read-tree", commit, env=env)
-        git("rm", "-r", "-q", "-f", "--cached", "src/aimanager", env=env)
-        git("read-tree", "--prefix=src/aimanager/", f"{code_ref}:src/aimanager", env=env)
-        tree = git("write-tree", env=env)
-    return git("commit-tree", tree, "-p", commit, "-m",
-               f"reevaluate: {commit[:12]} with src/aimanager of {code_ref}",
-               env={"GIT_AUTHOR_NAME": "reevaluate", "GIT_AUTHOR_EMAIL": "-",
-                    "GIT_COMMITTER_NAME": "reevaluate", "GIT_COMMITTER_EMAIL": "-"})
+def code_tree(code, commit, code_ref, out):
+    """(folder, id) of the run's code with src/aimanager of `code_ref` (a ref
+    of this checkout): the versions' rules and configs played by other
+    simulator code. Made once in <out>/code/<id>."""
+    ref = git("rev-parse", "--verify", f"{code_ref}^{{commit}}")
+    code_id = f"{commit}+src/aimanager@{ref}"
+    folder = Path(out) / "code" / f"{commit[:12]}-{ref[:12]}"
+    if not (folder / ".complete").exists():
+        shutil.rmtree(folder, ignore_errors=True)
+        shutil.copytree(code, folder, symlinks=True,
+                        ignore=lambda d, names: ["aimanager"]
+                        if Path(d) == Path(code) / "src"
+                        else [])
+        archive = subprocess.run(
+            ["git", "-C", str(MAIN), *run_store.NO_LFS, "archive", "--format=tar", ref,
+             "src/aimanager"], capture_output=True, check=True)
+        subprocess.run(["tar", "-x", "-C", str(folder)], input=archive.stdout,
+                       check=True)
+        (folder / ".complete").write_text(ref + "\n")
+    return folder, code_id
 
 
 def gp_config(final_config, gp, seed, out):
@@ -291,9 +309,10 @@ RESUME_RECORD = "resume.json"
 def check_resume(args, out, k):
     """Record the seed, slice count and code beside the slices; with --resume,
     refuse slices an earlier run made with another seed or code (the slice
-    count may differ: slice j's seeds do not depend on it)."""
+    count may differ: slice j's seeds do not depend on it). `commit` is the
+    code the slices play (the run's commit, with --code's)."""
     record = {"seed": args.seed, "slices": k, "code": args.code,
-              "commit": git("rev-parse", "HEAD")}
+              "commit": args.code_id}
     path = out / RESUME_RECORD
     if path.exists():
         earlier = json.loads(path.read_text())
@@ -311,12 +330,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("state")
     ap.add_argument("out")
-    ap.add_argument("--refs", default="policy-finder/")
+    ap.add_argument("--run", help="the run folder (run_store.py; default: the "
+                    "folder whose campaign/ holds the state)")
     ap.add_argument("--target-se", type=float, default=0.3)
     ap.add_argument("--seed", type=int, default=100_000)
     ap.add_argument("--slices", type=int, help="instead of --target-se")
     ap.add_argument("--keep-snapshots", action="store_true")
-    ap.add_argument("--code", help="play every version with src/aimanager of this ref")
+    ap.add_argument("--code", help="play every version with src/aimanager of this ref "
+                    "of the checkout")
     ap.add_argument("--references", help="a YAML of fixed managers to play beside "
                     "the versions (infra/dais/references/)")
     ap.add_argument("--slices-from", help="the slices.tsv of an earlier run of this "
@@ -334,22 +355,30 @@ def main():
                  " --resume it")
     out.mkdir(parents=True, exist_ok=True)
     state = json.loads(Path(args.state).read_text())
+    run = Path(args.run or Path(args.state).resolve().parents[1])
+    try:
+        commit = run_store.manifest(run)["commit"]
+    except run_store.RunStoreError as e:
+        sys.exit(str(e))
+    args.code_dir, args.code_id = run / "code", commit
+    if args.code:
+        args.code_dir, args.code_id = code_tree(run / "code", commit, args.code, out)
 
     rows, versions = [], {}
     for generation in state["generations"]:
         for m in generation["members"]:
             stem = stem_of(m["name"], m["version"])
-            files = version_files(args.refs + m["name"], stem)
+            files = version_files(run, m["name"], stem)
             row = {"generation": generation["index"], "lineage": m["name"],
                    "version": m["version"], "stem": stem,
                    "status": "scored" if files else "no final",
                    "recorded": None, "recorded_se": None, "reevaluated": None,
                    "reevaluated_se": None, "episodes": 0, "commit": None}
             if files:
-                commit, config, final = files
+                overlay, config, final = files
                 gp = {p["name"]: p for p in final["points"]}[final["best_name"]]
                 row.update(recorded=gp["pool"], recorded_se=gp["pool_se"], commit=commit)
-                versions[stem] = (commit, config, final["best_name"])
+                versions[stem] = (overlay, config, final["best_name"])
             rows.append(row)
     missing = [r["stem"] for r in rows if r["status"] == "no final"]
     print(f"{len(rows)} versions, {len(versions)} with a final run; no final: "
@@ -397,7 +426,7 @@ def main():
     write_tsv(out / "curve.tsv", points)
     summary = {"state": str(args.state),
                "reasoning_effort": state.get("reasoning_effort", "not recorded"),
-               "refs": args.refs, "seed": args.seed,
+               "run": str(run), "seed": args.seed,
                "slices": k, "target_se": args.target_se, "code": args.code,
                "no_final": missing, "references": ref_rows,
                "selected": selected(rows, points), "points": points}
@@ -458,9 +487,8 @@ def run_slices(args, versions, k, out, snapshots, jobs, refs=None):
     are read, not run; with --slices-from, the versions' are not run."""
     done = {}
     skip = args.references_only or getattr(args, "slices_from", None)
-    for stem, (commit, config, gp) in ({} if skip else versions).items():
-        if args.code:
-            commit = with_code(commit, args.code)
+    code = (getattr(args, "code_dir", None), getattr(args, "code_id", None))
+    for stem, (files, config, gp) in ({} if skip else versions).items():
         seed, todo = args.seed, []
         for j in range(k):
             name = f"{stem}_r{j:02d}"
@@ -472,9 +500,11 @@ def run_slices(args, versions, k, out, snapshots, jobs, refs=None):
                 todo.append((name, cfg))
         if not todo:
             continue
-        # the slices' configs go into the snapshot
-        existed = (local_cluster.tree(commit).parent / "complete").exists()
-        sha = local_cluster.snapshot(commit)
+        # the run's code with the version's rule and final config; the
+        # slices' configs go into the snapshot
+        sha = local_cluster.snapshot_id(code[1], files)
+        existed = (local_cluster.tree(sha).parent / "complete").exists()
+        sha = local_cluster.snapshot(*code, files)
         if not existed:
             snapshots[stem] = sha
         tree = local_cluster.tree(sha)
@@ -577,11 +607,10 @@ def submit_references(args, refs, versions, k, snapshots, out=None):
     if not refs:
         return {}, {}
     template = next(iter(versions.values()))[1]
-    commit = git("rev-parse", "HEAD")
-    if args.code:
-        commit = with_code(commit, args.code)
-    existed = (local_cluster.tree(commit).parent / "complete").exists()
-    sha = local_cluster.snapshot(commit)
+    code = (getattr(args, "code_dir", None), getattr(args, "code_id", None))
+    sha = local_cluster.snapshot_id(code[1])
+    existed = (local_cluster.tree(sha).parent / "complete").exists()
+    sha = local_cluster.snapshot(*code)
     if not existed:
         snapshots["references"] = sha
     tree = local_cluster.tree(sha)

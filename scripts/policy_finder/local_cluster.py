@@ -5,9 +5,11 @@ infra/dais/campaign.slurm.sh), where the unchanged sim image runs fastest as
 many single-threaded processes, one per hyperthread
 (docs/reports/dais_open_weight_setup.md):
 
-  - `snapshot(ref)`: the commit's files (`git archive`) in
-    $PF_LOCAL_ROOT/snapshots/<sha>/tree, made under a lock; its sims write
-    their outputs there
+  - `snapshot(code, code_id, files)`: a run's code/ with the chain's recorded
+    files laid over it (run_store.snapshot_source), in
+    $PF_LOCAL_ROOT/snapshots/<id>/tree, made under a lock; the id hashes the
+    code commit and those files (the record's id); its sims write their
+    outputs there
   - `run(command, sha)`: the command in the sim image (Apptainer) on that
     tree, at /opt/algorithmic-institutions; (exit code, log)
   - `validate_rule(...)`: validate-rule through `run`
@@ -90,6 +92,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 MAIN = HERE.parents[1]
+sys.path.insert(0, str(HERE))
+import run_store  # noqa: E402
 #: Inside the image, a snapshot is mounted at the repo path
 REPO = "/opt/algorithmic-institutions"
 #: The batch size of each setting's sweep sims (generate_sim_config.py
@@ -131,11 +135,6 @@ def threads():
 # -- snapshots ---------------------------------------------------------------
 
 
-def _git(*args, **kw):
-    return subprocess.run(["git", "-C", str(MAIN), *args], capture_output=True,
-                          text=True, **kw)
-
-
 def tree(sha):
     return root() / "snapshots" / sha / "tree"
 
@@ -156,35 +155,32 @@ def _snapshot_lock(sha, wait=True):
         yield True
 
 
-def snapshot(ref):
-    """The files of commit `ref` in a directory of their own; its sha.
+def snapshot_id(code_id, files=None):
+    """The id of a snapshot (run_store.snapshot_id): `code_id` (the code
+    commit) and the sha256 of every file laid over the code."""
+    return run_store.snapshot_id(
+        code_id, {rel: run_store.sha256(path) for rel, path in (files or {}).items()})
 
-    The checkout's object store holds every instance branch (worktrees share
-    it). The model files are not in git: they come from PF_ARTIFACTS.
-    """
-    result = _git("rev-parse", "--verify", f"{ref}^{{commit}}")
-    if result.returncode != 0:
-        raise ClusterError(f"no commit {ref}: {result.stderr.strip()}")
-    sha = result.stdout.strip()
+
+def snapshot(code, code_id, files=None):
+    """The code folder `code` (a run's code/) with `files` ({repo path:
+    file}, the chain's recorded files) laid over it, in a folder of its own;
+    its id (snapshot_id). Real copies: the sims write into the tree. The
+    model files are not in it: they come from PF_ARTIFACTS."""
+    sha = snapshot_id(code_id, files)
     target = tree(sha)
     with _snapshot_lock(sha):
         if (target.parent / "complete").exists():
             return sha
         target.parent.mkdir(parents=True, exist_ok=True)
         partial = Path(tempfile.mkdtemp(prefix="tree.", dir=target.parent))
-        archive = subprocess.Popen(
-            ["git", "-C", str(MAIN), "-c", "filter.lfs.smudge=", "-c",
-             "filter.lfs.process=", "-c", "filter.lfs.required=false",
-             "archive", "--format=tar", sha],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        untar = subprocess.run(["tar", "-x", "-C", str(partial)], stdin=archive.stdout,
-                               capture_output=True)
-        archive.stdout.close()
-        err = archive.stderr.read().decode(errors="replace")
-        if archive.wait() != 0 or untar.returncode != 0:
+        try:
+            shutil.copytree(code, partial, symlinks=True, dirs_exist_ok=True)
+            for rel, source in sorted((files or {}).items()):
+                run_store.copy_file(source, partial / rel)
+        except OSError as e:
             shutil.rmtree(partial, ignore_errors=True)
-            raise ClusterError(f"snapshot of {sha[:12]} failed: {err}"
-                                     f"{untar.stderr.decode(errors='replace')}")
+            raise ClusterError(f"snapshot {sha[:12]} of {code} failed: {e}") from None
         (partial / "artifacts").mkdir(exist_ok=True)  # the models' bind point
         shutil.rmtree(target, ignore_errors=True)  # a half-made one (lock held)
         os.replace(partial, target)
@@ -217,7 +213,7 @@ def cleanup(sha):
     holds its lock; True if removed.
 
     The folder is renamed first (atomically), so a later snapshot() of the
-    commit makes a fresh one rather than seeing a half-removed tree.
+    same files makes a fresh one rather than seeing a half-removed tree.
     """
     folder = root() / "snapshots" / sha
     with _snapshot_lock(sha, wait=False) as taken:

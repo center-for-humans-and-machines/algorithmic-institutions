@@ -6,13 +6,14 @@ Run by infra/dais/campaign.slurm.sh, from the repo root:
 
 Each check prints PASS, WARN or FAIL with what to do. Exit code 1 on any FAIL.
 
-It checks PF_RUNS and its folders (made when missing), the base branch, the
-git identity, the images with their expected checksums (PF_SIM_SIF,
-PF_AGENT_SIF against SIM_SIF_SHA256, AGENT_SIF_SHA256), the weights at the
-pinned revision (HF_HOME, MODEL, MODEL_REV), the driver's imports, every
-setting's agent data in the checkout and the sweep models in PF_ARTIFACTS,
-and write access to the run folders; with --campaigns, the job's campaigns
-(check_campaigns).
+It checks PF_RUNS and its folders (made when missing), the run folder's code
+against the checkout (run_store.py: a run keeps the code it started with),
+the S3 upload (PF_S3_URI and a tool for it), the images with their expected
+checksums (PF_SIM_SIF, PF_AGENT_SIF against SIM_SIF_SHA256, AGENT_SIF_SHA256),
+the weights at the pinned revision (HF_HOME, MODEL, MODEL_REV), the driver's
+imports, every setting's agent data in the checkout and the sweep models in
+PF_ARTIFACTS, and write access to the run folders; with --campaigns, the
+reference managers of the job's campaigns (check_campaigns).
 """
 
 import argparse
@@ -30,6 +31,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import export_instance  # noqa: E402
+import run_store  # noqa: E402
 
 ROOT = HERE.parents[1]
 #: The sim configs the sweep is built from (generate_sim_config.py), whose
@@ -89,19 +91,34 @@ def check_local():
             else:
                 report("FAIL", f"{path} missing or not writable", "check its owner")
 
-    base = os.environ.get("PF_BASE", "main")
-    code, sha = git("rev-parse", "--verify", "--quiet", base)
-    if code == 0:
-        report("PASS", f"base branch {base} ({sha[:8]})")
+    check_run(pf_runs)
+
+
+def check_run(pf_runs):
+    """The run folder's code against the checkout's, and the upload to S3."""
+    want = os.environ.get("PF_BASE") or "HEAD"
+    code, sha = git("rev-parse", "--verify", "--quiet", f"{want}^{{commit}}")
+    if code != 0:
+        report("FAIL", f"{want} is not a commit of the checkout", "unset PF_BASE")
+        sha = ""
+    found = run_store.read_json(Path(pf_runs) / "manifest.json") if pf_runs else None
+    if not found:
+        report("PASS", f"a new run: its code will be {want} ({sha[:8]})")
+    elif found.get("commit") == sha:
+        report("PASS", f"the run's code is {want} ({sha[:8]})")
     else:
-        report("FAIL", f"base branch {base} does not exist", "git fetch origin && git branch main origin/main, or set PF_BASE")
-    _, name = git("config", "user.name")
-    _, email = git("config", "user.email")
-    if name and email:
-        report("PASS", f"git identity {name} <{email}>")
+        report("WARN", f"the run keeps its code at {found.get('commit', '?')[:8]}; the"
+               f" checkout is at {sha[:8]}",
+               "a new PF_RUNS runs on the checkout's code")
+    uri = os.environ.get("PF_S3_URI")
+    if not uri:
+        report("WARN", "PF_S3_URI is not set: the run is not uploaded",
+               "set it in --export or $PF_SCRATCH/env.sh (infra/dais/README.md)")
+    elif not run_store.s3_tool():
+        report("FAIL", f"PF_S3_URI={uri}, but neither aws nor s3cmd is on PATH",
+               "install one, or name it in PF_S3_TOOL")
     else:
-        report("WARN" if name else "FAIL", "git user.email is not set: the pipeline commits on instance branches",
-               "git config user.email ... in the checkout (infra/dais/README.md)")
+        report("PASS", f"uploads to {uri} with {run_store.s3_tool()}")
 
 
 def sha256(path):
@@ -189,12 +206,9 @@ def check_dais():
 
 
 def check_campaigns(files, pf_runs=None, artifacts=None):
-    """The job's campaigns (--campaigns, campaign.slurm.sh): no lineage of
-    theirs has a branch in this checkout that this PF_RUNS does not hold (a
-    run under another PF_RUNS: its state is there, and new_instance.sh would
-    stop at the first instance), and the managers of the setting's reference
-    list (infra/dais/references/<setting>.yml, played by the re-evaluation)
-    have their model files."""
+    """The job's campaigns (--campaigns, campaign.slurm.sh) load, and the
+    managers of the setting's reference list (infra/dais/references/
+    <setting>.yml, played by the re-evaluation) have their model files."""
     import campaign as campaign_mod
 
     pf_runs = Path(pf_runs or os.environ.get("PF_RUNS", ""))
@@ -207,19 +221,7 @@ def check_campaigns(files, pf_runs=None, artifacts=None):
             report("FAIL", f"campaign {f}: {e}")
             continue
         settings.add(c.settings.get("setting", "exp2"))
-        foreign = []
-        for name in c.lineages():
-            code, _ = git("rev-parse", "--verify", "--quiet", f"policy-finder/{name}")
-            if code == 0 and not (c.wt_root / name).exists():
-                foreign.append(name)
-        if foreign:
-            report("FAIL", f"campaign {f}: branches policy-finder/{foreign[0]} and"
-                   f" {len(foreign) - 1} more exist, but {c.wt_root} has no worktree of"
-                   " them (a run under another PF_RUNS)",
-                   "resume with that PF_RUNS, or give the campaign a new prefix")
-        else:
-            report("PASS", f"campaign {f}: prefix {c.settings['prefix']}, no branches"
-                   " of another run")
+        report("PASS", f"campaign {f}: prefix {c.settings['prefix']}")
     for setting in sorted(settings):
         path = ROOT / "infra/dais/references" / f"{setting}.yml"
         if not path.exists():

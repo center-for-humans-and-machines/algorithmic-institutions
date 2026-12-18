@@ -1,7 +1,7 @@
 """campaign.py starts the instances of an open-weight campaign concurrently
-with the real new_instance.sh, in a clone of this repository: their git
-set-up is serialised (concurrent sparse-checkouts collide on .git/config),
-and a first version a killed run left half made is cleaned up."""
+with the real new_instance.sh, in a copy of this checkout: their set-up (the
+run folder's code, each working folder) is serialised, no git branch is
+made, and a first version a killed run left half made is cleaned up."""
 
 import contextlib
 import importlib.util
@@ -18,13 +18,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture
-def clone(tmp_path, monkeypatch):
-    branch = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--abbrev-ref", "HEAD"],
-                            capture_output=True, text=True).stdout.strip()
-    repo = tmp_path / "repo"
-    if subprocess.run(["git", "clone", "-q", "--shared", "-b", branch, str(ROOT),
-                       str(repo)], capture_output=True).returncode != 0:
-        pytest.skip("this checkout's branch cannot be cloned")
+def clone(tmp_path, monkeypatch, working_copy):
+    repo = working_copy
     # the pipeline is not run: new_instance.sh execs it last
     stub = tmp_path / "py"
     stub.write_text(f'#!/bin/sh\ncase "$1" in *pipeline.py) exit 0;; esac\n'
@@ -34,7 +29,6 @@ def clone(tmp_path, monkeypatch):
         if key.startswith("PF_"):
             monkeypatch.delenv(key)
     monkeypatch.setenv("PF_PYTHON", str(stub))
-    monkeypatch.setenv("PF_BASE", branch)
     monkeypatch.setenv("PF_LLM_MODEL", "m/m")
     spec = importlib.util.spec_from_file_location(
         "campaign_clone", repo / "scripts/policy_finder/campaign.py")
@@ -52,6 +46,12 @@ def branches(repo):
     out = subprocess.run(["git", "-C", str(repo), "branch", "--list", "policy-finder/*"],
                          capture_output=True, text=True).stdout
     return sorted(line.strip(" *+") for line in out.splitlines())
+
+
+def worktrees(repo):
+    out = subprocess.run(["git", "-C", str(repo), "worktree", "list", "--porcelain"],
+                         capture_output=True, text=True).stdout
+    return [line for line in out.splitlines() if line.startswith("worktree ")]
 
 
 def start_all(campaign):
@@ -86,36 +86,79 @@ def test_instances_started_at_once_all_come_up(clone):
     logs = {n: (campaign.wt_root / f"{n}.campaign.out").read_text() for n in names}
     assert codes == [0] * len(names), logs
     assert all(campaign.conf(n)["version"] == 1 for n in names)
-    assert branches(repo) == sorted(f"policy-finder/{n}" for n in names)
+    # plain working folders of the run's code, no branch, no git worktree
+    head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"],
+                          capture_output=True, text=True).stdout.strip()
+    manifest = json.loads((campaign.pf_runs / "manifest.json").read_text())
+    assert manifest["commit"] == head
+    assert branches(repo) == [] and len(worktrees(repo)) == 1
+    for n in names:
+        wt = campaign.wt_root / n
+        assert not (wt / ".git").exists() and (wt / "src/aimanager").is_dir()
+        assert not (wt / "CLAUDE.md").exists() and not (wt / "infra").exists()
+        assert (wt / "scripts/policy_finder/run_store.py").read_bytes() == (
+            repo / "scripts/policy_finder/run_store.py").read_bytes()
 
 
 def test_a_half_made_first_version_is_removed_and_made_again(clone):
     repo, campaign = clone
     name = campaign.lineages()[0]
-    # a killed new_instance.sh: its branch and worktree, no instance file
-    subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", "-b",
-                    f"policy-finder/{name}", str(campaign.wt_root / name)], check=True)
+    # a killed new_instance.sh: a working folder, no instance file
+    (campaign.wt_root / name / "src").mkdir(parents=True)
+    (campaign.wt_root / name / "src/partial.py").write_text("")
     out = campaign.wt_root / f"{name}.campaign.out"
     assert campaign.execute(campaign.start_command(name, 1), out) == 0, out.read_text()
     assert campaign.conf(name)["version"] == 1
+    assert not (campaign.wt_root / name / "src/partial.py").exists()
 
 
-def test_a_branch_with_commits_of_its_own_is_never_removed(clone):
-    # another run's instance (another PF_RUNS): its branch holds a result
+def test_a_chain_with_recorded_versions_is_never_removed(clone):
+    # its working folder lost its instance file, but the run holds its record
     repo, campaign = clone
     name = campaign.lineages()[0]
-    other = repo.parent / "other-run"
-    subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", "-b",
-                    f"policy-finder/{name}", str(other)], check=True)
-    (other / "result.txt").write_text("a committed result\n")
-    subprocess.run(["git", "-C", str(other), "add", "result.txt"], check=True)
-    subprocess.run(["git", "-C", str(other), "-c", "user.name=t", "-c", "user.email=t@t",
-                    "commit", "-qm", "result"], check=True)
+    recorded = campaign.pf_runs / "chains" / name / "versions" / name
+    recorded.mkdir(parents=True)
+    (recorded / "manifest.json").write_text("{}\n")
+    (campaign.wt_root / name).mkdir(parents=True)
     out = campaign.wt_root / f"{name}.campaign.out"
-    campaign.wt_root.mkdir(parents=True, exist_ok=True)
-    with pytest.raises(Exception, match=f"policy-finder/{name} exists with commits"):
+    with pytest.raises(Exception, match="holds recorded versions"):
         campaign.execute(campaign.start_command(name, 1), out)
-    assert f"policy-finder/{name}" in branches(repo)
+    assert (campaign.wt_root / name).is_dir()
+
+
+def test_the_next_version_iterates_in_the_working_folder(clone):
+    """--iterate-on: refused while the folder holds unrecorded changes or the
+    version has no final run; --after-failure restores the recorded state."""
+    repo, campaign = clone
+    name = "pfiter-1"
+    wt = campaign.wt_root / name
+    script = repo / "scripts/policy_finder/new_instance.sh"
+    env = {**os.environ, **campaign.env()}
+
+    def iterate(*extra):
+        return subprocess.run([str(script), "--iterate-on", name, *extra],
+                              capture_output=True, text=True, env=env)
+    first = subprocess.run([str(script), name, "--mode", "single_idea", "--model", "m/m",
+                            "--base-url", "http://x", "--sobol-points", "16"],
+                           capture_output=True, text=True, env=env)
+    assert first.returncode == 0, first.stderr
+    result = iterate()
+    assert result.returncode == 1 and "has no final run" in result.stderr
+    (campaign.wt_root / f"{name}.state.json").write_text('{"status": "failed"}\n')
+    (wt / "src/aimanager/__init__.py").write_text("# the failed version's\n")
+    (wt / "stray.txt").write_text("")
+    result = iterate("--after-failure")
+    assert result.returncode == 0, result.stderr
+    assert campaign.conf(name)["version"] == 2
+    assert not (wt / "stray.txt").exists()
+    assert (wt / "src/aimanager/__init__.py").read_bytes() == (
+        campaign.pf_runs / "code/src/aimanager/__init__.py").read_bytes()
+    # version 2 has a final run but the folder holds an unrecorded file
+    final = wt / f"plots/simulation/policy_finder/{name}-v2_sweep/final/sweep.json"
+    final.parent.mkdir(parents=True)
+    final.write_text("{}\n")
+    result = iterate()
+    assert result.returncode == 1 and "unrecorded changes" in result.stderr
 
 
 def test_the_set_up_lock_is_node_local_when_pf_locks_is_set(clone, monkeypatch, tmp_path):

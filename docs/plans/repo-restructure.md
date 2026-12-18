@@ -33,27 +33,55 @@ The analysis scripts are organised in a second step, not here.
 
 ## Run folders
 
-The pipeline works on cluster scratch and syncs a version to S3 when it is scored; S3 is
-the archive, not the working copy.
+A run is one folder, `PF_RUNS` (one per campaign job and model). The pipeline works in it on
+cluster scratch and syncs its record to S3; S3 is the archive, not the working copy. Git
+holds the code only: no instance branches, no worktrees, no commits by the pipeline.
 
 ```
 <run>/
-  manifest.json            campaign file, model, setting, code commit, seeds
-  code/                    the code repository at that commit (once per run)
-  chains/<chain>/<version>/
-    manifest.json          parent version, generation, attempts, sha256 of every file
-    rule/                  the rule config and its params
-    notes/                 the agent's notes, whole
-    sims/                  sweep and final-run results
-    traces/                one folder per agent attempt: transcript, events, status
-  campaign/                the campaign's state and logs
+  manifest.json              when, the code commit (and whether the checkout was clean),
+                             the campaign files, the model, the image checksums
+  code/                      the code repository at that commit (git archive, once per run)
+  chains/<name>/
+    index.json               the chain's recorded files: repo path -> sha256, version
+    versions/<stem>/
+      manifest.json          name, version, parent (the version it changes), mode, setting,
+                             model, status, score, and every file with its sha256
+      instance.json          the version's instance file
+      rule/<stem>.yml
+      notes/<stem>.md
+      scripts/               the chain's scripts folder as this version left it
+      sims/configs/          the sweep's and the final run's sim configs
+      sims/sweep/            sweep.json, landscapes.json, final/ (the final run)
+      traces/<agent run>/    the transcripts of every attempt, also failed ones
+      state.json  pipeline.log  report.md
+  campaign/                  the campaign's state and logs
+  worktrees/ exports/ local_cluster/ locks/     working folders, not archived
 ```
 
-- A version folder is written once. Lineage is the parent link in its manifest.
-- The agent's view is still built by the export step, from the chain's ancestors: capped
-  notes, compact sweep tables, the rule files, no traces. It starts empty and copies in,
-  so another chain's files cannot be in it.
-- The sims run on `code/` plus the version's rule, not on a snapshot of an instance branch.
+### What replaces what
+
+| Git did | Now |
+|---|---|
+| Branch `policy-finder/<name>`, a sparse worktree | `worktrees/<name>`: a plain folder, the paths of `instance_paths` copied from `code/`, plus the chain's own files at their repo paths |
+| `git commit` of the rule, notes, configs, sweep | `run_store.record`: the files copied into `versions/<stem>/`, their hashes into the version's manifest and the chain's `index.json` |
+| `git status`, `git diff` since `start_commit` (the acceptance check) | `run_store.changed`: the working folder against `code/` and `index.json`; anything outside the version's write paths fails |
+| `git checkout HEAD -- path`, `reset --hard`, `clean` | `run_store.restore`: the path back to its recorded state (from `code/` or the version folders) |
+| `git archive <commit>` as the sims' snapshot | `code/` copied, the chain's recorded files laid over it; the snapshot's id is a hash of the code commit and those files |
+| Merging the base into the branch for a new version | Nothing: a run keeps one code commit |
+| `git show <branch>:<file>` in the re-evaluation | The version folders |
+
+- A finished version (scored or failed) is frozen: recording one of its files with other
+  content is refused. A running version may record its own files again, since a step redone
+  after a kill writes them again. The acceptance check fails any change to an earlier
+  version's files.
+- Lineage is `parent` in the version's manifest.
+- The agent's view is built by the export step as before, from the working folder.
+- `*.parquet` (the per-round data of the sims) is not archived unless `PF_ARCHIVE_PARQUET=1`:
+  a sweep's is hundreds of MB.
+- `run_store.py sync` uploads the manifest, `code/`, the chains' version folders and
+  `campaign/` to `$PF_S3_URI/<run name>/`; the pipeline calls it for a version when it is
+  scored or failed (a failed upload is logged, never a failed version), the campaign at its end.
 
 ## Steps
 
@@ -66,13 +94,23 @@ the archive, not the working copy.
 | 5 | Remove `run/archive` and `manager/archive` | done |
 | 6 | Remove the sim configs of the stacks not in use | done |
 | 7 | Remove unused training configs, baseline bundles and model options | open, needs the tests on Raven |
-| 8 | Run-folder storage layer in the pipeline, with tests | open |
+| 8 | Run-folder storage layer in the pipeline (`run_store.py`), with tests | done; not yet run on a cluster |
 | 9 | Smoke campaign on DAIS on the new layout | open |
 | 10 | Opus runs in the run-folder layout on S3 | open: they are on S3 in the old layout (`policy_finder/pf_runs/`), to be converted once step 8 fixes the layout |
 | 11 | Delete the remote branches (202 deleted, every tip checked against the bundle) | done |
 | 12 | Final run | open |
 
 ## Notes from the build
+
+- **Storage layer (step 8).** `scripts/policy_finder/run_store.py` holds init, new_chain,
+  record, changed, restore, archive_version and sync. A record's id is its snapshot's id.
+  A run keeps the code it started with; a job on a newer checkout warns and runs the run's
+  code, so new code needs a new `PF_RUNS`. `PF_BASE` only names the commit copied into
+  `code/`. A version is uploaded when it is scored or failed, the whole run (with
+  `campaign/`) at the end of a campaign.
+- **Not run on a cluster yet:** the Slurm scripts, `stages_selftest`, `export_check.sh`,
+  real uploads from DAIS, the locks on GPFS, snapshots inside Apptainer, `reevaluate.py` on a
+  real run. Step 9 is where these are checked.
 
 - **The agent image builds on the former proxy image.** `Dockerfile.opencode` starts from
   it, so both Dockerfiles stay, unchanged in content: the agent SIF on DAIS is pinned by

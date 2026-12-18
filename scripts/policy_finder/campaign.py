@@ -37,7 +37,10 @@ but an agent gets nothing from it: new_instance.sh and pipeline.py give the
 agent its own lineage only.
 
 State is `$PF_RUNS/campaign/<campaign>.json`: the members of each
-generation, written when its first version starts. `run` resumes a killed
+generation, written when its first version starts. The run folder
+(run_store.py) is made when the campaign starts, its settings go into the
+run's manifest, and at the end every version's folder is completed and, with
+PF_S3_URI set, the run is uploaded (run_store.sync). `run` resumes a killed
 campaign: scored and failed versions stay as they are, a version that
 stopped resumes where it stopped. A version that still has an error after
 error_retries stops the campaign (that is the environment, not the agent):
@@ -53,6 +56,7 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -63,6 +67,9 @@ from pathlib import Path
 import yaml
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import run_store  # noqa: E402
+
 DEFAULTS = {
     "n_fresh": 12, "generations": 6, "sobol_points": 256, "parallel": 12,
     "error_retries": 3, "retry_wait": 600, "setting": "exp2", "mode": "free",
@@ -70,8 +77,8 @@ DEFAULTS = {
 }
 #: A version's terminal statuses
 TERMINAL = ("scored", "failed")
-#: Seconds new_instance.sh may take to set a version up (git, the instance
-#: file) before it is killed and the campaign stops
+#: Seconds new_instance.sh may take to set a version up (the working folder,
+#: the instance file) before it is killed and the campaign stops
 SETUP_TIMEOUT = int(os.environ.get("PF_SETUP_TIMEOUT", "1800"))
 #: The settings and modes there are prompts for, and the parameter bounds,
 #: the same for every version (instance_settings.PARAMS)
@@ -292,11 +299,10 @@ class Campaign:
         """Run a command; its output appended to `out`. Returns the exit code.
 
         new_instance.sh runs one at a time until its version's instance file
-        is written (its git set-up: concurrent
-        `worktree add` and `sparse-checkout` collide on .git/config), then
-        goes on to its pipeline unlocked; a first version that a killed run
-        left half made (a branch or worktree, no instance file) is removed
-        first."""
+        is written (its set-up: the run folder's code on the first, a copy of
+        it into the working folder), then goes on to its pipeline unlocked; a
+        first version that a killed run left half made (a working folder, no
+        instance file) is removed first."""
         command = [str(a) for a in args]
         env = {**os.environ, **self.env()}
         with open(out, "a") as f:
@@ -350,42 +356,23 @@ class Campaign:
         return held()
 
     def discard_half_made(self, name, log):
-        """A first version with no instance file never ran: its worktree and
-        branch, if a killed new_instance.sh left them, are removed. A branch
-        with commits of its own (another run's, under another PF_RUNS: the
-        same campaign file, model and size; give a rerun its RUN_TAG) is
-        never removed: the campaign stops and names it."""
+        """A first version with no instance file never ran: its working
+        folder, if a killed new_instance.sh left one, is removed. A chain
+        that recorded versions in this run is never removed: the campaign
+        stops and names it."""
         if self.conf(name):
             return
-        main = HERE.parents[1]
-        wt, branch = self.wt_root / name, f"policy-finder/{name}"
-
-        def git(*args):
-            return subprocess.run(["git", "-C", str(main), *args], capture_output=True,
-                                  text=True)
-        if git("rev-parse", "--verify", "--quiet", branch).returncode == 0:
-            base = os.environ.get("PF_BASE") or "main"
-            own = git("rev-list", "--count", f"{base}..{branch}")
-            if own.returncode != 0 or own.stdout.strip() != "0":
-                raise CampaignError(
-                    f"{name}: branch {branch} exists with commits of its own"
-                    f" ({own.stdout.strip() or own.stderr.strip()} beyond {base}) but no"
-                    f" instance in {self.wt_root}: another run's? Give this run another"
-                    " prefix (RUN_TAG), or remove the branch by hand")
-        if wt.exists():
-            git("worktree", "unlock", str(wt))
-            removed = git("worktree", "remove", "--force", str(wt))
-            log.write(removed.stdout + removed.stderr)
-            if removed.returncode != 0:
-                raise CampaignError(f"{name}: cannot remove the half-made worktree {wt}: "
-                                    f"{removed.stderr.strip()}")
-        git("worktree", "prune")
-        if git("rev-parse", "--verify", "--quiet", branch).returncode == 0:
-            deleted = git("branch", "-D", branch)
-            if deleted.returncode != 0:
-                raise CampaignError(f"{name}: cannot delete the half-made branch {branch}: "
-                                    f"{deleted.stderr.strip()}")
-            self.log(f"{name}: removed a half-made first version (branch, worktree)")
+        wt = self.wt_root / name
+        versions = self.pf_runs / "chains" / name / "versions"
+        if versions.is_dir() and any(versions.iterdir()):
+            raise CampaignError(
+                f"{name}: {versions} holds recorded versions but {wt} has no instance"
+                " file: rebuild the working folder (run_store.new_chain) or give this"
+                " run another prefix (RUN_TAG)")
+        if os.path.lexists(wt):
+            shutil.rmtree(wt)
+            log.write(f"removed the half-made working folder {wt}\n")
+            self.log(f"{name}: removed a half-made first version (its working folder)")
 
     def start_command(self, name, version):
         """The command that starts (or resumes) `version` of lineage `name`."""
@@ -467,10 +454,44 @@ class Campaign:
         self.save()
         return members
 
+    def start_run(self):
+        """The run folder (run_store.init: its code, once) and this campaign's
+        settings, model and images in its manifest."""
+        try:
+            run_store.init(self.pf_runs, HERE.parents[1])
+            run_store.annotate(self.pf_runs, "campaigns", {self.path.stem: {
+                "file": str(self.path), "settings": self.settings,
+                "reasoning_effort": self.state.get("reasoning_effort"),
+                "tool_budget": self.state.get("tool_budget"),
+                "images": {key: os.environ[key] for key in (
+                    "SIM_SIF_SHA256", "AGENT_SIF_SHA256") if os.environ.get(key)}}})
+        except run_store.RunStoreError as e:
+            raise CampaignError(f"the run folder {self.pf_runs}: {e}") from None
+
+    def finish_run(self):
+        """Every version's folder completed (run_store.archive_version, also a
+        version whose pipeline died before it could), then, with PF_S3_URI
+        set, the run uploaded. Never fails the campaign."""
+        for generation in self.state["generations"]:
+            for m in generation["members"]:
+                name, stem = m["name"], stem_of(m["name"], m["version"])
+                if (self.wt_root / f"{stem}.state.json").exists():
+                    self.bookkeeping(lambda: run_store.archive_version(
+                        self.pf_runs, name, stem, wt=self.wt_root / name))
+        if os.environ.get("PF_S3_URI"):
+            run_store.sync(self.pf_runs, log=self.log)
+
     def run(self):
         total = 1 + self.settings["generations"]
         self.check_effort()
         self.save()
+        self.start_run()
+        try:
+            self._run(total)
+        finally:
+            self.finish_run()
+
+    def _run(self, total):
         self.log(f"{self.settings['n_fresh']} lineages, {total} generations, "
                  f"mode {self.settings['mode']}")
         if self.settings["mode"] == "single_idea":
