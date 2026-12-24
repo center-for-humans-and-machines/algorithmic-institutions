@@ -50,6 +50,9 @@ WT_ROOT="${PF_WORKTREE_ROOT:-$PF_RUNS/worktrees}"
 export PF_WORKTREE_ROOT="$WT_ROOT"
 WT="$WT_ROOT/$NAME"
 STORE="$(dirname "$0")/run_store.py"
+# run_store.py runs on the driver's python, as in new_instance.sh: the bare
+# python3 of a DAIS node is 3.6, which it does not support
+STORE_PY="${PF_PYTHON:-python3}"
 
 [[ -d "$WT" ]] || { echo "no working folder at $WT" >&2; exit 1; }
 
@@ -71,9 +74,7 @@ SWEEP_CONFIGS="configs/simulation/policy_finder/${STEM}_sweep"
 SWEEP="plots/simulation/policy_finder/${STEM}_sweep"
 # the working folder against the run's record: a listing that fails must not
 # read as "no changes"
-# (run_store.py with the driver's python, as new_instance.sh: a node's own
-# python3 may be 3.6, DAIS's, which cannot run it)
-changed="$("${PF_PYTHON:-python3}" "$STORE" changed "$PF_RUNS" "$NAME")" \
+changed="$("$STORE_PY" "$STORE" changed "$PF_RUNS" "$NAME")" \
     || { echo "FAIL: cannot list the changes in $WT" >&2; exit 1; }
 
 bad=0
@@ -117,7 +118,7 @@ if [[ "$COMMIT" == 1 ]]; then
     if [[ -n "$(find "$WT/$SCRIPTS" -type f 2>/dev/null)" ]]; then
         paths+=("$SCRIPTS")
     fi
-    record="$("${PF_PYTHON:-python3}" "$STORE" record "$PF_RUNS" "$NAME" "$STEM" "${paths[@]}")" \
+    record="$("$STORE_PY" "$STORE" record "$PF_RUNS" "$NAME" "$STEM" "${paths[@]}")" \
         || { echo "FAIL: cannot record $STEM's rule, notes and analysis" >&2; exit 1; }
     echo "recorded $STEM: rule, notes and analysis ($record)"
 fi
