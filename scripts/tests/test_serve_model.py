@@ -31,7 +31,7 @@ export -f apptainer taskset nvidia-smi
 """
 
 
-PROFILES = ["deepseek-v4.1-flash-1017", "glm-5.3", "hy4-fp8"]
+PROFILES = ["deepseek-v4.1-flash-1017", "glm-5.3", "hy4-fp8", "mistral-5-flash"]
 
 
 def serve(tmp_path, env, body, profile="glm-5.3"):

@@ -82,3 +82,24 @@ def test_hy4_efforts_are_its_chat_templates(effort, shown):
 def test_hy4_takes_no_other_effort(effort):
     code, _, err = resolve(effort, profile=HY4)
     assert code == 2 and "FATAL: reasoning effort" in err
+
+
+MISTRAL = DAIS / "model_profiles/mistral-5-flash.sh"
+
+
+@pytest.mark.parametrize("effort, shown", [(None, "high"), ("low", "low"),
+                                           ("high", "high"), ("max", "max")])
+def test_mistral_efforts_are_the_cards(effort, shown):
+    # mistral-common renders the request's effort into the model settings
+    code, (resolved, args, check), _ = resolve(effort, profile=MISTRAL)
+    assert code == 0 and resolved == shown
+    assert check == '"reasoning_effort": "%s"' % shown
+    # after the profile's own arguments (tokenizer mode, MTP, min_p)
+    assert args.startswith("--tokenizer-mode mistral --config-format mistral ")
+    assert args.endswith(' --default-chat-template-kwargs {"reasoning_effort":"%s"}' % shown)
+
+
+@pytest.mark.parametrize("effort", ["none", "medium", "xhigh", "50"])
+def test_mistral_takes_no_other_effort(effort):
+    code, _, err = resolve(effort, profile=MISTRAL)
+    assert code == 2 and "FATAL: reasoning effort" in err

@@ -47,7 +47,11 @@ def main():
             "required": ["path", "content"]}}}]
     kwargs = dict(args.default_chat_template_kwargs or {})
     effort = kwargs.pop("reasoning_effort", None)
-    if effort is not None:
+    if effort is not None and args.tokenizer_mode == "mistral":
+        # mistral-common takes the request's reasoning_effort itself, as the
+        # server passes it (no chat template)
+        kwargs["reasoning_effort"] = effort
+    elif effort is not None:
         kwargs.setdefault("thinking_effort", effort)
     messages = [{"role": "user", "content": "Write hello to a.txt."}]
     ids = tokenizer.apply_chat_template(messages, tools=tools, tokenize=True,
