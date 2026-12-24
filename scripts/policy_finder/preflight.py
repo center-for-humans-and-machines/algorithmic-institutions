@@ -144,6 +144,8 @@ def check_dais():
     hf, model, rev = (os.environ.get(v, "") for v in ("HF_HOME", "MODEL", "MODEL_REV"))
     snap = Path(hf, "hub", "models--" + model.replace("/", "--"), "snapshots", rev)
     index = snap / "model.safetensors.index.json"
+    if not index.is_file():  # a checkpoint in Mistral's own format
+        index = snap / "consolidated.safetensors.index.json"
     if not (hf and model and rev) or not index.is_file():
         report("FAIL", f"no weights of {model!r} at revision {rev!r} under {hf!r}",
                "download them with HF_HOME set (docs/reports/dais_open_weight_setup.md)")
