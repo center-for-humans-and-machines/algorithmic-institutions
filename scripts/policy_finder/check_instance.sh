@@ -71,7 +71,9 @@ SWEEP_CONFIGS="configs/simulation/policy_finder/${STEM}_sweep"
 SWEEP="plots/simulation/policy_finder/${STEM}_sweep"
 # the working folder against the run's record: a listing that fails must not
 # read as "no changes"
-changed="$(python3 "$STORE" changed "$PF_RUNS" "$NAME")" \
+# (run_store.py with the driver's python, as new_instance.sh: a node's own
+# python3 may be 3.6, DAIS's, which cannot run it)
+changed="$("${PF_PYTHON:-python3}" "$STORE" changed "$PF_RUNS" "$NAME")" \
     || { echo "FAIL: cannot list the changes in $WT" >&2; exit 1; }
 
 bad=0
@@ -115,7 +117,7 @@ if [[ "$COMMIT" == 1 ]]; then
     if [[ -n "$(find "$WT/$SCRIPTS" -type f 2>/dev/null)" ]]; then
         paths+=("$SCRIPTS")
     fi
-    record="$(python3 "$STORE" record "$PF_RUNS" "$NAME" "$STEM" "${paths[@]}")" \
+    record="$("${PF_PYTHON:-python3}" "$STORE" record "$PF_RUNS" "$NAME" "$STEM" "${paths[@]}")" \
         || { echo "FAIL: cannot record $STEM's rule, notes and analysis" >&2; exit 1; }
     echo "recorded $STEM: rule, notes and analysis ($record)"
 fi
