@@ -46,8 +46,9 @@ def main():
             "path": {"type": "string"}, "content": {"type": "string"}},
             "required": ["path", "content"]}}}]
     kwargs = dict(args.default_chat_template_kwargs or {})
+    mistral = args.tokenizer_mode == "mistral"
     effort = kwargs.pop("reasoning_effort", None)
-    if effort is not None and args.tokenizer_mode == "mistral":
+    if effort is not None and mistral:
         # mistral-common takes the request's reasoning_effort itself, as the
         # server passes it (no chat template)
         kwargs["reasoning_effort"] = effort
@@ -74,11 +75,18 @@ def main():
             "arguments": json.dumps({"path": "a.txt", "content": "hello"})}}
         before = tokenizer.decode(tokenizer.apply_chat_template(
             messages, tools=tools, tokenize=True, **kwargs))
+        # mistral-common renders no chat that ends with the assistant: the
+        # tool's result follows, and the call is what precedes the end of
+        # the assistant's turn
+        result_turn = [{"role": "tool", "tool_call_id": "call_0",
+                        "name": "write_file", "content": "ok"}] if mistral else []
         after = tokenizer.decode(tokenizer.apply_chat_template(
             messages + [{"role": "assistant", "content": "",
-                         "reasoning_content": "", "tool_calls": [call]}],
+                         "reasoning_content": "", "tool_calls": [call]}] + result_turn,
             tools=tools, tokenize=True, **kwargs))
         output = after[len(before):] if after.startswith(before) else after
+        if mistral:
+            output = output.split("</s>")[0]
         parser_cls = ToolParserManager.get_tool_parser(args.tool_call_parser)
         request = ChatCompletionRequest(model=model, messages=messages, tools=tools)
         tool_parser = parser_cls(tokenizer)
