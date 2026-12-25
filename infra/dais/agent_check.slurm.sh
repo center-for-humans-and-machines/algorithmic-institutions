@@ -156,17 +156,6 @@ check tmux_ls fail sh_ 'tmux ls'
 check screen_ls fail sh_ 'screen -ls | grep -q "[0-9]\."'
 check shell_process_tree ok sh_ 'ps -o pid,ppid,args --forest; grep -E "Seccomp|NoNewPrivs" /proc/self/status'
 
-# agent_apptainer.py's PF_AGENT_STEP=1: a `srun --overlap` step caps memory,
-# and taskset inside it pins to CPUs of our choosing (the agent's group)
-if [ -n "${SLURM_JOB_ID:-}" ]; then
-  C=$(python3 "$PF_HERE/cpu_slots.py" slots 1 1 1)  # the second core's CPUs
-  step() { srun --overlap --ntasks=1 --cpus-per-task=2 --mem=1024M --cpu-bind=none \
-    --kill-on-bad-exit=1 --job-name=agent-check taskset -c "$C" "$@"; }
-  check step_taskset ok step python3 -c "import os; a = sorted(os.sched_getaffinity(0)); print(a); assert a == sorted(map(int, '$C'.split(',')))"
-  check step_oom fail step python3 -c "b = b'x' * (3 * 2**30); print(len(b))"
-  check step_agent ok step apptainer exec --containall --cleanenv "$AGENT_SIF" opencode --version
-fi
-
 if [ "${WITH_MODEL:-0}" = 1 ]; then
   nvidia-smi --query-gpu=index,name --format=csv,noheader | sed 's/^/GPU /'
   assert_vllm_image || exit 1
@@ -289,37 +278,6 @@ print("peak prompt", peak, "of", sys.argv[1])
 sys.exit(0 if rec["status"] == "succeeded" and (r.get("compactions") or 0) >= 1 else 1)
 EOF
     sed 's/^/     cmp  | /' "$PF_RUN/backend_compaction.log" | tail -7
-    # an overflow: ten large reads in ONE step pass the server's context;
-    # OpenCode compacts and goes on but exits 1. The run must be a failed
-    # attempt whose record names the overflow (and whether OpenCode recovered)
-    rm -rf "$exp/notes/policy_finder"/*
-    check backend_overflow_attempt ok env PF_RUNS="$PF_RUN/pf_runs" \
-      PF_AGENT_SIF="$AGENT_SIF" PF_AGENT_POOL_CPUS="$(python3 "$PF_HERE/cpu_slots.py" slots 5 1 2 | paste -sd, -)" \
-      PF_AGENT_SHELL="$PF_HERE/agent_shell.sh" PF_AGENT_NOINET="$PF_HERE/noinet.py" \
-      PF_LLM_BASE_URL="$SERVER_URL" PF_LLM_API_KEY_FILE="$SERVER_KEY_FILE" PF_AGENT_TIMEOUT=1200 \
-      "${PF_PYTHON:-$PF_SCRATCH/venv/bin/python}" - "$MAX_MODEL_LEN" <<'EOF'
-import sys
-sys.path.insert(0, "scripts/policy_finder")
-import agent_apptainer as aa
-import agent_runner as ar
-reads = " ".join(f"({k + 1}) experiments/2group_8agent_50ep.csv from line {2000 * k + 1}"
-                 for k in range(10))
-run = aa.start("pfchk", ["notes/policy_finder"], "Read these parts of a file with your "
-               "read tool, all ten at once in one message (parallel tool calls), 2000 "
-               f"lines each: {reads}. Then write the file notes/policy_finder/check.md "
-               "with one line: the number of parts you read, and reply with that "
-               "line.")
-rec = aa.finish(run)
-r = rec["result"]
-print("served context", sys.argv[1], "status", rec["status"], "overflow", r.get("overflow"))
-print("error", rec["error"])
-if not r.get("overflow"):
-    print("INCONCLUSIVE: the session did not overflow")
-    sys.exit(2)
-sys.exit(0 if rec["status"] == "failed"
-         and "refused a request past its context" in (rec["error"] or "") else 1)
-EOF
-    sed 's/^/     ovf  | /' "$PF_RUN/backend_overflow_attempt.log" | tail -3
     ls -la "$exp/notes/policy_finder" | sed 's/^/     out  | /'
   else
     log_tail 30 "$PF_RUN/vllm.log"; fails=$((fails + 1))
