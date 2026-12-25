@@ -94,17 +94,20 @@ Run by Claude without further input, in three steps. The state of the jobs is in
    (identical, 2026-12-25), then `restructure` merged into `main`.
 2. **Cross-model round**, the same design for DeepSeek-V4.1-Flash, GLM-5.3 and Mistral 5
    Flash: 10 chains of 10 changes and 20 zero-shot rules per experiment, each re-evaluated
-   on common seeds. All three are reported. Hy4 is left out (about ten times slower);
-   Kimi K3.1 Pro stays parked.
+   on common seeds. All three are reported. Hy4 (about ten times slower) is the
+   replacement if Mistral fails; Kimi K3.1 Pro stays parked.
 3. **Extended run** on one model, on fresh chains: 20 chains of 20 changes and 20 zero-shot
    rules per experiment, re-evaluated.
 
-**The model of the extended run:** Mistral 5 Flash if it roughly matches DeepSeek in step 2
-(re-evaluated median chain, both experiments, judged by eye) and holds up under load (the
-load test passes, its step 2 campaigns end without model-server failures); otherwise
-DeepSeek. The reasons for preferring Mistral are outside ones: the setup was developed on
-DeepSeek, Mistral needs half the hardware, and it is a European model. It is "the model of
-the extended analysis", not "the best model".
+**The model of the extended run** (Levin, 2026-12-25, replacing an earlier rule that
+preferred Mistral): DeepSeek-V4.1-Flash by default, as the model that costs least to run
+here, unless another model of step 2 is clearly superior (re-evaluated median chain, judged
+by eye). It is "the model of the extended analysis", not "the best model"; all models of
+step 2 are reported.
+
+**If Mistral does not hold up** (the load test or its step 2 campaigns fail on the model
+server and 12 hours of debugging do not fix it): it is dropped, and Hy4 takes its place in
+step 2.
 
 ## Steps
 
