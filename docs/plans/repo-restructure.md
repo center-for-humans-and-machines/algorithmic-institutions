@@ -83,6 +83,29 @@ holds the code only: no instance branches, no worktrees, no commits by the pipel
   `campaign/` to `$PF_S3_URI/<run name>/`; the pipeline calls it for a version when it is
   scored or failed (a failed upload is logged, never a failed version), the campaign at its end.
 
+## The final runs (decided 2026-12-25, Levin)
+
+Run by Claude without further input, in three steps. The state of the jobs is in
+`docs/plans/final-runs-state.md`.
+
+1. **Gates.** Smoke stage per model (DeepSeek and Mistral passed on 2026-12-25; GLM-5.3),
+   the resume stage (DeepSeek), a load test of Mistral at 40 sessions at once, a
+   re-evaluation of a smoke run, the prompt check against the manuscript's Prompts tab
+   (identical, 2026-12-25), then `restructure` merged into `main`.
+2. **Cross-model round**, the same design for DeepSeek-V4.1-Flash, GLM-5.3 and Mistral 5
+   Flash: 10 chains of 10 changes and 20 zero-shot rules per experiment, each re-evaluated
+   on common seeds. All three are reported. Hy4 is left out (about ten times slower);
+   Kimi K3.1 Pro stays parked.
+3. **Extended run** on one model, on fresh chains: 20 chains of 20 changes and 20 zero-shot
+   rules per experiment, re-evaluated.
+
+**The model of the extended run:** Mistral 5 Flash if it roughly matches DeepSeek in step 2
+(re-evaluated median chain, both experiments, judged by eye) and holds up under load (the
+load test passes, its step 2 campaigns end without model-server failures); otherwise
+DeepSeek. The reasons for preferring Mistral are outside ones: the setup was developed on
+DeepSeek, Mistral needs half the hardware, and it is a European model. It is "the model of
+the extended analysis", not "the best model".
+
 ## Steps
 
 | # | Step | State |
