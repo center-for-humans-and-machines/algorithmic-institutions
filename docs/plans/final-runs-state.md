@@ -19,13 +19,18 @@ rule: `docs/plans/repo-restructure.md`, "The final runs".
 | Resume stage, DeepSeek | 1187096 | dsv41-resume-2026-12-25 | running |
 | GLM-5.3 smoke | 1187298 | glm53-smoke-2026-12-25 | running |
 | Mistral load test (40 sessions; stages file `$S/stages/load40.txt`) | 1187299 | mistral5-load40-2026-12-25 | running |
-| Re-evaluation of the DeepSeek smoke run | 1187300, 1187301 | dsv41-smoke-2026-12-25/reevaluate | completed, output not yet read |
+| Re-evaluation of the DeepSeek smoke run | 1187300, 1187301 | dsv41-smoke-2026-12-25/reevaluate | passed (summaries and reference scores written) |
+| Agent check after its trim (Mistral, 4 B200, `WITH_MODEL=1`), not a gate | 1187532 | | queued |
 | `restructure` merged into `main` (PR #264) | | | open |
 
 ## Step 2 (cross-model round)
 
-Not submitted.
+Not submitted. Models: DeepSeek, GLM-5.3, Mistral; Hy4 in place of Mistral if the load test
+fails and 12 hours of debugging do not fix it. Two jobs per model with a run folder each
+(one-change `PF_CHAINS=10,PF_CHANGES=10`, 20 slots; zero-shot `PF_CHAINS=20`, 40 slots),
+from `main` after the merge; re-evaluation jobs chained with `--dependency=afterany`.
 
 ## Step 3 (extended run)
 
-Not submitted.
+Not submitted. DeepSeek unless another model is clearly superior in step 2; 20 x 20 and
+20 zero-shot rules per experiment, its own `RUN_TAG` and run folders.
