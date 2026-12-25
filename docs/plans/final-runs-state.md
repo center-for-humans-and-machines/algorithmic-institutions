@@ -18,9 +18,9 @@ rule: `docs/plans/repo-restructure.md`, "The final runs".
 | Prompt check | | | identical (commit 50e2ce58) |
 | Resume stage, DeepSeek | 1187096 | dsv41-resume-2026-12-25 | running |
 | GLM-5.3 smoke | 1187298 | glm53-smoke-2026-12-25 | running |
-| Mistral load test (40 sessions; stages file `$S/stages/load40.txt`) | 1187299 | mistral5-load40-2026-12-25 | running |
+| Mistral load test (40 sessions; stages file `$S/stages/load40.txt`) | 1187299 | mistral5-load40-2026-12-25 | passed: 20 of 20 agent versions scored per experiment, up to 34 requests running at once, 1,623 requests finished `stop`, none `error`; agent runs 161 to 375 s |
 | Re-evaluation of the DeepSeek smoke run | 1187300, 1187301 | dsv41-smoke-2026-12-25/reevaluate | passed (summaries and reference scores written) |
-| Agent check after its trim (Mistral, 4 B200, `WITH_MODEL=1`), not a gate | 1187532 | | queued |
+| Agent check after its trim (Mistral, 4 B200, `WITH_MODEL=1`), not a gate | 1187532 | | passed, 0 failures |
 | `restructure` merged into `main` (PR #264) | | | open |
 
 ## Step 2 (cross-model round)
