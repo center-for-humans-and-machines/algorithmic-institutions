@@ -33,12 +33,12 @@ resubmitted unchanged, and its re-evaluation jobs submitted again after it.
 
 | Model | Mode | Campaign job | Run folder | Re-evaluation (exp2, exp1) | State |
 |---|---|---|---|---|---|
-| DeepSeek | one-change | 1188305 | dsv41-oc10x10-2026-12-25 | 1188306, 1188307 | pending |
-| DeepSeek | zero-shot | 1188308 | dsv41-zs20-2026-12-25 | 1188309, 1188310 | pending |
-| GLM-5.3 | one-change | 1188311 | glm53-oc10x10-2026-12-25 | 1188312, 1188313 | pending |
-| GLM-5.3 | zero-shot | 1188314 | glm53-zs20-2026-12-25 | 1188315, 1188316 | pending |
-| Mistral | one-change | 1188317 | mistral5-oc10x10-2026-12-25 | 1188318, 1188319 | pending |
-| Mistral | zero-shot | 1188320 | mistral5-zs20-2026-12-25 | 1188321, 1188322 | pending |
+| DeepSeek | one-change | 1188305 | dsv41-oc10x10-2026-12-25 | 1188306, 1188307 | running since 2026-12-25 |
+| DeepSeek | zero-shot | 1188308 | dsv41-zs20-2026-12-25 | 1188309, 1188310 | done in 1 h 19 min, 20 of 20 scored per experiment; re-evaluated best rule: exp2 67.75 (se 0.28), exp1 648.04 (se 0.20) |
+| GLM-5.3 | one-change | 1188311 | glm53-oc10x10-2026-12-25 | 1188312, 1188313 | running since 2026-12-25 |
+| GLM-5.3 | zero-shot | 1188314 | glm53-zs20-2026-12-25 | 1188315, 1188316 | running since 2026-12-25 |
+| Mistral | one-change | 1188317 | mistral5-oc10x10-2026-12-25 | 1188318, 1188319 | running since 2026-12-25 |
+| Mistral | zero-shot | 1188320 | mistral5-zs20-2026-12-25 | 1188321, 1188322 | running since 2026-12-25 |
 
 Hy4 takes Mistral's place only if Mistral's campaigns fail on the model server and 12 hours
 of debugging do not fix it.
