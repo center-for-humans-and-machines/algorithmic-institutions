@@ -207,6 +207,10 @@ if [ "${WITH_MODEL:-0}" = 1 ]; then
     mkdir -p "$exp"
     (cd "$PF_REPO" && tar --exclude=.git -cf - src docs experiments configs) | tar -xf - -C "$exp"
     cp -r "$PF_RUN/oc" "$exp/.opencode"
+    # the tool budget's plugin, as export_instance puts it into an export: the
+    # runner fails a session whose plugin did not load
+    mkdir -p "$exp/.opencode/plugins"
+    cp "$PF_REPO/scripts/policy_finder/opencode_plugins/tool-budget.js" "$exp/.opencode/plugins/"
     mkdir -p "$exp/notes/policy_finder"
     check backend_run ok env PF_RUNS="$PF_RUN/pf_runs" \
       PF_AGENT_SIF="$AGENT_SIF" PF_AGENT_POOL_CPUS="$(python3 "$PF_HERE/cpu_slots.py" slots 5 1 2 | paste -sd, -)" \

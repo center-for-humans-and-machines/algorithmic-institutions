@@ -16,10 +16,11 @@ import export_instance as ex  # noqa: E402
 PROFILES = sorted((ROOT / "infra/dais/model_profiles").glob("*.sh"))
 
 
-def test_the_profiles_are_the_three_models():
+def test_the_profiles_are_the_four_models():
     assert [p.stem for p in PROFILES] == ["deepseek-v4.1-flash-1017", "glm-5.3",
-                                          "hy4-fp8"]
+                                          "hy4-fp8", "mistral-5-flash"]
     assert sorted(ex.LOCAL_MODELS) == ["deepseek-ai/DeepSeek-V4.1-Flash-1017",
+                                       "mistralai/NemoChonk-Flash-422B-A24B-Preview",
                                        "tencent/Hy4-FP8", "zai-org/GLM-5.3"]
 KEYS = ["MODEL", "MODEL_REV", "VLLM_SIF", "EXPECT_VLLM_TAG", "TOOL_PARSER",
         "REASONING_PARSER", "MAX_MODEL_LEN", "MOE_BACKEND", "SERVER_GPUS",

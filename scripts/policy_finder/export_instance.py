@@ -248,6 +248,17 @@ LOCAL_MODELS = {
         "options": {"temperature": 0.9, "top_p": 1.0},
         "limit": {"context": 294912, "output": 65536},
     },
+    # huggingface.co/mistralai/NemoChonk-Flash-422B-A24B-Preview (Mistral 5
+    # Flash Preview, revision 5941d164), "Recommended sampling": temperature
+    # 1.0, top_p 1.0 and min_p 0.005; min_p is the server's default
+    # (infra/dais/model_profiles/mistral-5-flash.sh), as are the effort (low,
+    # high or max; the profile's default high) and the context (262,144). The
+    # card gives no output limit; 65,536 per step is ours, as for GLM-5.3:
+    # OpenCode compacts at 262,144 - 65,536 - 65,536 = 131,072 tokens.
+    "mistralai/NemoChonk-Flash-422B-A24B-Preview": {
+        "options": {"temperature": 1.0, "top_p": 1.0},
+        "limit": {"context": 262144, "output": 65536},
+    },
 }
 #: Tokens OpenCode keeps free before it compacts (its `compaction.reserved`),
 #: beyond the output limit: room for the tool results one step adds (one
