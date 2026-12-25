@@ -21,14 +21,27 @@ rule: `docs/plans/repo-restructure.md`, "The final runs".
 | Mistral load test (40 sessions; stages file `$S/stages/load40.txt`) | 1187299 | mistral5-load40-2026-12-25 | passed: 20 of 20 agent versions scored per experiment, up to 34 requests running at once, 1,623 requests finished `stop`, none `error`; agent runs 161 to 375 s |
 | Re-evaluation of the DeepSeek smoke run | 1187300, 1187301 | dsv41-smoke-2026-12-25/reevaluate | passed (summaries and reference scores written) |
 | Agent check after its trim (Mistral, 4 B200, `WITH_MODEL=1`), not a gate | 1187532 | | passed, 0 failures |
-| `restructure` merged into `main` (PR #264) | | | merged 2026-12-25, all gates passed |
+| `restructure` merged into `main` (PR #264) | | | open: all gates passed, but the token of this session cannot merge a pull request (403); Levin merges. Step 2 runs from the head of the pull request, whose tree is the one the merge gives |
 
 ## Step 2 (cross-model round)
 
-Not submitted. Models: DeepSeek, GLM-5.3, Mistral; Hy4 in place of Mistral if the load test
-fails and 12 hours of debugging do not fix it. Two jobs per model with a run folder each
-(one-change `PF_CHAINS=10,PF_CHANGES=10`, 20 slots; zero-shot `PF_CHAINS=20`, 40 slots),
-from `main` after the merge; re-evaluation jobs chained with `--dependency=afterany`.
+Submitted 2026-12-25 from commit `0414d8d6` (head of #264), 24 h limit, one node each.
+One-change: `PF_CHAINS=10,PF_CHANGES=10`, 20 slots. Zero-shot: `PF_CHAINS=20`, 40 slots.
+Re-evaluation jobs (`--slices` 15 for exp2, 45 for exp1, seed 100000) wait with
+`--dependency=afterany` on their campaign job. A campaign job cut by its limit is
+resubmitted unchanged, and its re-evaluation jobs submitted again after it.
+
+| Model | Mode | Campaign job | Run folder | Re-evaluation (exp2, exp1) | State |
+|---|---|---|---|---|---|
+| DeepSeek | one-change | 1188305 | dsv41-oc10x10-2026-12-25 | 1188306, 1188307 | pending |
+| DeepSeek | zero-shot | 1188308 | dsv41-zs20-2026-12-25 | 1188309, 1188310 | pending |
+| GLM-5.3 | one-change | 1188311 | glm53-oc10x10-2026-12-25 | 1188312, 1188313 | pending |
+| GLM-5.3 | zero-shot | 1188314 | glm53-zs20-2026-12-25 | 1188315, 1188316 | pending |
+| Mistral | one-change | 1188317 | mistral5-oc10x10-2026-12-25 | 1188318, 1188319 | pending |
+| Mistral | zero-shot | 1188320 | mistral5-zs20-2026-12-25 | 1188321, 1188322 | pending |
+
+Hy4 takes Mistral's place only if Mistral's campaigns fail on the model server and 12 hours
+of debugging do not fix it.
 
 ## Step 3 (extended run)
 
