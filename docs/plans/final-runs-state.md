@@ -69,6 +69,13 @@ its re-evaluation submitted again.
 
 | Run | Campaign job | Run folder | Re-evaluation | State |
 |---|---|---|---|---|
-| One-change exp2, 20 x 20 | 1194509 | glm53-ext-oc20x20-exp2-2026-12-26 | 1194510 | pending |
-| One-change exp1, 20 x 20 | 1194511 | glm53-ext-oc20x20-exp1-2026-12-26 | 1194512 | pending |
-| Zero-shot, 20 rules per experiment | 1194513 | glm53-ext-zs20-2026-12-26 | 1194514 (exp2), 1194515 (exp1) | pending |
+| One-change exp2, 20 x 20 | 1194509 | glm53-ext-oc20x20-exp2-2026-12-26 | 1194510 | done in 14 h 54 min, 420 of 420 versions scored; re-evaluated |
+| One-change exp1, 20 x 20 | 1194511 | glm53-ext-oc20x20-exp1-2026-12-26 | 1194512 | running since 03:18 on 2026-12-26; 19 chains done, chain 5 at version 8 of 21 (see below) |
+| Zero-shot, 20 rules per experiment | 1194513 | glm53-ext-zs20-2026-12-26 | 1194514 (exp2), 1194515 (exp1) | done in 2 h 38 min, 20 of 20 scored per experiment; re-evaluated |
+
+Chain 5 of exp1 (`pfoc-exp1-glm53-high-ext-5`) is slow by the agent's own doing: since
+version 4 its agent fits a response model of its own and runs long simulations with it, and
+nearly every run ends at the 80-minute limit (three attempts per version, so about 4 hours
+each; versions 4 to 6 failed, version 7 scored). The server is not the cause (it is nearly
+idle). Plan: the job runs to its 24 h limit, the re-evaluation then runs on what exists, the
+job is resubmitted for the rest of chain 5, and the re-evaluation is run again at the end.
