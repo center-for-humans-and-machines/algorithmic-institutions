@@ -33,13 +33,21 @@ resubmitted unchanged, and its re-evaluation jobs submitted again after it.
 
 | Model | Mode | Campaign job | Run folder | Re-evaluation (exp2, exp1) | State |
 |---|---|---|---|---|---|
-| DeepSeek | one-change | 1188305 | dsv41-oc10x10-2026-12-25 | 1188306, 1188307 | running since 2026-12-25 |
+| DeepSeek | one-change | 1188305 | dsv41-oc10x10-2026-12-25 | 1188306, 1188307 | done in 6 h 4 min, 110 of 110 versions per experiment; re-evaluated |
 | DeepSeek | zero-shot | 1188308 | dsv41-zs20-2026-12-25 | 1188309, 1188310 | done in 1 h 19 min, 20 of 20 scored per experiment; re-evaluated best rule: exp2 67.75 (se 0.28), exp1 648.04 (se 0.20) |
-| GLM-5.3 | one-change | 1188311 | glm53-oc10x10-2026-12-25 | 1188312, 1188313 | running since 2026-12-25 |
+| GLM-5.3 | one-change | 1188311 | glm53-oc10x10-2026-12-25 | 1188312, 1188313 | campaign done in 8 h 12 min, 110 of 110 versions per experiment, 7 agent runs at the time limit; re-evaluation pending |
 | GLM-5.3 | zero-shot | 1188314 | glm53-zs20-2026-12-25 | 1188315, 1188316 | done in 4 h 23 min, but not used: with 40 sessions at once the server was too slow, 68 of 103 agent runs ended at the 80-minute limit, and 4 of 40 rules failed after three attempts (36 scored). Rerun below |
-| GLM-5.3 | zero-shot, rerun with 20 slots (`RUN_TAG=s20`) | 1192006 | glm53-zs20-s20-2026-12-25 | 1192007, 1192008 | pending |
+| GLM-5.3 | zero-shot, rerun with 20 slots (`RUN_TAG=s20`) | 1192006 | glm53-zs20-s20-2026-12-25 | 1192007, 1192008 | campaign done in 2 h 56 min, 20 of 20 scored per experiment, 4 agent runs at the time limit; re-evaluation pending |
 | Mistral | one-change | 1188317 | mistral5-oc10x10-2026-12-25 | 1188318, 1188319 | done in 1 h 44 min, 110 of 110 versions finished per experiment; re-evaluated |
 | Mistral | zero-shot | 1188320 | mistral5-zs20-2026-12-25 | 1188321, 1188322 | done in 1 h 16 min, 20 of 20 scored per experiment; re-evaluated |
+
+Re-evaluated scores so far (2026-12-26; the last version of each chain, and all zero-shot rules):
+
+| Model | exp2 one-change, median (min to max) | exp1 one-change | exp2 zero-shot | exp1 zero-shot |
+|---|---|---|---|---|
+| DeepSeek | 64.46 (60.87 to 69.45) | 649.42 (634.59 to 651.47) | 61.49 (59.93 to 67.75) | 638.37 (588.21 to 648.85) |
+| Mistral | 65.19 (61.91 to 70.59) | 648.35 (629.43 to 651.80) | 62.69 (60.30 to 66.36) | 641.80 (588.21 to 649.04) |
+| GLM-5.3 | pending | pending | pending | pending |
 
 Hy4 takes Mistral's place only if Mistral's campaigns fail on the model server and 12 hours
 of debugging do not fix it.
