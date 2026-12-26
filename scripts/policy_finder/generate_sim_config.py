@@ -8,8 +8,8 @@ parameters come from TEMPLATE (Levin's stack, the #226 run 1 reference sim);
 the seed, the episodes per point and the output paths are set here.
 
 `--n-parts N` splits the design into N contiguous parts, one sim config each
-(`<rule>_sweep_p<k>of<N>`), to submit as N sims: a sim job has 16 GB of RAM
-for its per-round frame. Point names stay global; part k's seed starts after
+(`<rule>_sweep_p<k>of<N>`), to run as N sims (local_cluster.sweep_parts
+chooses N). Point names stay global; part k's seed starts after
 the batches of the parts before it, so no batch seed repeats across parts.
 scripts/policy_finder/merge_sweeps.py then joins the parts' sweep.json.
 
@@ -47,7 +47,6 @@ import argparse
 import json
 import math
 import sys
-import zlib
 from pathlib import Path
 
 import yaml
@@ -63,33 +62,9 @@ TEMPLATE = Path(
 ANCHOR = "ah"
 #: The games the policy finder runs on (manager/rule.py SETTINGS): the sim a
 #: sweep is built from, the manager its points play (None: each point plays
-#: the clones alone), its score, and overrides of the template's sim keys.
-#: `opponents` (instead of an anchor): a file of governors under opaque keys
-#: (key -> name, manager); each point plays every one in both seats (group 0
-#: and group 1), the score is the mean over the opponents of its pool there.
+#: the clones alone), and overrides of the template's sim keys (its score).
 SETTINGS = {
     "exp2": {"template": TEMPLATE, "anchor": ANCHOR, "overrides": {}},
-    "exp2_multi": {
-        "template": TEMPLATE,
-        "anchor": None,
-        "opponents": Path("configs/simulation/opponents/exp2_multi.yml"),
-        "overrides": {"sweep_metric": "pool_vs_opponents"},
-    },
-    # experiment 2 scored by the rule's group's lead in pool over `ah`'s, in
-    # the same game, both seats (docs/plans/archive/policy-finder-pool-difference.md).
-    # `common_games`: every point of a sim plays the same games, and each
-    # version's sweep and final get their own seeds (version_seed);
-    # `baseline`: a template manager every final also plays, on the same
-    # games, so each final point's gain over it is paired game by game
-    # (docs/plans/policy-finder-common-games.md)
-    "exp2_diff": {
-        "template": TEMPLATE,
-        "anchor": None,
-        "opponents": Path("configs/simulation/opponents/exp2_diff.yml"),
-        "overrides": {"sweep_metric": "pool_diff_vs_opponents"},
-        "common_games": True,
-        "baseline": "zero",
-    },
     "exp1": {
         "template": Path("configs/simulation/manager_testing/29_EXP1_reference.yml"),
         "anchor": None,
@@ -109,41 +84,6 @@ FINAL_DIR = "final"
 FINAL_TOP = 5
 CONFIG_DIR = Path("configs/simulation/policy_finder")
 OUTPUT_DIR = Path("plots/simulation/policy_finder")
-
-
-def opponents(setting):
-    """The setting's governors under their opaque keys, {key: manager config}
-    in key order; {} for a setting without them."""
-    path = SETTINGS[setting or SETTING].get("opponents")
-    if path is None:
-        return {}
-    with open(ROOT / path) as f:
-        entries = yaml.safe_load(f)
-    return {key: entries[key]["manager"] for key in sorted(entries)}
-
-
-def pairings_per_point(setting):
-    """Pairings each design point plays: one per opponent and seat, else one."""
-    return 2 * len(opponents(setting)) or 1
-
-
-def version_seed(stem, kind):
-    """A setting with `common_games`: the seed of a version's sweep or final,
-    from its name, so no two versions (or a version's sweep and final) play
-    the same games. Clear of the fixed seeds (42, 1000, 8000, the head-to-heads'
-    20000-31000 and their batches)."""
-    return 1_000_000 + zlib.crc32(f"{stem}/{kind}".encode()) % 9_000_000
-
-
-def common_batches(per_pairing, pairings, largest):
-    """`common_games`: (episode_batch_size, seed_cycle) so that every point's
-    games fill whole batches of their own, seeded alike: the point's games in
-    one batch if they fit, else one pairing's per batch (or an equal part of
-    it), the cycle being the batches per point."""
-    if per_pairing * pairings <= largest:
-        return per_pairing * pairings, 1
-    size = max(d for d in range(1, min(per_pairing, largest) + 1) if per_pairing % d == 0)
-    return size, pairings * per_pairing // size
 
 
 class _Flow(dict):
@@ -178,7 +118,6 @@ def build_sim_config(
     names=None,
     output=None,
     setting=None,
-    baseline=False,
 ):
     """The sweep's sim config, as a dict: the setting's template with the
     design's managers (SETTINGS; default exp2, TEMPLATE against ANCHOR).
@@ -186,8 +125,7 @@ def build_sim_config(
     `design` is the points of this sim, the first of them point `start` of
     the whole design; `suffix` tells a part's output and figure name apart.
     `names` replaces the points' names `<rule>_s<index>`, `output` the
-    output dir `<rule>_sweep<suffix>` (under OUTPUT_DIR). `baseline` adds
-    the setting's baseline manager, played like one more point after them.
+    output dir `<rule>_sweep<suffix>` (under OUTPUT_DIR).
     """
     rule_path = Path(rule_path).resolve()
     name = rule_path.stem
@@ -203,10 +141,8 @@ def build_sim_config(
     anchor = spec["anchor"]
     with open(ROOT / spec["template"]) as f:
         template = yaml.safe_load(f)
-    rivals = opponents(setting)
 
     managers = {anchor: template["managers"][anchor]} if anchor else {}
-    managers.update(rivals)
     pairings = []
     if names is None:
         names = [f"{name}_s{i:03d}" for i in range(start, start + len(design))]
@@ -222,20 +158,6 @@ def build_sim_config(
             pairings.append(
                 _Flow(name=f"{manager}_vs_{anchor}", group_0=manager, group_1=anchor)
             )
-        for other in rivals:  # both seats against each opponent
-            pairings.append(
-                _Flow(name=f"{manager}_vs_{other}", group_0=manager, group_1=other)
-            )
-            pairings.append(
-                _Flow(name=f"{other}_vs_{manager}", group_0=other, group_1=manager)
-            )
-
-    if baseline:
-        base = spec["baseline"]
-        managers[base] = template["managers"][base]
-        for other in rivals:
-            pairings.append(_Flow(name=f"{base}_vs_{other}", group_0=base, group_1=other))
-            pairings.append(_Flow(name=f"{other}_vs_{base}", group_0=other, group_1=base))
 
     # TEMPLATE's keys in its order, the sweep's own values where it has them
     own = {
@@ -248,14 +170,6 @@ def build_sim_config(
     }
     if pairings:
         own["pairings"] = pairings
-    if rivals:
-        own["sweep_opponents"] = list(rivals)
-    if baseline:
-        own["sweep_baseline"] = spec["baseline"]
-    if spec.get("common_games"):
-        largest = template.get("episode_batch_size", 1)
-        own["episode_batch_size"], own["seed_cycle"] = common_batches(
-            n_episodes, max(len(rivals) * 2, 1), largest)
     config = {k: own.get(k, v) for k, v in template.items()}
     if "agent_groups" in config:
         config["agent_groups"] = _FlowList(config["agent_groups"])
@@ -288,10 +202,8 @@ def build_sim_configs(
             rule_path, part, n_episodes, part_seed, edges[k], suffix, setting=setting
         )
         configs.append((suffix, config))
-        if config.get("seed_cycle"):
-            continue  # common games: every part plays the same ones
         batch = config.get("episode_batch_size", 1)
-        part_seed += math.ceil(len(part) * pairings_per_point(setting) * n_episodes / batch)
+        part_seed += math.ceil(len(part) * n_episodes / batch)
     return configs
 
 
@@ -309,10 +221,7 @@ def write_final(args):
     if top < 0:
         sys.exit("--top must be 0 or more")
     measured = sorted(sweep["points"], key=lambda p: p["pool"], reverse=True)[:top]
-    spec = SETTINGS[args.setting]
-    seed = args.seed
-    if seed is None:
-        seed = version_seed(stem, "final") if spec.get("common_games") else FINAL_SEED
+    seed = FINAL_SEED if args.seed is None else args.seed
     try:
         config = build_sim_config(
             ROOT / sweep["rule"],
@@ -322,7 +231,6 @@ def write_final(args):
             names=[f"{stem}_gp"] + [p["name"] for p in measured],
             output=f"{stem}_sweep/{FINAL_DIR}",
             setting=args.setting,
-            baseline=bool(spec.get("baseline")),
         )
     except ValueError as e:
         sys.exit(f"Invalid: {e}")
@@ -347,14 +255,6 @@ def _against(setting):
     anchor = SETTINGS[setting]["anchor"]
     if anchor:
         return f" against `{anchor}`"
-    rivals = opponents(setting)
-    if len(rivals) == 1:
-        return f" against `{next(iter(rivals))}` in both seats ({SETTINGS[setting]['opponents']})"
-    if rivals:
-        return (
-            f" against each of {len(rivals)} opponents in both seats"
-            f" ({SETTINGS[setting]['opponents']})"
-        )
     return " alone with the clones"
 
 
@@ -438,8 +338,7 @@ def main():
         return
     args.n_episodes = args.n_episodes or N_EPISODES
     if args.seed is None:
-        args.seed = (version_seed(Path(args.config).stem, "sweep")
-                     if SETTINGS[args.setting].get("common_games") else SEED)
+        args.seed = SEED
     if args.out and args.n_parts != 1:
         sys.exit("--out writes one config; leave it out with --n-parts")
 
@@ -459,11 +358,7 @@ def main():
     for suffix, config in configs:
         out = Path(args.out or ROOT / CONFIG_DIR / f"{stem}_sweep{suffix}.yml")
         out.parent.mkdir(parents=True, exist_ok=True)
-        rivals = config.get("sweep_opponents", ())
-        n_points = sum(
-            1 for k, m in config["managers"].items()
-            if m["type"] == "rule_based" and k not in rivals
-        )
+        n_points = sum(1 for m in config["managers"].values() if m["type"] == "rule_based")
         each = "each" + _against(args.setting)
         header = (
             f"# Sweep of {args.config} (#227), written by"
@@ -475,11 +370,9 @@ def main():
         with open(out, "w") as f:
             f.write(header)
             yaml.safe_dump(config, f, sort_keys=False, width=1000)
-        pairs = pairings_per_point(args.setting)
-        each = f" x {pairs // 2} opponent(s) x 2 seats" if pairs > 1 else ""
         print(
-            f"Wrote {out}: {n_points} design points{each} x {args.n_episodes} episodes"
-            f" = {n_points * pairs * args.n_episodes} episodes"
+            f"Wrote {out}: {n_points} design points x {args.n_episodes} episodes"
+            f" = {n_points * args.n_episodes} episodes"
         )
 
 

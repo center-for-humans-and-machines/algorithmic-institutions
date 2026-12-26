@@ -20,27 +20,7 @@ byte-identical (bucket `s3://chm-algorithmic-institutions`, see its `README.md`)
 | `data/human_member_assessment.csv` | `experiment_db/raw_exports/assessment_member_until_2026-04-26.csv` |
 | `data/assessment_manager.csv` | `experiment_db/raw_exports/assessment_manager_until_2026-04-07.csv` |
 
-**From the Claude proxy (command server).** `local_path` must lie under
-`/opt/algorithmic-institutions` or `/var/cluster_transfer`; a file key downloads to a file path:
-
-```bash
-fetch() {  # fetch <local path in the repo> <S3 key>
-  run=$(curl -s -X POST http://cc_command_server:8765/s3_sync_from \
-    -H 'Content-Type: application/json' \
-    -d "{\"local_path\": \"/opt/algorithmic-institutions/$1\", \"key\": \"$2\"}" \
-    | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
-  until curl -s "http://cc_command_server:8765/runs/$run" | grep -q '"exited"'; do sleep 2; done
-  curl -s "http://cc_command_server:8765/runs/$run" | python3 -c 'import json, sys; print(json.load(sys.stdin)["exit_code"])'
-}
-fetch data/round.csv experiment_db/raw_exports/rounds_until_2025-06-24.csv
-fetch data/human_member_assessment.csv experiment_db/raw_exports/assessment_member_until_2026-04-26.csv
-fetch data/assessment_manager.csv experiment_db/raw_exports/assessment_manager_until_2026-04-07.csv
-```
-
-Each call prints the exit code of the download (0 is success). The log is
-`/var/cc_output/<run_id>.log`.
-
-**With s3cmd directly** (a machine with `~/.s3cfg` for the bucket), from the repo root:
+With s3cmd (a machine with `~/.s3cfg` for the bucket), from the repo root:
 
 ```bash
 B=s3://chm-algorithmic-institutions/experiment_db/raw_exports
