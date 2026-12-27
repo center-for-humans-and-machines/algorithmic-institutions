@@ -79,3 +79,17 @@ nearly every run ends at the 80-minute limit (three attempts per version, so abo
 each; versions 4 to 6 failed, version 7 scored). The server is not the cause (it is nearly
 idle). Plan: the job runs to its 24 h limit, the re-evaluation then runs on what exists, the
 job is resubmitted for the rest of chain 5, and the re-evaluation is run again at the end.
+
+Job 1194511 was cut at its 24 h limit (2026-12-27 03:14) with chain 5 on version 9; it was
+resubmitted as 1202267, with re-evaluation 1202268 after it. Interim re-evaluation (1194512;
+19 chains of exp1 complete, chain 5 up to version 7):
+
+| Run | Selected rule, re-evaluated (se) | Chains at the last version: median (min to max) | Median chain after 5, 10, 15 changes |
+|---|---|---|---|
+| exp2 one-change | 73.05 (0.29), `pfoc-exp2-glm53-high-ext-1-v19` | 70.33 (64.29 to 73.05) | 66.39, 67.92, 69.76 |
+| exp1 one-change (interim) | 653.87 (0.19), `pfoc-exp1-glm53-high-ext-20-v20` | 650.05 (637.95 to 653.87) | 648.87, 649.20, 650.06 |
+| exp2 zero-shot | 69.57 (0.28) | 63.66 (60.19 to 69.57) over 20 rules | |
+| exp1 zero-shot | 646.81 (0.21) | 637.55 (588.21 to 647.76) over 20 rules | |
+
+References on the same seeds: exp2 zero 60.62, `ah` 56.37, `levin_sigmoid` 69.42,
+`pf-20261008-3-v6` 72.32; exp1 zero 588.21, humanlike 548.62.
