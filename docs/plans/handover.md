@@ -27,13 +27,14 @@ pull request).
 7. The handover document lives in `docs/handover/` and as a tab of the Google Doc.
 8. The colleague uses the rule inside this repo only (config, values, description, inputs,
    a test that plays it in the simulator).
-9. Chain 5 of experiment 1 is run to version 21 (jobs in `final-runs-state.md`).
+9. Chain 5 of experiment 1 is cut after version 14 (decided 2026-12-31, after first deciding to
+   finish it; details in `final-runs-state.md`). The data of all runs is frozen.
 
 ## Steps
 
 | # | Step | Branch | State |
 |---|---|---|---|
-| 1 | Chain 5 finishes, final re-evaluation of experiment 1 | (cluster) | running, hourly check |
+| 1 | Data frozen: chain 5 cut, experiment 1 re-evaluation 1202268 is final | (cluster) | done 2026-12-31 |
 | 2 | Labelling pipeline ported, three raters, agreement report, citations table | `handover-labeling` | started 2026-12-31 (agent) |
 | 3 | Result reporting setup of `llm-strategic-tuning` (`levin/results-skeleton-fig5`) ported; units, figures, tables | `handover-results` | started 2026-12-31 (agent) |
 | 4 | Winning rules as configs with values, description, test; data provenance file | `handover-rules` | started 2026-12-31 (agent) |
@@ -43,8 +44,8 @@ pull request).
 
 ## Notes for the orchestrating session
 
-- When chain 5 and its re-evaluation are done: rerun the labelling `collect.py` for the
-  experiment 1 run folder and resume the three rating jobs (new versions only), rerun the
-  preprocess steps and units, then steps 5 to 7.
+- The three agents were told on 2026-12-31 that the data is frozen. Check that the S3 copy of
+  the experiment 1 run folder is complete (the last campaign jobs were cut or cancelled); the
+  provenance agent reports on it.
 - The RL reference of experiment 1 is in `run_folders/rl-reference-exp1-2026-12-31/` on DAIS
   (656.43 +- 0.18, own seeds).

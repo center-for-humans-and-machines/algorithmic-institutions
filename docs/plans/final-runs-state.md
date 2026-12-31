@@ -86,17 +86,23 @@ resubmitted as 1202267, with re-evaluation 1202268 after it. Job 1202267 was cut
 the ssh connection was closed from 2026-12-27 evening to 2026-12-31, so it was resubmitted
 only on 2026-12-31 as 1252223, with re-evaluation 1252224 after it.
 
-Chain 5 is finished after all (decided 2026-12-31, Levin, after a short-lived decision the same
-day to stop it): jobs 1252223 and 1252224 were cancelled before they started and replaced by
-campaign 1252392 with re-evaluation 1252394. Chain 5 continues from version 15 of 21 (about 4 h
-per version, so one more resubmission is expected). Until then the table below is interim for
-exp1 (re-evaluation 1202268; chain 5 up to version 14, best rule version 7 at 646.99). Interim re-evaluation (1194512;
+**Chain 5 cut (decided 2026-12-31, Levin; final after two reversals the same day):** the
+resubmitted jobs (1252223/1252224, then 1252392/1252394) were cancelled, the last one after
+38 minutes in version 15. The chain ends with version 7 as its best rule (646.99
+re-evaluated): versions 4 to 6 and 8 to 14 failed at the agent time limit, version 15 was
+cut, versions 16 to 21 never started; the re-evaluation lists 15 to 21 as "no final" like
+the failed ones. Reasons: its value can only rise, so stopping is conservative; the winner
+cannot plausibly change; experiment 1 is Supplementary Information only; the incident is
+documented by 11 versions. Reported as: one of the 20 chains was stopped after version 14,
+after seven consecutive versions without a submitted rule, and is counted with its best rule
+so far (a post-hoc stop, stated as such). **Step 3 is finished**; the table below is final
+(exp1 re-evaluation 1202268). Interim re-evaluation (1194512;
 19 chains of exp1 complete, chain 5 up to version 7):
 
 | Run | Selected rule, re-evaluated (se) | Chains at the last version: median (min to max) | Median chain after 5, 10, 15 changes |
 |---|---|---|---|
 | exp2 one-change | 73.05 (0.29), `pfoc-exp2-glm53-high-ext-1-v19` | 70.33 (64.29 to 73.05) | 66.39, 67.92, 69.76 |
-| exp1 one-change (interim) | 653.87 (0.19), `pfoc-exp1-glm53-high-ext-20-v20` | 650.05 (637.95 to 653.87) | 648.87, 649.20, 650.06 |
+| exp1 one-change (chain 5 stopped after version 14) | 653.87 (0.19), `pfoc-exp1-glm53-high-ext-20-v20` | 650.05 (637.95 to 653.87) | 648.87, 649.20, 650.06 |
 | exp2 zero-shot | 69.57 (0.28) | 63.66 (60.19 to 69.57) over 20 rules | |
 | exp1 zero-shot | 646.81 (0.21) | 637.55 (588.21 to 647.76) over 20 rules | |
 
