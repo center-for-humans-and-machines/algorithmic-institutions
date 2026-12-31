@@ -1,0 +1,35 @@
+params:
+  threshold:
+    definition: contribution norm; a valid player is punished only below it
+    type: int
+  slope:
+    definition: punishment points per point of contribution below the norm at full dose; the per-point-of-shortfall dose is full through round 7 and then ramps down linearly to zero at the end of the punishment phase
+    type: float
+  last_rounds:
+    definition: number of final rounds in which the manager punishes nobody; the per-point-of-shortfall dose ramps out from round 7 to the phase end, the deep surcharge stops hard at the phase end
+    type: int
+  deep_cut:
+    definition: contribution level below which a shortfall counts as deep, capped at the norm
+    type: int
+  deep_boost:
+    definition: extra punishment points at the deepest shortfall (deep = deep_cut), before the front-load; the surcharge rises quadratically in the deep shortfall, is front-loaded (quadratically to 1.75x in round 0, average over the phase 1.25x, as in the base rule) and stops at the fade boundary
+    type: float
+sweep_config:
+  threshold: [15, 19]
+  slope: [0.5, 1.4]
+  last_rounds: [8, 13]
+  deep_cut: [4, 8]
+  deep_boost: [4, 20]
+constraints: []
+code: |
+  shortfall = th.clamp(threshold - c[..., -1], min=0)
+  cut = th.minimum(deep_cut, threshold)
+  deep = th.clamp(cut - c[..., -1], min=0)
+  denom = th.clamp(cut, min=1).float()
+  fade = th.clamp(24 - t - last_rounds, min=0, max=1)
+  tstart = th.clamp(24 - last_rounds, min=1).float()
+  w = th.clamp(tstart - t, min=0) / tstart
+  fl = 1.0 + 0.75 * w * w
+  g = th.clamp(tstart - 7.0, min=1.0)
+  tp = th.clamp((tstart - t) / g, min=0.0, max=1.0)
+  punishment = (slope * tp * shortfall + deep_boost * fl * deep * deep / (denom * denom)) * valid[..., -1] * fade
