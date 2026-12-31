@@ -1,0 +1,50 @@
+# The two-group winner of the policy finder's final runs (experiment 2):
+# pfoc-exp2-glm53-high-ext-1-v19 (GLM-5.3, extended one-change run of 2026-12-26,
+# chain 1, version 19) at its GP peak, against `ah` on Levin's stack, as the
+# re-evaluation of DAIS job 1194510 played it (infra/dais/reevaluate.py,
+# gp_config: the version's final run config with only the GP peak and its
+# pairing, seed 100000). The re-evaluation ran 15 slices of 2000 episodes on
+# seeds 100000 + 2j; with episode_batch_size 1000 a slice is two batches, and
+# batch i of a sim is seeded seed + i, so this one sim of 30000 episodes plays
+# the same games. Re-evaluated score 73.05 +- 0.29 (pool against `ah`,
+# definition 4 of #226); never punishing 60.62 on the same seeds.
+#
+# `sweep: true` scores the point as the policy finder does and writes
+# sweep.json (pool, pool_se) instead of the plots; it needs inline params,
+# which equal params/pfoc-exp2-glm53-high-ext-1-v19_best.json
+# (test_winning_rules.py checks it). Description: docs/handover/winning_rules.md.
+#
+#   python -m aimanager simulate configs/simulation/manager_testing/31_LEVIN_pfoc_exp2_winner_reeval.yml
+
+seed: 100000
+artificial_humans:
+  group_switching:
+    contribution_model: artifacts/artificial_humans/group_switching_contribution_50ep_vnode_stimulus_skip_herding_copula/model/architecture_node+edge+rnn__dataset_50ep__epochs_575.pt
+    valid_model: artifacts/artificial_humans/raven_script_22/model/rnn_False__dataset_full.pt
+    switch_model: artifacts/artificial_humans/switch_joint_exodus/model/architecture_mlp+rnn+edge__dataset_50ep_doubled.pt
+managers:
+  ah:
+    type: linear
+    path: artifacts/baselines/punishment_multinomial_timeout_severity_copula.joblib
+  pfoc-exp2-glm53-high-ext-1-v19_gp:
+    type: rule_based
+    rule: configs/managers/rule_based/pfoc-exp2-glm53-high-ext-1-v19.yml
+    params: {norm: 9, slope: 0.11995395017079279, dose: 116.10852649472508, taper: 13, pull: 0.295970460811285}
+pairings:
+- {name: pfoc-exp2-glm53-high-ext-1-v19_gp_vs_ah, group_0: pfoc-exp2-glm53-high-ext-1-v19_gp, group_1: ah}
+switch_every: 4
+n_episode_steps: 24
+n_episodes: 30000
+n_groups: 2
+n_agents: 8
+agent_groups: [0, 0, 0, 0, 1, 1, 1, 1]
+n_contributions: 21
+n_punishments: 31
+n_rounds: 24
+timeout_contribution: 0
+episode_batch_size: 1000
+output_dir: plots/simulation/31_LEVIN_pfoc_exp2_winner_reeval
+figure_name: LEVIN_pfoc_exp2_winner_reeval
+save_per_round: false
+basedir: .
+sweep: true

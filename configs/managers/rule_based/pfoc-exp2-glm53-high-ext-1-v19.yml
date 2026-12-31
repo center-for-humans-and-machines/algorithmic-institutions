@@ -1,0 +1,32 @@
+params:
+  norm:
+    definition: contribution ceiling; one end of the punishment target's blend, reached when pull = 1
+    type: int
+  slope:
+    definition: punishment points dealt per point of contribution shortfall below the ratcheting target
+    type: float
+  dose:
+    definition: opening burst; extra punishment points dealt to a member per point of shortfall below the target, measured on the fixed 0-20 contribution scale, decaying linearly to zero by round taper
+    type: float
+  taper:
+    definition: round by which the opening dose has decayed linearly back to zero
+    type: int
+  pull:
+    definition: target-climb weight; the punishment target is the blend (1-pull)*m + pull*norm between the group's trailing 4-round mean contribution over contributing member-rounds only (m) and the ceiling norm, so pull = 0 hugs the group's own mean, 0.5 is the fixed midpoint of the earlier versions and 1 is the fixed ceiling
+    type: float
+sweep_config:
+  norm: [9, 12]
+  slope: [0.05, 0.35, log]
+  dose: [60, 122]
+  taper: [9, 13]
+  pull: [0.05, 0.7]
+constraints: []
+code: |
+  w = in_group[..., -4:] * valid[..., -4:]
+  m = (c[..., -4:] * w).sum(dim=(1, 2)) / th.clamp(w.sum(dim=(1, 2)), min=1.0)
+  target = (1.0 - pull) * m + pull * norm
+  shortfall = th.clamp(target[:, None] - c[..., -1], min=0)
+  phase = th.clamp((taper - t) / taper, min=0)
+  burst = slope * shortfall + dose * phase * shortfall / 20.0
+  truce = th.clamp(th.abs((t % 4) - 3.0 + dose * 0.0), max=1.0)
+  punishment = burst * truce
