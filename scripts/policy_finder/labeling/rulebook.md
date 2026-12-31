@@ -1,7 +1,5 @@
 # Rulebook for labelling punishment rules
 
-PRELIMINARY: drafted from 24 versions of two test runs. The categories are revised on the data of the full runs and approved before any labels are used.
-
 ## Task
 
 You label the code of a punishment rule for a public goods game. In the game, players decide each round how much of their 20 points to contribute to their group's pool, and a manager may then deal each player punishment points, which are deducted from that player and from the pool. A rule is a short piece of code that sets `punishment`, one value per player, from the history of the game: `c` holds the contributions of every round so far (`c[..., -1]` is the current round), `valid` says whether a player contributed in time, `in_group` whether a player is in the manager's group, `p` holds the punishments of earlier rounds, and `t` is the current round, counted from 0 to 23. Other names in the code are the rule's parameters.

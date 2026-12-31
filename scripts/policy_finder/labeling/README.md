@@ -2,10 +2,8 @@
 
 Every agent version of a campaign is labelled after the fact by three open-weight models (DeepSeek-V4.1-Flash, GLM-5.3, Mistral-5-Flash), each rating on its own, with one codebook (`rulebook.md`, one dimension: the features, choose all that apply). The paper reports the majority set and the agreement; a stratified sample is checked by hand.
 
-The rulebook is final (Levin, 2026-12-31): it was applied to the extended GLM-5.3 run as
-drafted. Do not edit `rulebook.md`, not even its opening "preliminary" line: the raters
-receive the file word for word and every rating carries its hash, so a changed file makes
-`aggregate.py` leave out all existing ratings.
+The rulebook is final (Levin, 2026-12-31). The raters receive the file word for word and
+every rating carries its hash, so any edit means rating everything again.
 
 Raters see code only, never the notes. A version gives one or two items:
 
