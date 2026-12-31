@@ -308,6 +308,11 @@ def test_references_are_read_from_the_notes():
         "Fehr and Gächter, 2000, Cooperation and punishment",
         "Ostrom, 1990, X",
     ]
+    wrapped = "- Ostrom, 1990, Governing: for\n  Collective Action.\n- X, 2000, Y\n"
+    assert collect.note_references({"References": wrapped}) == [
+        "Ostrom, 1990, Governing: for Collective Action.",
+        "X, 2000, Y",
+    ]
     assert collect.note_references({"References": "none"}) == []
     assert collect.note_references({"References": "- none for the grid\n"}) == []
     old = {"Rationale": "Why.\n\nReference: Ostrom, 1990, X\n"}
@@ -354,6 +359,14 @@ def test_lookup_merges_variants_and_caches(tmp_path, monkeypatch):
     assert a["found"] and a["doi"] == "10.1257/aer.90.4.980" and a["year"] == 2000
     assert references.work_key(a, citations[0]) == references.work_key(b, citations[1])
     assert not c["found"]
+    article = {**a, "title": "Why free ride?", "authors": ["J Andreoni"], "year": 1988}
+    paper = {
+        **article,
+        "title": "Why Free Ride? Strategies",
+        "authors": ["J Andereoni"],
+    }
+    assert references.same_work(article, paper)
+    assert not references.same_work(article, {**paper, "year": 1989})
     assert all("mailto" not in u for u in calls)
     n = len(calls)
     assert references.resolve(citations, cache) == found and len(calls) == n

@@ -66,15 +66,33 @@ def sections(text):
     return {k: "\n".join(v).strip() for k, v in out.items()}
 
 
+ITEM = re.compile(r"^\s*(?:[-*]|\d+[.)])\s+")
+
+
+def join_wrapped(raw):
+    """The items of a References section, one per work: a line that starts
+    with a list marker opens an item; an indented line, or any unmarked line
+    when the section uses markers, continues the item before it (a citation
+    wrapped over lines). Markers dropped."""
+    marked = any(ITEM.match(x) for x in raw)
+    items = []
+    for line in raw:
+        if not line.strip():
+            continue
+        continues = items and not ITEM.match(line) and (marked or line[:1].isspace())
+        if continues:
+            items[-1] += " " + line.strip()
+        else:
+            items.append(ITEM.sub("", line).strip())
+    return items
+
+
 def note_references(parts):
     """The works a version's notes cite: the lines of its "## References"
     section (list markers dropped; "none" is an empty list), else the
     Rationale's "Reference: ..." lines; None when the notes have neither."""
     if "References" in parts:
-        lines = [
-            re.sub(r"^\s*(?:[-*]|\d+[.)])\s*", "", line).strip()
-            for line in parts["References"].splitlines()
-        ]
+        lines = join_wrapped(parts["References"].splitlines())
     else:
         lines = REFERENCE_LINE.findall(parts.get("Rationale") or "")
         if not lines:

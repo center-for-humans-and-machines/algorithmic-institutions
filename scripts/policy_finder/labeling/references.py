@@ -46,6 +46,15 @@ from rate import read_jsonl  # noqa: E402
 USER_AGENT = "citation-lookup/0.1"
 MIN_INTERVAL = 1.0  # seconds between requests
 MATCH_THRESHOLD = 0.7
+#: a rate limit that asks for a longer wait makes the service unavailable for
+#: the rest of the run (OpenAlex's daily budget: hours); its lookups go on
+#: with the other service, and what they do not find is not cached
+MAX_WAIT = 120
+UNAVAILABLE = set()
+
+
+class Unavailable(Exception):
+    pass
 
 
 def normalise(text):
@@ -103,9 +112,12 @@ def http_get_json(url):
             with urllib.request.urlopen(request, timeout=30) as r:
                 return json.loads(r.read().decode())
         except urllib.error.HTTPError as e:
+            wait = float(e.headers.get("Retry-After") or 5 * (attempt + 1))
+            if e.code == 429 and wait > MAX_WAIT:
+                raise Unavailable(f"rate limit, retry after {wait:.0f} s") from None
             if e.code not in (429, 500, 502, 503, 504) or attempt == 3:
                 raise
-            time.sleep(float(e.headers.get("Retry-After") or 5 * (attempt + 1)))
+            time.sleep(wait)
     raise RuntimeError("unreachable")
 
 
@@ -156,20 +168,71 @@ def crossref(citation):
 def lookup(citation):
     """The best candidate above MATCH_THRESHOLD, OpenAlex first, then
     Crossref; or {"found": False, "best_score": ...}."""
-    best = 0.0
+    best, skipped = 0.0, []
     for service in (openalex, crossref):
-        candidates = sorted(service(citation), key=lambda c: -c["match_score"])
+        if service.__name__ in UNAVAILABLE:
+            skipped.append(service.__name__)
+            continue
+        try:
+            candidates = sorted(service(citation), key=lambda c: -c["match_score"])
+        except Unavailable as e:
+            print(f"{service.__name__} unavailable: {e}", file=sys.stderr)
+            UNAVAILABLE.add(service.__name__)
+            skipped.append(service.__name__)
+            continue
         if candidates and candidates[0]["match_score"] >= MATCH_THRESHOLD:
             return {"found": True, **candidates[0]}
         if candidates:
             best = max(best, candidates[0]["match_score"])
-    return {"found": False, "best_score": best}
+    return {
+        "found": False,
+        "best_score": best,
+        **({"skipped": skipped} if skipped else {}),
+    }
 
 
 def work_key(record, citation):
     if record.get("found"):
         return f"doi:{record['doi']}" if record.get("doi") else record["id"]
     return f"unresolved:{normalise(citation)}"
+
+
+def same_work(a, b):
+    """Whether two found records are one work listed twice (a working paper
+    and its article, two databases' records): the same year, and the same
+    title, or one title the start of the other with similar first authors."""
+    if a.get("year") != b.get("year") or not a.get("year"):
+        return False
+    ta, tb = normalise(a.get("title") or ""), normalise(b.get("title") or "")
+    if not ta or not tb:
+        return False
+    if ta == tb:
+        return True
+    short, long = sorted((ta, tb), key=len)
+    if len(short.split()) < 3 or not (long + " ").startswith(short + " "):
+        return False
+    sa, sb = (normalise((r.get("authors") or [""])[0]).split() for r in (a, b))
+    return bool(sa and sb) and (
+        difflib.SequenceMatcher(None, sa[-1], sb[-1]).ratio() >= 0.8
+    )
+
+
+def canonical_keys(records, counts):
+    """{work key: canonical key}: found records of one work (same_work) go
+    to the key cited most often."""
+    found = {k: r for k, r in records.items() if r.get("found")}
+    keys = sorted(found, key=lambda k: (-counts.get(k, 0), k))
+    canon = {}
+    for k in keys:
+        canon[k] = next(
+            (
+                c
+                for c in keys
+                if c in canon and canon[c] == c and same_work(found[c], found[k])
+            ),
+            k,
+        )
+    return canon
 
 
 def resolve(citations, cache_path, offline=False):
@@ -183,7 +246,11 @@ def resolve(citations, cache_path, offline=False):
             if offline:
                 out[citation] = {"found": False, "best_score": None, "offline": True}
                 continue
-            cache[key] = lookup(citation)
+            record = lookup(citation)
+            if record.get("skipped"):  # asked again on a later run
+                out[citation] = record
+                continue
+            cache[key] = record
             tmp = cache_path.with_suffix(".tmp")
             tmp.write_text(json.dumps(cache, indent=1, ensure_ascii=False))
             tmp.replace(cache_path)
@@ -291,6 +358,10 @@ def main():
     records = resolve(
         distinct, args.cache or out / "references_cache.json", args.offline
     )
+    keys = {c: work_key(records[c], c) for c in distinct}
+    counts = Counter(keys[c] for _, _, refs in cited for c in refs)
+    canon = canonical_keys({keys[c]: records[c] for c in distinct}, counts)
+    by_key = {keys[c]: records[c] for c in distinct}
     works = {}
     with open(out / "references.tsv", "w", newline="") as f:
         writer = csv.writer(f, delimiter="\t")
@@ -300,9 +371,15 @@ def main():
                 writer.writerow([vid, source, "", "", "", ""])
             for c in refs:
                 record = records[c]
-                key = work_key(record, c)
+                key = canon.get(keys[c], keys[c])
                 work = works.setdefault(
-                    key, {"work": key, "record": record, "variants": [], "cited_by": []}
+                    key,
+                    {
+                        "work": key,
+                        "record": by_key[key],
+                        "variants": [],
+                        "cited_by": [],
+                    },
                 )
                 if c not in work["variants"]:
                     work["variants"].append(c)
