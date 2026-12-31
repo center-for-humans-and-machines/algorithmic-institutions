@@ -1,0 +1,11 @@
+{%- set e2 = works_cited.exp2.one_change -%}
+{%- set e1 = works_cited.exp1.one_change -%}
+# Table 1
+
+**Table 1 | Works the agents cite.** The works listed most often in the notes the GLM-5.3 agents wrote with each version of the extended run (chains of one change at a time), per setting. A work counts once per version; citation variants of one work are merged after resolving each citation in OpenAlex or Crossref (unresolved citations are shown as written). Versions citing: number and share of the setting's labelled versions whose notes list the work; chains: number of chains with at least one such version.
+
+{{ table }}
+
+## Results
+
+- In the two-group setting, {{ e2.any_source }} of {{ e2.versions }} versions name at least one source ({{ (e2.any_source / e2.versions) | pct }}), citing {{ e2.works }} distinct works ({{ e2.found }} resolved); in the one-group setting {{ e1.any_source }} of {{ e1.versions }} ({{ (e1.any_source / e1.versions) | pct }}), {{ e1.works }} works ({{ e1.found }} resolved). The most cited work in the two-group setting is {{ e2.top[0].label }}, listed by {{ e2.top[0].share | pct }} of versions in {{ e2.top[0].chains }} chains. (Table 1)

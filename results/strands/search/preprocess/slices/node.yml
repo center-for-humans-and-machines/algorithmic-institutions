@@ -1,0 +1,7 @@
+type: preprocess
+description: >-
+  Each version's re-evaluated common pool per slice of 2000 episodes (seeded from 100000, the
+  same for every campaign of an experiment), for paired comparisons; the proprietary-model
+  campaigns included.
+inputs: [search/generate/reevaluation, search/generate/proprietary_reference]
+outputs: [derived/slices.parquet]

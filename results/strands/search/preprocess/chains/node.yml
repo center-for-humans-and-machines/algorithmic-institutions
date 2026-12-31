@@ -1,0 +1,8 @@
+type: preprocess
+description: >-
+  The chains of the one-change campaigns, one row per chain and number of changes made: the
+  version made at that step, the chain's best rule so far (the version the agent kept to
+  build on, chosen by recorded score) and its re-evaluated score with standard error, and
+  whether this step's version became the best so far (kept).
+inputs: [search/generate/reevaluation]
+outputs: [derived/chains.parquet]

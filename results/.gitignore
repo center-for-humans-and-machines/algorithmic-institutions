@@ -1,0 +1,7 @@
+**/__pycache__/
+# pulled sources and derived frames: rebuilt from DAIS (pull.py) and the preprocess steps
+data/
+# unit outputs are committed; of a figure, the PNG preview, the rendered text and the
+# provenance record; of a table, the rendered text and the provenance record
+figures/*/output/*.pdf
+tables/*/output/*.tex

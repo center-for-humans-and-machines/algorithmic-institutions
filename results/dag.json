@@ -1,0 +1,474 @@
+{
+ "data": {
+  "local": "results/data",
+  "layout": "<strand>/<output>"
+ },
+ "nodes": [
+  {
+   "id": "search/generate/labels",
+   "type": "generate",
+   "strand": "search",
+   "path": "results/strands/search/generate/labels",
+   "description": "The labelling of the extended GLM-5.3 run (both experiments, chains and zero-shot; branch handover-labeling, scripts/policy_finder/labeling/): three open-weight raters name the rulebook's features in each version's rule and change. aggregate.py writes labels.tsv (a row per version, the majority feature sets) and agreement.json; references.py writes references.tsv (a row per version and cited work) and works.json (the resolved works). Copy the four files into this node's output folder (data/search/labels/).",
+   "awaits": "the labelling outputs (labels.tsv, agreement.json, references.tsv, works.json)",
+   "outputs": [
+    "labels"
+   ]
+  },
+  {
+   "id": "search/generate/proprietary_reference",
+   "type": "generate",
+   "strand": "search",
+   "path": "results/strands/search/generate/proprietary_reference",
+   "description": "The proprietary-model policy-finder campaigns of November 2026 (pf-20261104, experiment 2; pf-20261105, experiment 1), re-evaluated on the same common seeds as the open-weight runs (seed 100000; 15 slices in experiment 2, 45 in experiment 1). Copied from the tag open-weights-2026-11-29, docs/reports/policy_finder_reference_curves/, and committed here.",
+   "committed": true,
+   "outputs": [
+    "files"
+   ]
+  },
+  {
+   "id": "search/generate/reevaluation",
+   "type": "generate",
+   "strand": "search",
+   "path": "results/strands/search/generate/reevaluation",
+   "description": "The DAIS re-evaluation of every policy-finder campaign on common seeds (seed 100000; 15 slices of 2000 episodes in experiment 2, 45 in experiment 1): per campaign lineages.tsv, versions.tsv, references.tsv, summary.json and slices.tsv from reevaluate/<campaign>/, and the campaign's own record of each version (campaign/<campaign>.rows.json). The RL manager of experiment 1 was re-evaluated on its own seeds. Pulled read-only by pull.py.",
+   "outputs": [
+    "runs"
+   ]
+  },
+  {
+   "id": "search/preprocess/agreement",
+   "type": "preprocess",
+   "strand": "search",
+   "path": "results/strands/search/preprocess/agreement",
+   "description": "Rater agreement of the labelling (agreement.json), long: one row per measure, item kind (rule or change) and feature: Fleiss' kappa of the three raters per feature; each pair's agreement and Cohen's kappa per feature; over all features the pooled Fleiss' kappa, the mean of the features' Fleiss' kappas, each pair's pooled agreement and kappa and exact feature-set agreement, the three raters' exact agreement; and the consistency of rated changes with the rules they produce.",
+   "inputs": [
+    "search/generate/labels"
+   ],
+   "outputs": [
+    "derived/agreement.parquet"
+   ]
+  },
+  {
+   "id": "search/preprocess/chains",
+   "type": "preprocess",
+   "strand": "search",
+   "path": "results/strands/search/preprocess/chains",
+   "description": "The chains of the one-change campaigns, one row per chain and number of changes made: the version made at that step, the chain's best rule so far (the version the agent kept to build on, chosen by recorded score) and its re-evaluated score with standard error, and whether this step's version became the best so far (kept).",
+   "inputs": [
+    "search/generate/reevaluation"
+   ],
+   "outputs": [
+    "derived/chains.parquet"
+   ]
+  },
+  {
+   "id": "search/preprocess/citations",
+   "type": "preprocess",
+   "strand": "search",
+   "path": "results/strands/search/preprocess/citations",
+   "description": "The works the notes of each labelled version cite (references.py of the labelling), one row per version and cited work, with the resolved record (first author, number of authors, year, title, DOI, found or not); a version that cites nothing has one row with source none (the notes say so) or absent (no References section) and no work.",
+   "inputs": [
+    "search/generate/labels"
+   ],
+   "outputs": [
+    "derived/citations.parquet"
+   ]
+  },
+  {
+   "id": "search/preprocess/labels",
+   "type": "preprocess",
+   "strand": "search",
+   "path": "results/strands/search/preprocess/labels",
+   "description": "The majority labels of every labelled version (features at least two of the three raters name), long: one row per version, item (its rule, or its change against its base) and rulebook feature, with whether the majority names it. A version whose majority set is empty or missing (fewer than two valid answers) is left out; versions not rated (the seed of a chain, failed and cut versions) have no rows.",
+   "inputs": [
+    "search/generate/labels"
+   ],
+   "outputs": [
+    "derived/labels.parquet"
+   ]
+  },
+  {
+   "id": "search/preprocess/references",
+   "type": "preprocess",
+   "strand": "search",
+   "path": "results/strands/search/preprocess/references",
+   "description": "Reference managers scored in each re-evaluation, one row per campaign and reference: the campaign's own references on its seeds (zero, the never-punishing rule; ah; levin_sigmoid; ...), the proprietary-model rule of November 2026 for each experiment (same seeds), and the deployed RL manager of experiment 1 (re-evaluated on its own seeds, so not paired). Score, standard error, slices, episodes, and whether the seeds are the common ones.",
+   "inputs": [
+    "search/generate/reevaluation",
+    "search/generate/proprietary_reference"
+   ],
+   "outputs": [
+    "derived/references.parquet"
+   ]
+  },
+  {
+   "id": "search/preprocess/slices",
+   "type": "preprocess",
+   "strand": "search",
+   "path": "results/strands/search/preprocess/slices",
+   "description": "Each version's re-evaluated common pool per slice of 2000 episodes (seeded from 100000, the same for every campaign of an experiment), for paired comparisons; the proprietary-model campaigns included.",
+   "inputs": [
+    "search/generate/reevaluation",
+    "search/generate/proprietary_reference"
+   ],
+   "outputs": [
+    "derived/slices.parquet"
+   ]
+  },
+  {
+   "id": "search/preprocess/versions",
+   "type": "preprocess",
+   "strand": "search",
+   "path": "results/strands/search/preprocess/versions",
+   "description": "Every version of every agent campaign, one row each: run, campaign, round (extended GLM-5.3 run or three-model round), experiment, model, mode (one change at a time or zero-shot), chain, changes made (generation - 1; the starting rule of a chain never punishes), the campaign's status (scored, failed; a version running when the campaign was stopped is cut, one never started is not run), the recorded and the re-evaluated score with their standard errors, and whether the campaign selected it (its best final rule by recorded score).",
+   "inputs": [
+    "search/generate/reevaluation"
+   ],
+   "outputs": [
+    "derived/versions.parquet"
+   ]
+  },
+  {
+   "id": "search/units/exp1_vs_rl",
+   "type": "unit",
+   "strand": "search",
+   "path": "results/strands/search/units/exp1_vs_rl",
+   "description": "Comparison (c), experiment 1: the selected rule of the extended GLM-5.3 run, the proprietary-model rule and the mean over chains after the last change, against the deployed RL manager. The RL manager was re-evaluated on its own seeds, so differences are unpaired (standard errors added in quadrature, normal interval). The share of the RL manager's gain over never punishing is (rule - never punishing) / (RL - never punishing).",
+   "inputs": [
+    "search/preprocess/chains",
+    "search/preprocess/versions",
+    "search/preprocess/references"
+   ],
+   "outputs": [
+    "stats.json"
+   ]
+  },
+  {
+   "id": "search/units/features_over_changes",
+   "type": "unit",
+   "strand": "search",
+   "path": "results/strands/search/units/features_over_changes",
+   "description": "Comparison (e), per experiment, extended GLM-5.3 run: the share of chains whose best rule so far contains each rulebook feature (by the raters' majority), per number of changes made. The starting rule never punishes and contains none. Chains whose best rule so far is not labelled are left out of that step's denominator. Also the share of the zero-shot rules containing each feature.",
+   "inputs": [
+    "search/preprocess/chains",
+    "search/preprocess/labels"
+   ],
+   "outputs": [
+    "stats.json"
+   ],
+   "awaits": "the labelling outputs of the extended GLM-5.3 run (search/generate/labels)"
+  },
+  {
+   "id": "search/units/loop_vs_baselines",
+   "type": "unit",
+   "strand": "search",
+   "path": "results/strands/search/units/loop_vs_baselines",
+   "description": "Comparison (a), per experiment, extended GLM-5.3 run: the loop of one change at a time against never punishing and against first attempts. Per number of changes made, the mean, median, minimum and maximum over the 20 chains of the re-evaluated score of each chain's best rule so far (a chain that stopped early counts with its best rule so far); every chain's curve; the chain of the selected rule with each version's own score and whether it was kept; the selected rule (the campaign's best final rule by recorded score) against never punishing and against the selected zero-shot rule, paired over the common-seed slices; the 20 zero-shot rules; the reference lines (never punishing, the proprietary-model rule, and in experiment 1 the RL manager, which is on its own seeds).",
+   "inputs": [
+    "search/preprocess/chains",
+    "search/preprocess/versions",
+    "search/preprocess/references",
+    "search/preprocess/slices"
+   ],
+   "outputs": [
+    "stats.json"
+   ]
+  },
+  {
+   "id": "search/units/open_weight_vs_proprietary",
+   "type": "unit",
+   "strand": "search",
+   "path": "results/strands/search/units/open_weight_vs_proprietary",
+   "description": "Comparison (b), per experiment: the selected rule of the extended GLM-5.3 run against the best rule of the proprietary-model campaigns of November 2026 (pf-20261104-12-v7 in experiment 2, pf-20261105-7-v3 in experiment 1), both re-evaluated on the same seeds, so the difference and each rule's gain over never punishing are paired over the slices.",
+   "inputs": [
+    "search/preprocess/versions",
+    "search/preprocess/references",
+    "search/preprocess/slices"
+   ],
+   "outputs": [
+    "stats.json"
+   ]
+  },
+  {
+   "id": "search/units/rater_agreement",
+   "type": "unit",
+   "strand": "search",
+   "path": "results/strands/search/units/rater_agreement",
+   "description": "Comparison (e): agreement of the three raters (DeepSeek-V4.1, GLM-5.3, Mistral-5-flash) on the features, separately for rule and change items: per feature Fleiss' kappa and the pairwise agreement and Cohen's kappa; over all features the pooled Fleiss' kappa, the mean of the features' kappas and exact feature-set agreement; the consistency of rated changes.",
+   "inputs": [
+    "search/preprocess/agreement"
+   ],
+   "outputs": [
+    "stats.json"
+   ],
+   "awaits": "the labelling outputs of the extended GLM-5.3 run (search/generate/labels)"
+  },
+  {
+   "id": "search/units/stopped_chain",
+   "type": "unit",
+   "strand": "search",
+   "path": "results/strands/search/units/stopped_chain",
+   "description": "Comparison (f): the chain of experiment 1 that was stopped (extended GLM-5.3 run, chain 5, cut on 2026-12-31): the first chain with a version cut or not run, and how many such chains there are. Counts of its versions after the starting rule by the campaign's status: scored, failed (all three agent attempts ended at the time limit), cut (running when the campaign was stopped) and not run; their version numbers; its best rule, which counts for the chain at every later step.",
+   "inputs": [
+    "search/preprocess/versions",
+    "search/preprocess/chains"
+   ],
+   "outputs": [
+    "stats.json"
+   ]
+  },
+  {
+   "id": "search/units/three_models",
+   "type": "unit",
+   "strand": "search",
+   "path": "results/strands/search/units/three_models",
+   "description": "Comparison (d), per experiment: the three open-weight models in the three-model round, 10 chains of 10 changes each and 20 zero-shot rules per model. Per model and number of changes made, the mean over chains of the re-evaluated score of each chain's best rule so far, with a percentile bootstrap band of that mean (chains resampled; level, resamples and seed in params); after 10 changes also median, minimum and maximum; the zero-shot rules' median, maximum and the campaign's selected rule. GLM-5.3's zero-shot rules are the rerun with 20 slots (glm53-zs20-s20).",
+   "inputs": [
+    "search/preprocess/chains",
+    "search/preprocess/versions"
+   ],
+   "outputs": [
+    "stats.json"
+   ]
+  },
+  {
+   "id": "search/units/works_cited",
+   "type": "unit",
+   "strand": "search",
+   "path": "results/strands/search/units/works_cited",
+   "description": "Comparison (e): the works the agents' notes cite, extended GLM-5.3 run, per experiment and mode. Of the labelled versions, how many name any source; per resolved work (citation variants merged), the number and share of versions whose notes list it and the number of chains; the most cited works (params top).",
+   "inputs": [
+    "search/preprocess/citations",
+    "search/preprocess/versions"
+   ],
+   "outputs": [
+    "stats.json"
+   ],
+   "awaits": "the labelling outputs of the extended GLM-5.3 run (search/generate/labels)"
+  },
+  {
+   "id": "figures/fig2",
+   "type": "figure",
+   "strand": null,
+   "path": "results/figures/fig2",
+   "description": "Figure 2 | The loop of one change at a time, two-group setting (experiment 2). a, the 20 chains of the extended GLM-5.3 run against never punishing, the zero-shot rules and the proprietary-model rule; b, the features of each chain's best rule so far; c, the three open-weight models at 10 changes.",
+   "inputs": [
+    "search/units/loop_vs_baselines",
+    "search/units/features_over_changes",
+    "search/units/three_models",
+    "search/units/open_weight_vs_proprietary"
+   ],
+   "outputs": [
+    "fig2.pdf"
+   ]
+  },
+  {
+   "id": "figures/si_fig_exp1",
+   "type": "figure",
+   "strand": null,
+   "path": "results/figures/si_fig_exp1",
+   "description": "Supplementary figure to Figure 2 | The same for the one-group setting (experiment 1), with the deployed RL manager as a reference line; and the chain that was stopped.",
+   "supports": "figures/fig2",
+   "inputs": [
+    "search/units/loop_vs_baselines",
+    "search/units/features_over_changes",
+    "search/units/three_models",
+    "search/units/open_weight_vs_proprietary",
+    "search/units/exp1_vs_rl",
+    "search/units/stopped_chain"
+   ],
+   "outputs": [
+    "si_fig_exp1.pdf"
+   ]
+  },
+  {
+   "id": "tables/si_table_agreement",
+   "type": "table",
+   "strand": null,
+   "path": "results/tables/si_table_agreement",
+   "description": "Supplementary table | Agreement of the three raters on the features of the extended GLM-5.3 run's versions, for rules and for changes: Fleiss' kappa per feature and pooled, and the mean pairwise agreement.",
+   "inputs": [
+    "search/units/rater_agreement"
+   ],
+   "outputs": [
+    "si_table_agreement.md"
+   ]
+  },
+  {
+   "id": "tables/table1_citations",
+   "type": "table",
+   "strand": null,
+   "path": "results/tables/table1_citations",
+   "description": "Table 1 | The works the agents cite most often in the notes of the extended GLM-5.3 run (chains of one change at a time), per experiment: share of versions whose notes list the work, and the number of chains.",
+   "inputs": [
+    "search/units/works_cited"
+   ],
+   "outputs": [
+    "table1_citations.md"
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "from": "search/generate/labels",
+   "to": "search/preprocess/agreement"
+  },
+  {
+   "from": "search/generate/reevaluation",
+   "to": "search/preprocess/chains"
+  },
+  {
+   "from": "search/generate/labels",
+   "to": "search/preprocess/citations"
+  },
+  {
+   "from": "search/generate/labels",
+   "to": "search/preprocess/labels"
+  },
+  {
+   "from": "search/generate/reevaluation",
+   "to": "search/preprocess/references"
+  },
+  {
+   "from": "search/generate/proprietary_reference",
+   "to": "search/preprocess/references"
+  },
+  {
+   "from": "search/generate/reevaluation",
+   "to": "search/preprocess/slices"
+  },
+  {
+   "from": "search/generate/proprietary_reference",
+   "to": "search/preprocess/slices"
+  },
+  {
+   "from": "search/generate/reevaluation",
+   "to": "search/preprocess/versions"
+  },
+  {
+   "from": "search/preprocess/chains",
+   "to": "search/units/exp1_vs_rl"
+  },
+  {
+   "from": "search/preprocess/versions",
+   "to": "search/units/exp1_vs_rl"
+  },
+  {
+   "from": "search/preprocess/references",
+   "to": "search/units/exp1_vs_rl"
+  },
+  {
+   "from": "search/preprocess/chains",
+   "to": "search/units/features_over_changes"
+  },
+  {
+   "from": "search/preprocess/labels",
+   "to": "search/units/features_over_changes"
+  },
+  {
+   "from": "search/preprocess/chains",
+   "to": "search/units/loop_vs_baselines"
+  },
+  {
+   "from": "search/preprocess/versions",
+   "to": "search/units/loop_vs_baselines"
+  },
+  {
+   "from": "search/preprocess/references",
+   "to": "search/units/loop_vs_baselines"
+  },
+  {
+   "from": "search/preprocess/slices",
+   "to": "search/units/loop_vs_baselines"
+  },
+  {
+   "from": "search/preprocess/versions",
+   "to": "search/units/open_weight_vs_proprietary"
+  },
+  {
+   "from": "search/preprocess/references",
+   "to": "search/units/open_weight_vs_proprietary"
+  },
+  {
+   "from": "search/preprocess/slices",
+   "to": "search/units/open_weight_vs_proprietary"
+  },
+  {
+   "from": "search/preprocess/agreement",
+   "to": "search/units/rater_agreement"
+  },
+  {
+   "from": "search/preprocess/versions",
+   "to": "search/units/stopped_chain"
+  },
+  {
+   "from": "search/preprocess/chains",
+   "to": "search/units/stopped_chain"
+  },
+  {
+   "from": "search/preprocess/chains",
+   "to": "search/units/three_models"
+  },
+  {
+   "from": "search/preprocess/versions",
+   "to": "search/units/three_models"
+  },
+  {
+   "from": "search/preprocess/citations",
+   "to": "search/units/works_cited"
+  },
+  {
+   "from": "search/preprocess/versions",
+   "to": "search/units/works_cited"
+  },
+  {
+   "from": "search/units/loop_vs_baselines",
+   "to": "figures/fig2"
+  },
+  {
+   "from": "search/units/features_over_changes",
+   "to": "figures/fig2"
+  },
+  {
+   "from": "search/units/three_models",
+   "to": "figures/fig2"
+  },
+  {
+   "from": "search/units/open_weight_vs_proprietary",
+   "to": "figures/fig2"
+  },
+  {
+   "from": "search/units/loop_vs_baselines",
+   "to": "figures/si_fig_exp1"
+  },
+  {
+   "from": "search/units/features_over_changes",
+   "to": "figures/si_fig_exp1"
+  },
+  {
+   "from": "search/units/three_models",
+   "to": "figures/si_fig_exp1"
+  },
+  {
+   "from": "search/units/open_weight_vs_proprietary",
+   "to": "figures/si_fig_exp1"
+  },
+  {
+   "from": "search/units/exp1_vs_rl",
+   "to": "figures/si_fig_exp1"
+  },
+  {
+   "from": "search/units/stopped_chain",
+   "to": "figures/si_fig_exp1"
+  },
+  {
+   "from": "search/units/rater_agreement",
+   "to": "tables/si_table_agreement"
+  },
+  {
+   "from": "search/units/works_cited",
+   "to": "tables/table1_citations"
+  }
+ ]
+}

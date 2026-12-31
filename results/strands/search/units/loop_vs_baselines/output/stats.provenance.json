@@ -1,0 +1,39 @@
+{
+ "node": "search/units/loop_vs_baselines",
+ "type": "unit",
+ "time": "2026-12-31T12:15:14+00:00",
+ "git_commit": "93a4a8153130f7adb0f63d2628281db7e553653a",
+ "git_dirty": false,
+ "params": {
+  "round": "extended"
+ },
+ "inputs": [
+  {
+   "node": "search/preprocess/chains",
+   "file": "chains.parquet",
+   "sha256": "c53d0b3f24cf39c2689a718b8e14f3a208b0d0c001bb5dd569d7791b1bedeba6"
+  },
+  {
+   "node": "search/preprocess/versions",
+   "file": "versions.parquet",
+   "sha256": "4366bf9d6777f13c3d917409d5ed2bc8684043b0cb720f38abe60cd4aa55083f"
+  },
+  {
+   "node": "search/preprocess/references",
+   "file": "references.parquet",
+   "sha256": "e72f3d137b5f01fccf5474ec8ea760bf4c7d1b14791adb7259275487cc2aea10"
+  },
+  {
+   "node": "search/preprocess/slices",
+   "file": "slices.parquet",
+   "sha256": "02628771ee77568e6f800eb34a6e25a058c14256d5ccf19118bb0bcb90cd5a1e"
+  }
+ ],
+ "outputs": [
+  {
+   "node": "search/units/loop_vs_baselines",
+   "file": "stats.json",
+   "sha256": "c2129cc537d80361419acc3d534204e44685cb796642c2379732a06cc75c8c1c"
+  }
+ ]
+}

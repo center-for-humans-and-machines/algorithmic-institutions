@@ -1,0 +1,11 @@
+type: generate
+strand: search
+description: >-
+  The labelling of the extended GLM-5.3 run (both experiments, chains and zero-shot; branch
+  handover-labeling, scripts/policy_finder/labeling/): three open-weight raters name the
+  rulebook's features in each version's rule and change. aggregate.py writes labels.tsv (a row
+  per version, the majority feature sets) and agreement.json; references.py writes
+  references.tsv (a row per version and cited work) and works.json (the resolved works).
+  Copy the four files into this node's output folder (data/search/labels/).
+awaits: the labelling outputs (labels.tsv, agreement.json, references.tsv, works.json)
+outputs: [labels]
