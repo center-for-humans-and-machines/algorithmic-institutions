@@ -44,6 +44,17 @@ pull request).
 
 ## Notes for the orchestrating session
 
+- 2026-12-31: the results agent was asked for more units on branch `handover-results-2` (first
+  attempts against RL, the proprietary campaign's first generation, the selected chain's
+  path, a unit and supplementary figure on the changes, `selected_rules` with a rule box,
+  author names in Table 1, a table manuscript element -> node). The Google Doc is updated
+  after it is merged; every number in the doc must come from a rendered node text.
+- The Google Doc today (Main, SI, Codebook tabs) still holds the old DeepSeek analysis in:
+  the first-attempt numbers of the introduction, the results paragraphs after Figure 2, Box 1
+  (the old rule), Table 1, SI sections 1, 2, 4 and 6, Supplementary Fig. 3, and the Codebook
+  tab names Hy4 as a rater and calls the rulebook preliminary. The rulebook was applied to
+  the full run as drafted; Levin has to say whether that stands.
+
 - The three agents were told on 2026-12-31 that the data is frozen. The S3 copy is complete
   since 2026-12-31 (see `docs/data_provenance.md`); `results/strands/search/generate/reevaluation/pull.py --source s3`
   can now be tried in place of DAIS.
