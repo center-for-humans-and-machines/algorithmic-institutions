@@ -1,9 +1,9 @@
 {
  "node": "search/units/open_weight_vs_proprietary",
  "type": "unit",
- "time": "2026-12-31T13:42:16+00:00",
- "git_commit": "a8266afe9bf9c5bb3dd95834f142f75a82a474e8",
- "git_dirty": true,
+ "time": "2026-12-31T13:55:43+00:00",
+ "git_commit": "e99c59efbb7672fc4753212b49000981b44c735e",
+ "git_dirty": false,
  "params": {
   "round": "extended"
  },
@@ -22,13 +22,18 @@
    "node": "search/preprocess/slices",
    "file": "slices.parquet",
    "sha256": "02628771ee77568e6f800eb34a6e25a058c14256d5ccf19118bb0bcb90cd5a1e"
+  },
+  {
+   "node": "search/preprocess/proprietary",
+   "file": "proprietary.parquet",
+   "sha256": "19aa3079049ef2b06393011814ee7a6ef2656d725faff67ab8a1f8ae34e1596d"
   }
  ],
  "outputs": [
   {
    "node": "search/units/open_weight_vs_proprietary",
    "file": "stats.json",
-   "sha256": "2db65ccf9352464d1c845ea28f2aae14979244eb3f4ce6713117f0a63c12cf7c"
+   "sha256": "d07dd9bbee7380cc0e590e1190dbc90af01a0854cdddc69014b689c7c89305f2"
   }
  ]
 }
