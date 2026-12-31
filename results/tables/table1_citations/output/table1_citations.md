@@ -27,4 +27,4 @@
 
 ## Results
 
-- In the two-group setting, 394 of 400 versions name at least one source (98%), citing 100 distinct works (69 resolved); in the one-group setting 364 of 383 (95%), 116 works (82 resolved). A version's notes list a median of 2 works in the two-group setting (2 among versions naming any) and 2 in the one-group setting (2); 6 versions (2%) and 19 (5%) name no work. The most cited work in the two-group setting is Fehr & Gächter (2000), listed by 62% of versions in 20 chains. (Table 1)
+- In the two-group setting, 394 of 400 versions name at least one source (98%), citing 99 distinct works (73 resolved); in the one-group setting 364 of 383 (95%), 116 works (83 resolved). A version's notes list a median of 2 works in the two-group setting (2 among versions naming any) and 2 in the one-group setting (2); 6 versions (2%) and 19 (5%) name no work. The most cited work in the two-group setting is Fehr & Gächter (2000), listed by 62% of versions in 20 chains. (Table 1)

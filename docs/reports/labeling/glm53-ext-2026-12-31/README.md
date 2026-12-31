@@ -34,9 +34,9 @@ Files:
   (changes, in the one-change chains) whose notes list each work, and the share
   that name any source.
 
-The citations were resolved with Crossref and, for the first 100, OpenAlex: the
-shared anonymous OpenAlex budget ran out during the run, and `references.py` went
-on with Crossref alone. Citations found nowhere (70 works) are kept as
+The citations were resolved with Crossref and OpenAlex (the anonymous OpenAlex
+budget ran out during the first run; the lookup was completed on 2026-12-31
+after its reset). Citations found nowhere (64 of 187 works) are kept as
 unresolved strings and counted by their normalised text.
 
 Full outputs (versions.jsonl, the raw ratings, references.tsv, works.json, the

@@ -115,11 +115,13 @@ node's "Supplementary Figure S2"; rounds in the boxes count from 1, the code fro
    Any further edit of `rulebook.md` means rating everything again.
 2. **Human check of the labels.** A sample of 231 items is drawn (`sample.json` on S3 under
    `policy_finder/labels/glm53-ext-2026-12-31/labels/`); nobody has rated it yet.
-3. **Citations.** 70 of 188 cited works were not resolved, because the free lookup budget of
-   OpenAlex ran out; they are counted as written. The ten most cited per setting are all
-   resolved. Rerunning `references.py` and then the `citations` preprocess step and
-   `shared.run all` completes it. Whether a cited work says what the agent claims was not
-   checked.
+3. **Citations.** 64 of 187 cited works are not resolved. All were looked up in Crossref
+   and OpenAlex (the lookup was completed on 2026-12-31 after OpenAlex's budget reset;
+   Table 1 did not change). The 64 are listed by 71 version notes in total, at most 3
+   each: citations with a comment attached, fragments of broken lines, and titles neither
+   database knows. They are counted as written, so a few such variants of a known work
+   (six of Ostrom 1990) are not added to its count. The ten most cited per setting are
+   all resolved. Whether a cited work says what the agent claims was not checked.
 4. **The RL comparison is unpaired**: the RL manager was played on its own seeds.
 5. **The proprietary-model comparison** is against a rule from a different procedure
    (free search, November 2026); it is a reference, not a controlled comparison.
