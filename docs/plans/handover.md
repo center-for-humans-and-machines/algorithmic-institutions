@@ -36,7 +36,7 @@ pull request).
 |---|---|---|---|
 | 1 | Data frozen: chain 5 cut, experiment 1 re-evaluation 1202268 is final | (cluster) | done 2026-12-31 |
 | 2 | Labelling pipeline ported, three raters, agreement report, citations table | `handover-labeling` | started 2026-12-31 (agent) |
-| 3 | Result reporting setup of `llm-strategic-tuning` (`levin/results-skeleton-fig5`) ported; units, figures, tables | `handover-results` | started 2026-12-31 (agent) |
+| 3 | Result reporting setup of `llm-strategic-tuning` (`levin/results-skeleton-fig5`) ported; units, figures, tables | `handover-results` | merged into `handover` 2026-12-31; comparisons (a) to (d) and (f) computed; the labelling units, Fig. 2b, Table 1 and the agreement table wait for the labelling files (copy them to `results/data/search/labels/`, rerun the three preprocess steps and `shared.run all`). Finding: the run folders on S3 have no `reevaluate/` folder; the data was pulled from DAIS |
 | 4 | Winning rules as configs with values, description, test; data provenance file | `handover-rules` | started 2026-12-31 (agent) |
 | 5 | Branches merged into `handover`; labelling and citation units computed on the final data | `handover` | after 1 to 4 |
 | 6 | Google Doc: figures, tables, numbers and text from the units' output | (doc) | after 5 |
