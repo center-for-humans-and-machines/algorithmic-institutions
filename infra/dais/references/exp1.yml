@@ -12,7 +12,8 @@ zero:
   constant_punishment: 0
 # The deployed RL manager (configs/simulation/manager_testing/31_EXP1_confirm)
 # needs its model in the sims' artifacts ($PF_ARTIFACTS on DAIS), which does
-# not hold it yet (scripts/fetch_large_files.py from S3):
+# not hold it yet (scripts/fetch_large_files.py from S3). It is played from
+# exp1_rl.yml with its own artifacts folder (656.43 +- 0.18 over 90,000 games):
 # rl_deployed:
 #   type: rl
 #   path: artifacts/manager/17_exp2_group_payoff_heavy_optimize/model/_manager.pt

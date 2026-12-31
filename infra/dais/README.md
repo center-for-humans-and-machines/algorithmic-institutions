@@ -25,6 +25,7 @@ Each one is served on one node of 8 GPUs (tensor parallel 8). The campaigns run 
 | `campaign_check.py` | Judges a campaign's state after a stage |
 | `reevaluate.py` | Re-evaluates a finished campaign on fresh seeds |
 | `references/exp{1,2}.yml` | Fixed managers that `reevaluate.py` plays beside the versions |
+| `references/exp1_rl.yml` | Experiment 1's deployed RL manager, played alone (`--references-only`) with a `PF_ARTIFACTS` that holds its model |
 | `agent_shell.sh`, `noinet.py` | The agent's shell: every command under a seccomp filter without internet sockets |
 | `cpu_slots.py`, `kill_job_children.py` | CPU pinning; stopping a job's processes |
 | `sim_python.sh` | Python in the sim image, for the acceptance check's `validate-rule` |
