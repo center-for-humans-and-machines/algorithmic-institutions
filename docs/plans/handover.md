@@ -1,0 +1,49 @@
+# [ACTIVE] Handover of the policy finder to a colleague
+
+Agreed with Levin on 2026-12-31. The colleague tests the winning two-group rule in an
+experiment and builds the wrapping code; everything he needs is inside this repo. Claude
+runs the steps without further input and keeps this file current (commit and push after each
+change). Branch: `handover`, on top of `restructure` (pull request #264, which Levin merges;
+the session's token cannot).
+
+## Decisions
+
+1. Raters for the labelling: DeepSeek-V4.1, GLM-5.3 and Mistral-5-flash. Hy4 is out. GLM rates
+   its own rules (raters see code only, chain names masked); the text says so.
+2. Labelled: the extended GLM-5.3 run only (both experiments, chains and zero-shot).
+3. Winning rules documented: the two-group rule `pfoc-exp2-glm53-high-ext-1-v19` (goes to the
+   experiment) and the one-group rule `pfoc-exp1-glm53-high-ext-20-v20` (Supplementary
+   Information only).
+4. Comparisons in the results text: (a) the loop against never punishing and against first
+   attempts; (b) the open-weight winner against the proprietary-model rule; (c) the one-group
+   setting against the RL manager; (d) the three open-weight models at 10 changes; (e) what
+   the chains converge on, features over changes and works cited, GLM-5.3 only; (f) chain 5
+   of experiment 1 as a short supplementary note.
+5. GLM-5.3 is the main run of the paper; the earlier DeepSeek-V4.1 run leaves it and
+   DeepSeek appears only in the three-model comparison.
+6. The Google Doc (Main and SI tabs) is edited directly; every change is listed in the
+   handover document.
+7. The handover document lives in `docs/handover/` and as a tab of the Google Doc.
+8. The colleague uses the rule inside this repo only (config, values, description, inputs,
+   a test that plays it in the simulator).
+9. Chain 5 of experiment 1 is run to version 21 (jobs in `final-runs-state.md`).
+
+## Steps
+
+| # | Step | Branch | State |
+|---|---|---|---|
+| 1 | Chain 5 finishes, final re-evaluation of experiment 1 | (cluster) | running, hourly check |
+| 2 | Labelling pipeline ported, three raters, agreement report, citations table | `handover-labeling` | started 2026-12-31 (agent) |
+| 3 | Result reporting setup of `llm-strategic-tuning` (`levin/results-skeleton-fig5`) ported; units, figures, tables | `handover-results` | started 2026-12-31 (agent) |
+| 4 | Winning rules as configs with values, description, test; data provenance file | `handover-rules` | started 2026-12-31 (agent) |
+| 5 | Branches merged into `handover`; labelling and citation units computed on the final data | `handover` | after 1 to 4 |
+| 6 | Google Doc: figures, tables, numbers and text from the units' output | (doc) | after 5 |
+| 7 | Handover document, in the repo and as a doc tab; pull request | `handover` | after 6 |
+
+## Notes for the orchestrating session
+
+- When chain 5 and its re-evaluation are done: rerun the labelling `collect.py` for the
+  experiment 1 run folder and resume the three rating jobs (new versions only), rerun the
+  preprocess steps and units, then steps 5 to 7.
+- The RL reference of experiment 1 is in `run_folders/rl-reference-exp1-2026-12-31/` on DAIS
+  (656.43 +- 0.18, own seeds).
