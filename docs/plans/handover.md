@@ -39,8 +39,8 @@ pull request).
 | 3 | Result reporting setup of `llm-strategic-tuning` (`levin/results-skeleton-fig5`) ported; units, figures, tables | `handover-results` | merged into `handover` 2026-12-31; comparisons (a) to (d) and (f) computed; the labelling units, Fig. 2b, Table 1 and the agreement table wait for the labelling files (copy them to `results/data/search/labels/`, rerun the three preprocess steps and `shared.run all`). Finding: the run folders on S3 have no `reevaluate/` folder; the data was pulled from DAIS |
 | 4 | Winning rules as configs with values, description, test; data provenance file | `handover-rules` | merged into `handover` 2026-12-31: `docs/handover/winning_rules.md`, `docs/data_provenance.md`, rule configs, sim configs 31/32, `test_winning_rules.py`; both scores reproduced on DAIS (job 1253137). S3 completed by hand afterwards (experiment 1 run folder synced, re-evaluation result files uploaded for all runs) |
 | 5 | Branches merged into `handover`; labelling and citation units computed on the final data | `handover` | done 2026-12-31: all 8 units, 2 figures, 2 tables built; 32 tests pass |
-| 6 | Google Doc: figures, tables, numbers and text from the units' output | (doc) | after 5 |
-| 7 | Handover document, in the repo and as a doc tab; pull request | `handover` | after 6 |
+| 6 | Google Doc: figures, tables, numbers and text from the units' output | (doc) | done 2026-12-31: Main, SI and Codebook tabs edited from the nodes' rendered text; the changes are listed in `docs/handover/README.md` section 5 |
+| 7 | Handover document, in the repo and as a doc tab; pull request | `handover` | done 2026-12-31: `docs/handover/README.md` and the doc tab "Handover"; pull request opened. Open with Levin: the rulebook's "preliminary" line (README section 6) |
 
 ## Notes for the orchestrating session
 
