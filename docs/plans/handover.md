@@ -3,8 +3,9 @@
 Agreed with Levin on 2026-12-31. The colleague tests the winning two-group rule in an
 experiment and builds the wrapping code; everything he needs is inside this repo. Claude
 runs the steps without further input and keeps this file current (commit and push after each
-change). Branch: `handover`, on top of `restructure` (pull request #264, which Levin merges;
-the session's token cannot).
+change). Branch: `handover`, on top of `main` (pull request #264 with the restructure was merged by
+Levin on 2026-12-31; the session's token cannot merge, so Levin also merges the handover
+pull request).
 
 ## Decisions
 
