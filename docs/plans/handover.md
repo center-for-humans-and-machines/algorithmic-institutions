@@ -37,15 +37,15 @@ pull request).
 | 1 | Data frozen: chain 5 cut, experiment 1 re-evaluation 1202268 is final | (cluster) | done 2026-12-31 |
 | 2 | Labelling pipeline ported, three raters, agreement report, citations table | `handover-labeling` | started 2026-12-31 (agent) |
 | 3 | Result reporting setup of `llm-strategic-tuning` (`levin/results-skeleton-fig5`) ported; units, figures, tables | `handover-results` | merged into `handover` 2026-12-31; comparisons (a) to (d) and (f) computed; the labelling units, Fig. 2b, Table 1 and the agreement table wait for the labelling files (copy them to `results/data/search/labels/`, rerun the three preprocess steps and `shared.run all`). Finding: the run folders on S3 have no `reevaluate/` folder; the data was pulled from DAIS |
-| 4 | Winning rules as configs with values, description, test; data provenance file | `handover-rules` | started 2026-12-31 (agent) |
+| 4 | Winning rules as configs with values, description, test; data provenance file | `handover-rules` | merged into `handover` 2026-12-31: `docs/handover/winning_rules.md`, `docs/data_provenance.md`, rule configs, sim configs 31/32, `test_winning_rules.py`; both scores reproduced on DAIS (job 1253137). S3 completed by hand afterwards (experiment 1 run folder synced, re-evaluation result files uploaded for all runs) |
 | 5 | Branches merged into `handover`; labelling and citation units computed on the final data | `handover` | after 1 to 4 |
 | 6 | Google Doc: figures, tables, numbers and text from the units' output | (doc) | after 5 |
 | 7 | Handover document, in the repo and as a doc tab; pull request | `handover` | after 6 |
 
 ## Notes for the orchestrating session
 
-- The three agents were told on 2026-12-31 that the data is frozen. Check that the S3 copy of
-  the experiment 1 run folder is complete (the last campaign jobs were cut or cancelled); the
-  provenance agent reports on it.
+- The three agents were told on 2026-12-31 that the data is frozen. The S3 copy is complete
+  since 2026-12-31 (see `docs/data_provenance.md`); `results/strands/search/generate/reevaluation/pull.py --source s3`
+  can now be tried in place of DAIS.
 - The RL reference of experiment 1 is in `run_folders/rl-reference-exp1-2026-12-31/` on DAIS
   (656.43 +- 0.18, own seeds).

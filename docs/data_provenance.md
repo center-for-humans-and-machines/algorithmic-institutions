@@ -15,9 +15,15 @@ run folder: `scripts/policy_finder/run_store.py` and the README at
 **What S3 holds of a run.** `run_store.sync` uploads `manifest.json`, `code/`, the version
 folders `chains/<chain>/versions/` with `chains/<chain>/index.json`, and `campaign/`, when a
 version is scored and when the campaign ends. It does not upload `reevaluate/` (the
-re-evaluations), `worktrees/`, `agent_runs/`, `local_cluster/` or `exports/`, nor the sims'
-per-round `*.parquet` (not recorded). So no run's re-evaluation is on S3, and the S3 copy is
-a fraction of the DAIS folder. **Complete** below means: every DAIS file of the synced part
+re-evaluations; added by hand, next paragraph), `worktrees/`, `agent_runs/`, `local_cluster/` or `exports/`, nor the sims'
+per-round `*.parquet` (not recorded). So the S3 copy is
+a fraction of the DAIS folder. The re-evaluations' result files were added to S3 by hand on
+2026-12-31 with `aws s3 sync`, under `<run>/reevaluate/<campaign>/` for the nine campaign
+run folders of the two tables below and the RL reference: the `*.tsv` and `*.json` files at
+the top of each re-evaluation (lineages, versions, references, curve, slices, summary,
+resume; 7 objects per campaign), which is all the result units in `results/` read. The
+per-slice simulation folders stay on DAIS only (0.2 to 1.6 GB per run), except the RL
+reference's per-slice `score.json`. **Complete** below means: every DAIS file of the synced part
 is on S3 under the same key with the same size (listings of 2026-12-31, 983,815 DAIS files
 and 217,851 S3 objects); for the two extended one-change runs, the MD5 of every version's
 `manifest.json`, `state.json`, `instance.json` and every chain's `index.json` (2,541
@@ -89,10 +95,13 @@ Chain 5 was cut on 2026-12-31 (Levin's decision); nothing writes to this run fol
 and the run is final. Chain 5 has 14 versions recorded (v1 to v14; v4 to v6 and v8 to v14
 without a final run) and a v15 folder from the cancelled job; v16 to v21 never started.
 
-**S3 copy of `glm53-ext-oc20x20-exp1-2026-12-26`: incomplete.** None of its campaign jobs
-ended normally, so the end-of-campaign upload never ran. The 413 scored or failed versions
+**S3 copy of `glm53-ext-oc20x20-exp1-2026-12-26`: completed by hand on 2026-12-31.** None of
+its campaign jobs ended normally, so the end-of-campaign upload never ran; the command below
+was run after the check described here (with `module load python-waterboa/2024.06`; it
+reported the run as uploaded, and `campaign/` with 4 objects and chain 5's v15 folder with 4
+objects are now listed on S3). What the check had found: The 413 scored or failed versions
 (19 chains x 21 versions and chain 5's v1 to v14) are on S3 and match DAIS (keys and sizes;
-MD5 of every manifest, state, instance and index file). Missing on S3, 8 files:
+MD5 of every manifest, state, instance and index file). Missing on S3 at the time of the check, 8 files:
 
 - `campaign/` (the whole folder): `dais-one-change-exp1.json` (the campaign state, which
   `reevaluate.py` reads), `.log`, `.rows.json`, `.summary.md`;
@@ -100,8 +109,8 @@ MD5 of every manifest, state, instance and index file). Missing on S3, 8 files:
   (`manifest.json`, `state.json` with status `running`, `instance.json`, `pipeline.log`):
   the version cut by the cancellation.
 
-Not uploaded, as in every run: `reevaluate/`. The command that completes the S3 copy (not
-run; it uploads only what differs, run on a DAIS login node with the bucket's credentials in
+Not uploaded by `run_store`, as in every run: `reevaluate/` (its result files were added by
+hand, see above). The command that completed the S3 copy (it uploads only what differs, run on a DAIS login node with the bucket's credentials in
 the environment and `AWS_ENDPOINT_URL=https://objectstore.hpccloud.mpcdf.mpg.de`):
 
 ```bash
@@ -118,7 +127,7 @@ folders. Not checked further.
 
 | run folder | what | jobs | re-evaluation | S3 |
 |---|---|---|---|---|
-| `rl-reference-exp1-2026-12-31` | experiment 1's deployed RL manager (`artifacts/manager/17_exp2_group_payoff_heavy_optimize/model/_manager.pt`, sha256 `11e34336...`, in the folder's `artifacts/`) played alone with the 21/22 v4 clones, `reevaluate.py --references-only` (`references/exp1_rl.yml`) on the extended experiment 1 campaign's setting | 1252677 (1252649 a test before it), both `COMPLETED` | seed 100000, 45 slices of 2000 episodes; unbatched, so its own seeds: 656.43 +- 0.18 (`reevaluate/rl-deployed-exp1/references.tsv`) | **not on S3**; DAIS only, 9.1 MB, 395 files. No `manifest.json` (not a campaign); commit `0414d8d6` per the job log |
+| `rl-reference-exp1-2026-12-31` | experiment 1's deployed RL manager (`artifacts/manager/17_exp2_group_payoff_heavy_optimize/model/_manager.pt`, sha256 `11e34336...`, in the folder's `artifacts/`) played alone with the 21/22 v4 clones, `reevaluate.py --references-only` (`references/exp1_rl.yml`) on the extended experiment 1 campaign's setting | 1252677 (1252649 a test before it), both `COMPLETED` | seed 100000, 45 slices of 2000 episodes; unbatched, so its own seeds: 656.43 +- 0.18 (`reevaluate/rl-deployed-exp1/references.tsv`) | its `reevaluate/` result files and per-slice `score.json` are on S3 since 2026-12-31 (49 objects); the rest (the artifacts copy, 9.1 MB and 395 files in all) is on DAIS only. No `manifest.json` (not a campaign); commit `0414d8d6` per the job log |
 
 ## 4. The proprietary-model runs of November 2026 (converted)
 
