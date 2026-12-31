@@ -4,16 +4,16 @@
 
 | Feature | Rules: Fleiss' kappa | Rules: agreement | Changes: Fleiss' kappa | Changes: agreement |
 |---|---|---|---|---|
-| Fixed standard | 0.74 | 0.97 | 0.73 | 0.93 |
-| Relative standard | 0.92 | 0.97 | 0.86 | 0.97 |
-| Graded amount | 0.99 | 1.00 | 0.77 | 0.94 |
-| Flat amount | 0.89 | 0.99 | 0.86 | 0.99 |
-| Limit on amount | 0.89 | 0.95 | 0.83 | 0.96 |
-| Round dependence | 0.89 | 0.98 | 0.84 | 0.92 |
-| Switching dependence | 0.89 | 0.95 | 0.83 | 0.95 |
-| History dependence | 0.99 | 1.00 | 0.93 | 0.97 |
-| All features, pooled | 0.95 | 0.74 | 0.84 | 0.58 |
+| Fixed standard | 0.74 | 0.97 | 0.75 | 0.94 |
+| Relative standard | 0.92 | 0.97 | 0.88 | 0.97 |
+| Graded amount | 0.99 | 1.00 | 0.79 | 0.95 |
+| Flat amount | 0.91 | 0.99 | 0.90 | 0.99 |
+| Limit on amount | 0.90 | 0.95 | 0.82 | 0.96 |
+| Round dependence | 0.91 | 0.98 | 0.85 | 0.93 |
+| Switching dependence | 0.90 | 0.96 | 0.83 | 0.95 |
+| History dependence | 0.99 | 1.00 | 0.94 | 0.98 |
+| All features, pooled | 0.96 | 0.76 | 0.85 | 0.62 |
 
 ## Results
 
-- Over all features, Fleiss' kappa is 0.95 for rules and 0.84 for changes; all three raters name the same set of features for 74% of rules and 58% of changes. Of 694 rated changes, 91% name every feature in which the majority labels of the rule before and after the change differ. (Supplementary Table)
+- Over all features, Fleiss' kappa is 0.96 for rules and 0.85 for changes; all three raters name the same set of features for 76% of rules and 62% of changes. Of 694 rated changes, 90% name every feature in which the majority labels of the rule before and after the change differ. (Supplementary Table)

@@ -72,7 +72,7 @@ labelling outputs are in `docs/reports/labeling/glm53-ext-2026-12-31/` and on S3
 `policy_finder/labels/`. The data is frozen.
 
 The labels: three open-weight models (DeepSeek-V4.1, GLM-5.3, Mistral-5-flash) labelled all
-823 scored versions from the code alone. Agreement: Fleiss' kappa 0.95 for rules, 0.84 for
+823 scored versions from the code alone. Agreement: Fleiss' kappa 0.96 for rules, 0.85 for
 changes. Pipeline: `scripts/policy_finder/labeling/README.md`.
 
 ## 5. What changed in the Google Doc on 2026-12-31
@@ -109,12 +109,11 @@ node's "Supplementary Figure S2"; rounds in the boxes count from 1, the code fro
 
 ## 6. Open points
 
-1. **The rulebook is final** (Levin, 2026-12-31). It was applied to the full run as drafted.
-   Its opening line still says "preliminary": that line stays in
-   `scripts/policy_finder/labeling/rulebook.md`, because the file is the text the raters
-   received word for word and the ratings are tied to its hash (a changed file would make
-   `aggregate.py` leave out every rating). The Codebook tab says the same.
-2. **Human check of the labels.** A sample of 227 items is drawn (`sample.json` on S3 under
+1. **The rulebook is final** (Levin, 2026-12-31). The first rating used a rulebook with a
+   "preliminary" note in its text; the note was removed and all three raters rated the run
+   again (jobs 1254923, 1254924, 1255370). All label numbers are from the second rating.
+   Any further edit of `rulebook.md` means rating everything again.
+2. **Human check of the labels.** A sample of 231 items is drawn (`sample.json` on S3 under
    `policy_finder/labels/glm53-ext-2026-12-31/labels/`); nobody has rated it yet.
 3. **Citations.** 70 of 188 cited works were not resolved, because the free lookup budget of
    OpenAlex ran out; they are counted as written. The ten most cited per setting are all

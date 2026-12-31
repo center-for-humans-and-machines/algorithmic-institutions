@@ -1,7 +1,7 @@
 # Labels of the extended GLM-5.3 run (2026-12-31)
 
 Every scored agent version of the extended GLM-5.3 run, labelled by three raters
-with `scripts/policy_finder/labeling/` (rulebook sha256 `0c62c004b4ec`), and the
+with `scripts/policy_finder/labeling/` (rulebook sha256 `1955773b782d`), and the
 works the agents cite.
 
 | Run folder (DAIS `policy-finder-agents/run_folders/`) | Campaign | Versions | Rated changes | First punishment | Values only | First rule |
@@ -16,10 +16,12 @@ in experiment 1 chain 5 (cut on 2026-12-31) its failed versions 4-6 and 8-14 (no
 rule), version 15 (cut mid-run) and 16-21 (never started).
 
 Raters (DAIS jobs, reasoning effort high, temperature 0, guided JSON): DeepSeek-V4.1-Flash-1017
-(job 1252887), GLM-5.3 (job 1252888, 20 requests at once), Mistral-5-Flash
-(`mistralai/NemoChonk-Flash-422B-A24B-Preview`, job 1252889). Every item got a valid
-answer from every rater (0 invalid, 0 endpoint failures; DeepSeek needed a second
-attempt on 15 items). GLM-5.3 rates its own rules: raters see code only, chain
+(job 1254923), GLM-5.3 (job 1254924, 20 requests at once), Mistral-5-Flash
+(`mistralai/NemoChonk-Flash-422B-A24B-Preview`, job 1255370; 1254925 failed at server
+start on daisg101). Every item got a valid answer from every rater. This is the second
+rating: the first (jobs 1252887 to 1252889, rulebook `0c62c004b4ec`) had a "preliminary"
+note in the rulebook, which Levin had removed on 2026-12-31; its ratings stay in the
+ratings files and its tables in `labels_first_rulebook/` on DAIS and S3, unused. GLM-5.3 rates its own rules: raters see code only, chain
 names masked.
 
 Files:
