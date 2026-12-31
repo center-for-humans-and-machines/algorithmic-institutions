@@ -35,10 +35,10 @@ pull request).
 | # | Step | Branch | State |
 |---|---|---|---|
 | 1 | Data frozen: chain 5 cut, experiment 1 re-evaluation 1202268 is final | (cluster) | done 2026-12-31 |
-| 2 | Labelling pipeline ported, three raters, agreement report, citations table | `handover-labeling` | started 2026-12-31 (agent) |
+| 2 | Labelling pipeline ported, three raters, agreement report, citations table | `handover-labeling` | merged into `handover` 2026-12-31: 823 versions, 1517 items per rater, no invalid rating; results in `docs/reports/labeling/glm53-ext-2026-12-31/`, on DAIS and on S3 (`policy_finder/labels/glm53-ext-2026-12-31/`). Open: 70 of 188 cited works unresolved because OpenAlex's anonymous budget ran out; rerun `references.py` after the reset and recompute the citation unit |
 | 3 | Result reporting setup of `llm-strategic-tuning` (`levin/results-skeleton-fig5`) ported; units, figures, tables | `handover-results` | merged into `handover` 2026-12-31; comparisons (a) to (d) and (f) computed; the labelling units, Fig. 2b, Table 1 and the agreement table wait for the labelling files (copy them to `results/data/search/labels/`, rerun the three preprocess steps and `shared.run all`). Finding: the run folders on S3 have no `reevaluate/` folder; the data was pulled from DAIS |
 | 4 | Winning rules as configs with values, description, test; data provenance file | `handover-rules` | merged into `handover` 2026-12-31: `docs/handover/winning_rules.md`, `docs/data_provenance.md`, rule configs, sim configs 31/32, `test_winning_rules.py`; both scores reproduced on DAIS (job 1253137). S3 completed by hand afterwards (experiment 1 run folder synced, re-evaluation result files uploaded for all runs) |
-| 5 | Branches merged into `handover`; labelling and citation units computed on the final data | `handover` | after 1 to 4 |
+| 5 | Branches merged into `handover`; labelling and citation units computed on the final data | `handover` | done 2026-12-31: all 8 units, 2 figures, 2 tables built; 32 tests pass |
 | 6 | Google Doc: figures, tables, numbers and text from the units' output | (doc) | after 5 |
 | 7 | Handover document, in the repo and as a doc tab; pull request | `handover` | after 6 |
 

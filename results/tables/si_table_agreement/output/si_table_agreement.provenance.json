@@ -1,0 +1,22 @@
+{
+ "node": "tables/si_table_agreement",
+ "type": "table",
+ "time": "2026-12-31T13:42:19+00:00",
+ "git_commit": "a8266afe9bf9c5bb3dd95834f142f75a82a474e8",
+ "git_dirty": true,
+ "params": {},
+ "inputs": [
+  {
+   "node": "search/units/rater_agreement",
+   "file": "stats.json",
+   "sha256": "0a5b3214b753530e9c70be52649b73dd9e2eb0acaf90a7aa1f47e7bb82032610"
+  }
+ ],
+ "outputs": [
+  {
+   "node": "tables/si_table_agreement",
+   "file": "si_table_agreement.md",
+   "sha256": "d9b3dfec40465b0a87334a1ebafe59205a6e2ff471fffd707aac235b319cfda5"
+  }
+ ]
+}

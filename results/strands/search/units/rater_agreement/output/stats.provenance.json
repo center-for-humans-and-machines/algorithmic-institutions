@@ -1,0 +1,22 @@
+{
+ "node": "search/units/rater_agreement",
+ "type": "unit",
+ "time": "2026-12-31T13:42:16+00:00",
+ "git_commit": "a8266afe9bf9c5bb3dd95834f142f75a82a474e8",
+ "git_dirty": true,
+ "params": {},
+ "inputs": [
+  {
+   "node": "search/preprocess/agreement",
+   "file": "agreement.parquet",
+   "sha256": "80937f50fc6731eb2b3b4f36da293b3240472f0bd6e96313befc94e6e0a089d4"
+  }
+ ],
+ "outputs": [
+  {
+   "node": "search/units/rater_agreement",
+   "file": "stats.json",
+   "sha256": "0a5b3214b753530e9c70be52649b73dd9e2eb0acaf90a7aa1f47e7bb82032610"
+  }
+ ]
+}
