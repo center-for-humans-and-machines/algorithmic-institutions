@@ -1,0 +1,10 @@
+type: preprocess
+description: >-
+  Every version of every agent campaign, one row each: run, campaign, round (extended GLM-5.3
+  run or three-model round), experiment, model, mode (one change at a time or zero-shot),
+  chain, changes made (generation - 1; the starting rule of a chain never punishes), the
+  campaign's status (scored, failed; a version running when the campaign was stopped is cut,
+  one never started is not run), the recorded and the re-evaluated score with their standard
+  errors, and whether the campaign selected it (its best final rule by recorded score).
+inputs: [search/generate/reevaluation]
+outputs: [derived/versions.parquet]

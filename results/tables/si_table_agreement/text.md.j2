@@ -1,0 +1,10 @@
+{%- set r = rater_agreement -%}
+# Supplementary Table: rater agreement
+
+**Supplementary Table | Agreement of the three raters.** DeepSeek-V4.1, GLM-5.3 and Mistral-5-flash each named, on their own, the features of every version of the extended GLM-5.3 run: of its rule (parameters and code) and of its change against the version it was built on (a diff). The raters saw code only, with the chain's name masked; GLM-5.3 thus also rated rules it wrote. Fleiss' kappa of the three raters' yes or no per feature; agreement: the mean over the three pairs of the share of items on which a pair agrees. Last row: Fleiss' kappa pooled over all features, and the share of items on which all three name the same set of features.
+
+{{ table }}
+
+## Results
+
+- Over all features, Fleiss' kappa is {{ r.rule.pooled_fleiss_kappa | num(2) }} for rules and {{ r.change.pooled_fleiss_kappa | num(2) }} for changes; all three raters name the same set of features for {{ r.rule.exact_all | pct }} of rules and {{ r.change.exact_all | pct }} of changes. Of {{ r.consistency.n | int }} rated changes, {{ r.consistency.rate | pct }} name every feature in which the majority labels of the rule before and after the change differ. (Supplementary Table)

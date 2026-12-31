@@ -1,0 +1,23 @@
+type: generate
+strand: search
+description: >-
+  The DAIS re-evaluation of every policy-finder campaign on common seeds (seed 100000; 15
+  slices of 2000 episodes in experiment 2, 45 in experiment 1): per campaign lineages.tsv,
+  versions.tsv, references.tsv, summary.json and slices.tsv from reevaluate/<campaign>/, and
+  the campaign's own record of each version (campaign/<campaign>.rows.json). The RL manager
+  of experiment 1 was re-evaluated on its own seeds. Pulled read-only by pull.py.
+outputs: [runs]
+params:
+  dais: dais:/dais/fs/scratch/levinb/policy-finder-agents/run_folders
+  s3: s3://chm-algorithmic-institutions/policy_finder/runs
+  runs:
+    glm53-ext-oc20x20-exp2-2026-12-26: [dais-one-change-exp2]
+    glm53-ext-oc20x20-exp1-2026-12-26: [dais-one-change-exp1]
+    glm53-ext-zs20-2026-12-26: [dais-zero-shot-exp1, dais-zero-shot-exp2]
+    dsv41-oc10x10-2026-12-25: [dais-one-change-exp1, dais-one-change-exp2]
+    glm53-oc10x10-2026-12-25: [dais-one-change-exp1, dais-one-change-exp2]
+    mistral5-oc10x10-2026-12-25: [dais-one-change-exp1, dais-one-change-exp2]
+    dsv41-zs20-2026-12-25: [dais-zero-shot-exp1, dais-zero-shot-exp2]
+    mistral5-zs20-2026-12-25: [dais-zero-shot-exp1, dais-zero-shot-exp2]
+    glm53-zs20-s20-2026-12-25: [dais-zero-shot-exp1, dais-zero-shot-exp2]
+    rl-reference-exp1-2026-12-31: [rl-deployed-exp1]

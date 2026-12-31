@@ -1,0 +1,10 @@
+type: preprocess
+description: >-
+  Rater agreement of the labelling (agreement.json), long: one row per measure, item kind
+  (rule or change) and feature: Fleiss' kappa of the three raters per feature; each pair's
+  agreement and Cohen's kappa per feature; over all features the pooled Fleiss' kappa, the
+  mean of the features' Fleiss' kappas, each pair's pooled agreement and kappa and exact
+  feature-set agreement, the three raters' exact agreement; and the consistency of rated
+  changes with the rules they produce.
+inputs: [search/generate/labels]
+outputs: [derived/agreement.parquet]

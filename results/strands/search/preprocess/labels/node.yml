@@ -1,0 +1,9 @@
+type: preprocess
+description: >-
+  The majority labels of every labelled version (features at least two of the three raters
+  name), long: one row per version, item (its rule, or its change against its base) and
+  rulebook feature, with whether the majority names it. A version whose majority set is empty
+  or missing (fewer than two valid answers) is left out; versions not rated (the seed of a
+  chain, failed and cut versions) have no rows.
+inputs: [search/generate/labels]
+outputs: [derived/labels.parquet]
