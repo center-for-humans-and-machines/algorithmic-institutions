@@ -28,6 +28,16 @@ import pandas as pd
 from . import dag, paths, style, text
 from .dag import Node
 
+# uncommitted changes other than the outputs a run writes (outputs and provenance)
+DIRTY = (
+    "status",
+    "--porcelain",
+    "--untracked-files=no",
+    "--",
+    ".",
+    ":(exclude,glob)results/**/output/**",
+    ":(exclude)results/strands/search/generate/reevaluation/pulled.json",
+)
 HOW = {
     "generate": "pull it (the node's pull script) or produce it as its node.yml says",
     "preprocess": "run the step by name",
@@ -74,7 +84,7 @@ def _record(node: Node, nodes: dict) -> None:
         "type": node.type,
         "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "git_commit": _git("rev-parse", "HEAD"),
-        "git_dirty": bool(_git("status", "--porcelain", "--untracked-files=no")),
+        "git_dirty": bool(_git(*DIRTY)),
         "params": node.spec.get("params", {}),
         "inputs": _hashed({i: nodes[i].outputs[0] for i in node.inputs}),
         "outputs": _hashed({node.id: node.outputs[0]}),

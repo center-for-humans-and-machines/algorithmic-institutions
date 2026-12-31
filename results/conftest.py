@@ -16,6 +16,13 @@ JITTER = (
     0.9,
 )  # per-slice offsets; they sum to zero, so a score is the slice mean
 TAG = {"dsv41": "dsv41", "glm53": "glm53", "mistral5": "mistral5"}
+# the labelling's kind of change and operation, by the version's generation
+KINDS = {
+    2: ("first punishment", "add"),
+    3: ("rated", "add"),
+    4: ("rated", "modify"),
+    5: ("values only", "modify"),
+}
 
 
 def _write(folder: Path, name: str, rows: list) -> None:
@@ -213,16 +220,41 @@ def fake_proprietary(folder: Path) -> None:
         ("pf-20261105", "pf-b-v2", 630.0, 3),
     ):
         folder.mkdir(parents=True, exist_ok=True)
+        first = stem.replace("-v2", "-1")
         info = {
             "seed": 100000,
             "slices": 15 if campaign.endswith("4") else 45,
             "final_best": stem,
+            "first_generation_best": first,
         }
         (folder / f"{campaign}.summary.json").write_text(json.dumps(info))
+        # two first rules (the better recorded one re-evaluates lower), one later
+        versions = [
+            (1, first, first, score - 4, score - 6),
+            (
+                1,
+                stem.replace("-v2", "-2"),
+                stem.replace("-v2", "-2"),
+                score - 5,
+                score - 3,
+            ),
+            (2, first, stem, score - 1, score),
+        ]
         _write(
             folder,
             f"{campaign}.versions.tsv",
-            [{"stem": stem, "reevaluated": score, "reevaluated_se": 0.2}],
+            [
+                {
+                    "generation": g,
+                    "lineage": lineage,
+                    "stem": s,
+                    "status": "scored",
+                    "recorded": recorded,
+                    "reevaluated": reevaluated,
+                    "reevaluated_se": 0.2,
+                }
+                for g, lineage, s, recorded, reevaluated in versions
+            ],
         )
         _write(
             folder,
@@ -254,16 +286,22 @@ def fake_labels(folder: Path) -> None:
             for g in range(2, changes + 2):
                 stem = f"pfoc-{experiment}-glm53-{run}-{c}-v{g}"
                 features = ["fixed standard"] + (["round dependence"] if g >= 3 else [])
+                kind, operation = KINDS[g]
                 labels.append(
                     {
                         "id": f"dais-one-change-{experiment}/{stem}",
                         "run": run,
                         "mode": "one-change",
                         "setting": experiment,
+                        "version": g,
+                        "base_version": g - 1,
+                        "change_kind": kind,
+                        "operation": operation,
                         "rule [majority]": ";".join(features),
                         "change [majority]": (
                             "round dependence" if g == 3 else "none of these"
                         ),
+                        "consistent": "True" if kind == "rated" else "n/a",
                     }
                 )
                 source = "note" if (experiment, c) == ("exp2", 1) else "none"
@@ -286,8 +324,13 @@ def fake_labels(folder: Path) -> None:
                     "run": "glm53-ext-zs20-x",
                     "mode": "zero-shot",
                     "setting": experiment,
+                    "version": 1,
+                    "base_version": "",
+                    "change_kind": "first rule",
+                    "operation": "",
                     "rule [majority]": "fixed standard",
                     "change [majority]": "",
+                    "consistent": "n/a",
                 }
             )
             cited.append(
@@ -405,6 +448,8 @@ def frames(fake_root: Path) -> dict:
         "labels",
         "agreement",
         "citations",
+        "changes",
+        "proprietary",
     ):
         module = importlib.import_module(f"strands.search.preprocess.{step}.preprocess")
         built[step] = module.SCHEMA.validate(module.build(sources, {}))

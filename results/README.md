@@ -22,24 +22,27 @@ results/
   shared/     paths, dag, run (runner + provenance), inference, sources, style, panels,
               text, vocabulary, testing
   strands/search/generate/    reevaluation (DAIS, pull.py), proprietary_reference
-                              (committed), labels (the labelling's outputs, copied in)
-  strands/search/preprocess/  versions, chains, references, slices, labels, agreement,
-                              citations
+                              (committed), labels (the labelling's outputs, copied in),
+                              winning_rules (the rule configs, read in place)
+  strands/search/preprocess/  versions, chains, references, slices, proprietary, rules,
+                              labels, agreement, citations, changes
   strands/search/units/       loop_vs_baselines, open_weight_vs_proprietary, exp1_vs_rl,
                               three_models, stopped_chain, features_over_changes,
-                              rater_agreement, works_cited
-  figures/    fig2, si_fig_exp1
-  tables/     table1_citations, si_table_agreement
+                              changes_made, rater_agreement, works_cited, selected_rules
+  figures/    fig2, si_fig_exp1, si_fig_changes
+  tables/     table1_citations, si_table_agreement, box_selected_rules
   dag.json    every node and edge, generated
   data/       pulled sources and derived frames (git-ignored)
 ```
 
-`UNITS.md` lists every unit, what it reads and where its numbers are used.
+`UNITS.md` lists every unit, what it reads and where its numbers are used, and maps every
+manuscript element (figure, table, group of results sentences) to its node and stats field.
 
 ## A node
 
 Every node folder has a `node.yml` (`type`, a `description`, `inputs` as node ids,
-`outputs`, optional `params`; a unit may say what it `awaits`) and one module named after
+`outputs`, optional `params`; a unit may say what it `awaits`; a generate node may be
+`committed` in its folder or `in_repo`, read from the repository) and one module named after
 its type:
 
 | Module | Exposes |
@@ -68,7 +71,7 @@ From `results/`, with the repo's environment (`uv run`, Python 3.9):
 
 ```sh
 uv run python strands/search/generate/reevaluation/pull.py       # DAIS -> data/search/runs
-for s in versions chains references slices; do
+for s in versions chains references slices proprietary rules; do
   uv run python -m shared.run search/preprocess/$s; done           # sources -> frames
 uv run python -m shared.run all                                    # units, figures, tables
 uv run python -m shared.run figures/fig2                           # one target and its units
@@ -82,7 +85,7 @@ copy `labels.tsv`, `agreement.json`, `references.tsv` and `works.json` to
 `data/search/labels/`, then:
 
 ```sh
-for s in labels agreement citations; do
+for s in labels agreement citations changes; do
   uv run python -m shared.run search/preprocess/$s; done
 uv run python -m shared.run all
 ```
@@ -107,7 +110,14 @@ tables build on a clone without data.
 - **The proprietary-model campaigns** (`search/generate/proprietary_reference`), re-evaluated
   on the same seeds in November 2026; copied from the tag `open-weights-2026-11-29`
   (`docs/reports/policy_finder_reference_curves/`) and committed.
-- **The labelling** (`search/generate/labels`), see above.
+- **The labelling** (`search/generate/labels`), see above. `labels.tsv` and
+  `agreement.json` are also in `docs/reports/labeling/glm53-ext-2026-12-31/`; all four files
+  are on DAIS (`/dais/fs/scratch/levinb/policy-finder-labeling/glm53-ext-2026-12-31/labels/`)
+  and S3 (`policy_finder/labels/glm53-ext-2026-12-31/labels/`).
+- **The selected rules** (`search/generate/winning_rules`, `in_repo: true`): read in place
+  from `configs/managers/rule_based/` (`docs/handover/winning_rules.md`). The test of
+  `selected_rules` plays both rules (`aimanager.manager.rule`) on made-up histories and
+  checks every stated fact.
 
 ## Provenance
 

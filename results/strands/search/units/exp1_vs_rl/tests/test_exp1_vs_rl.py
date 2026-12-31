@@ -12,6 +12,9 @@ def test_share_of_the_rl_gain(frames):
     assert stats["chains_mean"]["score"] == pytest.approx((628 + 608 + 708) / 3)
     assert stats["selected"]["vs_rl"]["se"] == pytest.approx((0.2**2 + 0.3**2) ** 0.5)
     assert stats["paired"] is False
+    assert stats["zero_shot_best"]["share_of_rl_gain"] == pytest.approx(2 / 52)
+    assert stats["zero_shot_median"]["share_of_rl_gain"] == pytest.approx(1.25 / 52)
+    assert stats["zero_shot_median"]["vs_rl"] is None
 
 
 def test_committed_stats_are_reproduced():

@@ -1,0 +1,11 @@
+type: preprocess
+description: >-
+  The changes of the extended GLM-5.3 run as the labelling classed them, one row per rated
+  version of a chain of one change at a time: its version and the version it was built on,
+  the kind of change (first punishment: the change from the never-punishing starting rule;
+  values only: only parameter values or ranges changed; rated: the raters named the
+  features it touched) and the operation the agent's note states (add, remove, modify,
+  replace), and whether the change's majority features cover the difference between the
+  majority labels of the rule before and after it (consistent; n/a if not checked).
+inputs: [search/generate/labels]
+outputs: [derived/changes.parquet]

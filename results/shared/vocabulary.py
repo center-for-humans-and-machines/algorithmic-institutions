@@ -30,6 +30,10 @@ FEATURES = (
 )
 NO_FEATURE = "none of these"
 ITEMS = ("rule", "change")
+# the labelling's kinds of change (first rule: a zero-shot rule, not a change)
+CHANGE_KINDS = ("first punishment", "values only", "rated")
+# the operation the agent's note states
+OPERATIONS = ("add", "remove", "modify", "replace")
 
 LABEL = {
     "exp2": "two-group setting",
