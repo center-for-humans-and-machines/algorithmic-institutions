@@ -3,9 +3,12 @@ description: >-
   Comparison (e), per experiment, extended GLM-5.3 run: the share of chains whose best rule
   so far contains each rulebook feature (by the raters' majority), per number of changes made.
   The starting rule never punishes and contains none. Chains whose best rule so far is not
-  labelled are left out of that step's denominator. Also the share of the zero-shot rules
-  containing each feature.
-inputs: [search/preprocess/chains, search/preprocess/labels]
+  labelled are left out of that step's denominator. Also the number and share of the zero-shot
+  rules containing each feature, and the features of the selected rule.
+inputs:
+  - search/preprocess/chains
+  - search/preprocess/labels
+  - search/preprocess/versions
 outputs: [stats.json]
 awaits: the labelling outputs of the extended GLM-5.3 run (search/generate/labels)
 params:

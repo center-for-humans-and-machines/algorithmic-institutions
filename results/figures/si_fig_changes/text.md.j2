@@ -1,0 +1,19 @@
+{#- Wording that judges the numbers must be reread after every rerun. -#}
+{%- set c = changes_made -%}
+# Supplementary Figure: the changes
+
+![](si_fig_changes.png)
+
+{% if c -%}
+{%- set e2 = c.exp2 -%}
+{%- set e1 = c.exp1 -%}
+**Supplementary Figure | What the changes touch.** For each of the {{ e2.per_change.changes | length }} changes of every chain of the extended GLM-5.3 run (change 1 turns the never-punishing starting rule into the first punishing one), the number (in the cells) and share (colour) of rated changes that touch each feature of the rulebook, by the majority of three open-weight raters (DeepSeek-V4.1, GLM-5.3, Mistral-5-flash), who see the diff of the rule's code. Above each column, the number of rated changes at that step; change 1 is never rated and not shown. A change can touch several features. Not rated: the first punishments (change 1) and changes of parameter values or ranges only. **a**, Two-group setting (experiment 2). **b**, One-group setting (experiment 1).
+
+## Results
+
+{% for name, e, fig in [("two-group setting", e2, "a"), ("one-group setting", e1, "b")] -%}
+- **{{ name | capitalize }}.** Of {{ e.changes }} labelled changes, {{ e.kept }} ({{ e.kept_share | pct }}) were kept, that is, became the chain's best rule so far: {{ e.by_kind["first punishment"].kept }} of {{ e.by_kind["first punishment"].n }} first punishments, {{ e.by_kind["values only"].kept }} of {{ e.by_kind["values only"].n }} changes of values only and {{ e.by_kind.rated.kept }} of {{ e.by_kind.rated.n }} rated changes ({{ e.by_kind.rated.kept_share | pct }}). By the operation the agent states: {% for op in ["add", "remove", "modify", "replace"] %}{{ op }} {{ e.by_operation[op].n }} ({{ e.by_operation[op].share | pct }} of changes, {{ e.by_operation[op].kept_share | pct }} kept){{ "; " if not loop.last else "." }}{% endfor %} Of {{ e.rated.n }} rated changes with majority labels, {{ e.rated.share["switching dependence"] | pct }} touch switching dependence, {{ e.rated.share["round dependence"] | pct }} round dependence, {{ e.rated.share["history dependence"] | pct }} history dependence, {{ e.rated.share["relative standard"] | pct }} a relative standard, {{ e.rated.share["limit on amount"] | pct }} a limit on the amount, {{ e.rated.share["fixed standard"] | pct }} a fixed standard, {{ e.rated.share["graded amount"] | pct }} a graded amount and {{ e.rated.share["flat amount"] | pct }} a flat amount; {{ e.rated.share["none of these"] | pct }} touch none of these. Early (changes {{ e.rated.early.changes[0] }} to {{ e.rated.early.changes[1] }}, {{ e.rated.early.n }} rated) against late (changes {{ e.rated.late.changes[0] }} to {{ e.rated.late.changes[1] }}, {{ e.rated.late.n }} rated): round dependence {{ e.rated.early.share["round dependence"] | pct }} against {{ e.rated.late.share["round dependence"] | pct }}, switching dependence {{ e.rated.early.share["switching dependence"] | pct }} against {{ e.rated.late.share["switching dependence"] | pct }}, history dependence {{ e.rated.early.share["history dependence"] | pct }} against {{ e.rated.late.share["history dependence"] | pct }}, a relative standard {{ e.rated.early.share["relative standard"] | pct }} against {{ e.rated.late.share["relative standard"] | pct }}, none of these {{ e.rated.early.share["none of these"] | pct }} against {{ e.rated.late.share["none of these"] | pct }}. Kept, by feature touched: {% for f in ["round dependence", "switching dependence", "history dependence", "relative standard", "graded amount", "limit on amount", "fixed standard"] %}{{ f }} {{ e.rated.kept_share[f] | pct }} (of {{ e.rated.touching[f] }}){{ ", " if not loop.last else "." }}{% endfor %} (panel {{ fig }})
+{% endfor -%}
+{% else -%}
+**Supplementary Figure | What the changes touch.** Pending: the labelling of the extended run.
+{% endif -%}

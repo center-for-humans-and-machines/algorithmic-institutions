@@ -17,17 +17,30 @@ def compute(frames: dict, params: dict) -> dict:
     rl = score(references.query("reference == 'rl_deployed'").iloc[0])
     zero = score(select(references, run=run, reference="zero").iloc[0])
     final = chains[chains.changes == chains.changes.max()].best_reevaluated
+    zero_shot = select(
+        frames["versions"], round=round_, experiment="exp1", mode="zero_shot"
+    ).query("status == 'scored'")
     rules = {
         "selected": score(versions[versions.selected].iloc[0]),
         "proprietary": score(references.query("reference == 'proprietary'").iloc[0]),
         "chains_mean": {"stem": None, "score": final.mean(), "se": final.sem()},
+        "zero_shot_best": score(zero_shot[zero_shot.selected].iloc[0]),
+        "zero_shot_median": {
+            "stem": None,
+            "score": zero_shot.reevaluated.median(),
+            "se": None,
+        },
     }
     gain = rl["score"] - zero["score"]
     compared = {
         name: {
             **rule,
-            "vs_rl": inference.unpaired_difference(
-                rule["score"], rule["se"], rl["score"], rl["se"]
+            "vs_rl": (
+                None
+                if rule["se"] is None
+                else inference.unpaired_difference(
+                    rule["score"], rule["se"], rl["score"], rl["se"]
+                )
             ),
             "share_of_rl_gain": (rule["score"] - zero["score"]) / gain,
         }
@@ -44,9 +57,15 @@ def compute(frames: dict, params: dict) -> dict:
 
 def draw(ax: Axes, stats: dict, cfg: dict) -> None:
     """Share of the RL manager's gain over never punishing reached by each rule."""
-    names = ["selected", "proprietary", "chains_mean"]
+    names = {
+        "selected": "selected rule",
+        "proprietary": "proprietary rule",
+        "chains_mean": "mean of chains",
+        "zero_shot_best": "best first attempt",
+        "zero_shot_median": "median first attempt",
+    }
     shares = [100 * stats[n]["share_of_rl_gain"] for n in names]
-    ax.barh(range(3), shares, color=style.CHAINS, height=0.5)
+    ax.barh(range(len(names)), shares, color=style.CHAINS, height=0.5)
     ax.axvline(100, color=style.RL, lw=0.8)
-    ax.set_yticks(range(3), ["selected rule", "proprietary rule", "mean of chains"])
+    ax.set_yticks(range(len(names)), list(names.values()))
     ax.set_xlabel("Share of the RL manager's gain (%)")

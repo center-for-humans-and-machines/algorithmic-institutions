@@ -1,5 +1,16 @@
 {
  "exp2": {
+  "selected": {
+   "stem": "pfoc-exp2-glm53-high-ext-1-v19",
+   "features": [
+    "fixed standard",
+    "relative standard",
+    "graded amount",
+    "round dependence",
+    "switching dependence",
+    "history dependence"
+   ]
+  },
   "changes": [
    0,
    1,
@@ -253,10 +264,28 @@
     "round dependence": 0.7,
     "switching dependence": 0.45,
     "history dependence": 0.15
+   },
+   "count": {
+    "fixed standard": 20,
+    "relative standard": 2,
+    "graded amount": 19,
+    "flat amount": 1,
+    "limit on amount": 17,
+    "round dependence": 14,
+    "switching dependence": 9,
+    "history dependence": 3
    }
   }
  },
  "exp1": {
+  "selected": {
+   "stem": "pfoc-exp1-glm53-high-ext-20-v20",
+   "features": [
+    "fixed standard",
+    "graded amount",
+    "round dependence"
+   ]
+  },
   "changes": [
    0,
    1,
@@ -510,6 +539,16 @@
     "round dependence": 1.0,
     "switching dependence": 0.0,
     "history dependence": 0.35
+   },
+   "count": {
+    "fixed standard": 19,
+    "relative standard": 2,
+    "graded amount": 19,
+    "flat amount": 2,
+    "limit on amount": 14,
+    "round dependence": 20,
+    "switching dependence": 0,
+    "history dependence": 7
    }
   }
  }

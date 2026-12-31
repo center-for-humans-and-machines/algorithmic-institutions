@@ -14,6 +14,7 @@ def test_known_chains_are_summarised(frames):
         63,
     ]
     assert stats["selected"]["score"] == 69
+    assert [p["best_so_far"] for p in stats["best_chain"]["points"]] == [63, 66, 69]
     assert stats["selected"]["vs_never_punishing"]["difference"] == pytest.approx(9)
     assert stats["selected"]["vs_zero_shot"]["difference"] == pytest.approx(7)
     assert stats["zero_shot"]["median"] == 61.25

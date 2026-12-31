@@ -4,8 +4,8 @@ description: >-
   against never punishing and against first attempts. Per number of changes made, the mean,
   median, minimum and maximum over the 20 chains of the re-evaluated score of each chain's
   best rule so far (a chain that stopped early counts with its best rule so far); every
-  chain's curve; the chain of the selected rule with each version's own score and whether it
-  was kept; the selected rule (the campaign's best final rule by recorded score) against
+  chain's curve; the chain of the selected rule with each version's own score, whether it
+  was kept and the re-evaluated score of the best rule so far after it; the selected rule (the campaign's best final rule by recorded score) against
   never punishing and against the selected zero-shot rule, paired over the common-seed
   slices; the 20 zero-shot rules; the reference lines (never punishing, the proprietary-model
   rule, and in experiment 1 the RL manager, which is on its own seeds).

@@ -11,7 +11,7 @@ SCHEMA = pa.DataFrameSchema(
         "source": pa.Column(str, pa.Check.isin(["note", "none", "absent"])),
         "work": pa.Column(str, nullable=True),
         "found": pa.Column(bool),
-        "first_author": pa.Column(str, nullable=True),
+        "last_names": pa.Column(str, nullable=True),
         "authors": pa.Column(float, nullable=True),
         "year": pa.Column(float, nullable=True),
         "title": pa.Column(str, nullable=True),
@@ -29,7 +29,7 @@ def _record(work: dict) -> dict:
     authors = record.get("authors") or []
     return {
         "found": True,
-        "first_author": authors[0].split()[-1] if authors else None,
+        "last_names": ";".join(a.split()[-1] for a in authors) if authors else None,
         "authors": len(authors),
         "year": record.get("year"),
         "title": record.get("title"),

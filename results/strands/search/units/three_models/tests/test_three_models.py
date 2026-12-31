@@ -13,6 +13,7 @@ def test_mean_over_chains_and_band(frames):
     assert glm["low"][-1] <= glm["final"]["mean"] <= glm["high"][-1]
     assert glm["zero_shot"]["selected"]["score"] == 62
     assert stats["never_punishing"] == 60
+    assert glm["selected"]["score"] == 65 and glm["selected"]["changes"] == 2
 
 
 def test_committed_stats_are_reproduced():

@@ -22,13 +22,33 @@ def experiment(frames: dict, name: str, round_: str) -> dict:
         "proprietary": pool(slices, proprietary.run, proprietary.stem),
         "never_punishing": pool(slices, run, seed),
     }
+    campaign = select(frames["proprietary"], campaign=proprietary.run)
+    first = campaign[campaign.first_best].iloc[0]
+    pools["proprietary_first"] = pool(slices, first.campaign, first.stem)
     gains = {
         rule: inference.paired_difference(pools[rule], pools["never_punishing"])
-        for rule in ("open_weight", "proprietary")
+        for rule in ("open_weight", "proprietary", "proprietary_first")
+        if len(pools[rule])
     }
+    first_rules = campaign[campaign.generation == 1]
+    later = campaign[campaign.generation > 1]
     return {
         "open_weight": {**score(open_weight), "gain": gains["open_weight"]},
         "proprietary": {**score(proprietary), "gain": gains["proprietary"]},
+        "proprietary_first": {
+            **score(first),
+            "recorded": first.recorded,
+            "best_recorded": bool(first.recorded == first_rules.recorded.max()),
+            "gain": gains.get("proprietary_first"),
+        },
+        "proprietary_campaign": {
+            "campaign": proprietary.run,
+            "first_rules": len(first_rules),
+            "generations": int(campaign.generation.max()) - 1,
+            "lineages_continued": int(later.lineage.nunique()),
+            "versions": len(campaign),
+            "scored": int((campaign.status == "scored").sum()),
+        },
         "difference": inference.paired_difference(
             pools["open_weight"], pools["proprietary"]
         ),

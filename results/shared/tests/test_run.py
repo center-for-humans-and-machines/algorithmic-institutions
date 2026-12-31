@@ -10,9 +10,12 @@ STEPS = [
     "chains",
     "references",
     "slices",
-    "labels",
+    "proprietary",
+    "rules",
+    "labels",  # from here on the labelling's outputs
     "agreement",
     "citations",
+    "changes",
 ]
 
 
@@ -21,7 +24,8 @@ def test_everything_builds_from_fake_data_with_provenance(fake_data):
         run.run(f"search/preprocess/{step}")
     run.run_all()
     nodes = dag.load()
-    for target in ("figures/fig2", "figures/si_fig_exp1", "tables/table1_citations"):
+    targets = [n for n in nodes if n.startswith(("figures/", "tables/"))]
+    for target in targets:
         output = nodes[target].outputs[0]
         text = (
             output.with_suffix(".md").read_text()
@@ -42,7 +46,7 @@ def test_without_labels_figures_draw_and_tables_wait(fake_root, tmp_path, monkey
     shutil.copytree(fake_root / "search" / "runs", tmp_path / "search" / "runs")
     monkeypatch.setenv("PF_RESULTS_DATA", str(tmp_path))
     monkeypatch.setenv("PF_RESULTS_OUTPUT", str(tmp_path / "output"))
-    for step in STEPS[:4]:
+    for step in STEPS[: STEPS.index("labels")]:
         run.run(f"search/preprocess/{step}")
     run.run_all()
     nodes = dag.load()

@@ -43,7 +43,9 @@ class Node:
     @property
     def outputs(self) -> list:
         """Data nodes write under the strand's data folder, the others by their code."""
-        if self.spec.get("committed"):
+        if self.spec.get("in_repo"):
+            root = paths.REPO_ROOT  # a source kept elsewhere in this repository
+        elif self.spec.get("committed"):
             root = self.dir
         elif self.type in ("generate", "preprocess"):
             root = paths.data_dir() / self.strand

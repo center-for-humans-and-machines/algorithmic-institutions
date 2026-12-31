@@ -37,6 +37,17 @@
    ]
   },
   {
+   "id": "search/generate/winning_rules",
+   "type": "generate",
+   "strand": "search",
+   "path": "results/strands/search/generate/winning_rules",
+   "description": "The two rules the policy finder selected (extended GLM-5.3 run), as the repository keeps them for the handover: the rule YAMLs (parameters with their definitions and searched ranges, and the code) and the values of their parameters, configs/managers/rule_based/<stem>.yml and params/<stem>_best.json, described in docs/handover/winning_rules.md. Not copied: read in place.",
+   "in_repo": true,
+   "outputs": [
+    "configs/managers/rule_based"
+   ]
+  },
+  {
    "id": "search/preprocess/agreement",
    "type": "preprocess",
    "strand": "search",
@@ -63,11 +74,24 @@
    ]
   },
   {
+   "id": "search/preprocess/changes",
+   "type": "preprocess",
+   "strand": "search",
+   "path": "results/strands/search/preprocess/changes",
+   "description": "The changes of the extended GLM-5.3 run as the labelling classed them, one row per rated version of a chain of one change at a time: its version and the version it was built on, the kind of change (first punishment: the change from the never-punishing starting rule; values only: only parameter values or ranges changed; rated: the raters named the features it touched) and the operation the agent's note states (add, remove, modify, replace), and whether the change's majority features cover the difference between the majority labels of the rule before and after it (consistent; n/a if not checked).",
+   "inputs": [
+    "search/generate/labels"
+   ],
+   "outputs": [
+    "derived/changes.parquet"
+   ]
+  },
+  {
    "id": "search/preprocess/citations",
    "type": "preprocess",
    "strand": "search",
    "path": "results/strands/search/preprocess/citations",
-   "description": "The works the notes of each labelled version cite (references.py of the labelling), one row per version and cited work, with the resolved record (first author, number of authors, year, title, DOI, found or not); a version that cites nothing has one row with source none (the notes say so) or absent (no References section) and no work.",
+   "description": "The works the notes of each labelled version cite (references.py of the labelling), one row per version and cited work, with the resolved record (the authors' last names, number of authors, year, title, DOI, found or not); a version that cites nothing has one row with source none (the notes say so) or absent (no References section) and no work.",
    "inputs": [
     "search/generate/labels"
    ],
@@ -89,6 +113,19 @@
    ]
   },
   {
+   "id": "search/preprocess/proprietary",
+   "type": "preprocess",
+   "strand": "search",
+   "path": "results/strands/search/preprocess/proprietary",
+   "description": "Every version of the proprietary-model campaigns of November 2026 (pf-20261104, experiment 2; pf-20261105, experiment 1), one row each: lineage, generation (1: the first rules, written without a loop; later generations build on the best lineages), recorded and re-evaluated score (same common seeds as the open-weight runs), and whether it is the campaign's best first-generation rule or its final best rule, as its summary names them.",
+   "inputs": [
+    "search/generate/proprietary_reference"
+   ],
+   "outputs": [
+    "derived/proprietary.parquet"
+   ]
+  },
+  {
    "id": "search/preprocess/references",
    "type": "preprocess",
    "strand": "search",
@@ -100,6 +137,19 @@
    ],
    "outputs": [
     "derived/references.parquet"
+   ]
+  },
+  {
+   "id": "search/preprocess/rules",
+   "type": "preprocess",
+   "strand": "search",
+   "path": "results/strands/search/preprocess/rules",
+   "description": "The two selected rules, one row per rule and parameter: its type, value, the definition the agent wrote, the searched range (low, high, log scale) and the rule's code.",
+   "inputs": [
+    "search/generate/winning_rules"
+   ],
+   "outputs": [
+    "derived/rules.parquet"
    ]
   },
   {
@@ -130,11 +180,28 @@
    ]
   },
   {
+   "id": "search/units/changes_made",
+   "type": "unit",
+   "strand": "search",
+   "path": "results/strands/search/units/changes_made",
+   "description": "The changes themselves, per experiment, extended GLM-5.3 run. A change is a version of a chain of one change at a time, numbered by the changes made (change 1 turns the never-punishing starting rule into the first punishing one); kept means the change became the chain's best rule so far (by recorded score). Over the rated changes (those whose features the raters named; first punishments and changes of values only are not rated): for each rulebook feature the number and share of changes touching it (by the raters' majority), per change number, early (changes params.early) against late (params.late), and the share of the changes touching it that were kept. Over all labelled changes: the share kept, by kind of change and by the operation the agent states. The chain of the selected rule: after each change the re-evaluated score of the best rule so far, and for each change its kind, operation, features touched and whether it was kept, with the first kept change touching each feature.",
+   "inputs": [
+    "search/preprocess/chains",
+    "search/preprocess/versions",
+    "search/preprocess/labels",
+    "search/preprocess/changes"
+   ],
+   "outputs": [
+    "stats.json"
+   ],
+   "awaits": "the labelling outputs of the extended GLM-5.3 run (search/generate/labels)"
+  },
+  {
    "id": "search/units/exp1_vs_rl",
    "type": "unit",
    "strand": "search",
    "path": "results/strands/search/units/exp1_vs_rl",
-   "description": "Comparison (c), experiment 1: the selected rule of the extended GLM-5.3 run, the proprietary-model rule and the mean over chains after the last change, against the deployed RL manager. The RL manager was re-evaluated on its own seeds, so differences are unpaired (standard errors added in quadrature, normal interval). The share of the RL manager's gain over never punishing is (rule - never punishing) / (RL - never punishing).",
+   "description": "Comparison (c), experiment 1: the selected rule of the extended GLM-5.3 run, the proprietary-model rule and the mean over chains after the last change, against the deployed RL manager. The RL manager was re-evaluated on its own seeds, so differences are unpaired (standard errors added in quadrature, normal interval). The share of the RL manager's gain over never punishing is (rule - never punishing) / (RL - never punishing). The same share for the best first attempt (the zero-shot rule selected by recorded score) and for the median of the zero-shot rules (no standard error, so no difference to RL).",
    "inputs": [
     "search/preprocess/chains",
     "search/preprocess/versions",
@@ -149,10 +216,11 @@
    "type": "unit",
    "strand": "search",
    "path": "results/strands/search/units/features_over_changes",
-   "description": "Comparison (e), per experiment, extended GLM-5.3 run: the share of chains whose best rule so far contains each rulebook feature (by the raters' majority), per number of changes made. The starting rule never punishes and contains none. Chains whose best rule so far is not labelled are left out of that step's denominator. Also the share of the zero-shot rules containing each feature.",
+   "description": "Comparison (e), per experiment, extended GLM-5.3 run: the share of chains whose best rule so far contains each rulebook feature (by the raters' majority), per number of changes made. The starting rule never punishes and contains none. Chains whose best rule so far is not labelled are left out of that step's denominator. Also the number and share of the zero-shot rules containing each feature, and the features of the selected rule.",
    "inputs": [
     "search/preprocess/chains",
-    "search/preprocess/labels"
+    "search/preprocess/labels",
+    "search/preprocess/versions"
    ],
    "outputs": [
     "stats.json"
@@ -164,7 +232,7 @@
    "type": "unit",
    "strand": "search",
    "path": "results/strands/search/units/loop_vs_baselines",
-   "description": "Comparison (a), per experiment, extended GLM-5.3 run: the loop of one change at a time against never punishing and against first attempts. Per number of changes made, the mean, median, minimum and maximum over the 20 chains of the re-evaluated score of each chain's best rule so far (a chain that stopped early counts with its best rule so far); every chain's curve; the chain of the selected rule with each version's own score and whether it was kept; the selected rule (the campaign's best final rule by recorded score) against never punishing and against the selected zero-shot rule, paired over the common-seed slices; the 20 zero-shot rules; the reference lines (never punishing, the proprietary-model rule, and in experiment 1 the RL manager, which is on its own seeds).",
+   "description": "Comparison (a), per experiment, extended GLM-5.3 run: the loop of one change at a time against never punishing and against first attempts. Per number of changes made, the mean, median, minimum and maximum over the 20 chains of the re-evaluated score of each chain's best rule so far (a chain that stopped early counts with its best rule so far); every chain's curve; the chain of the selected rule with each version's own score, whether it was kept and the re-evaluated score of the best rule so far after it; the selected rule (the campaign's best final rule by recorded score) against never punishing and against the selected zero-shot rule, paired over the common-seed slices; the 20 zero-shot rules; the reference lines (never punishing, the proprietary-model rule, and in experiment 1 the RL manager, which is on its own seeds).",
    "inputs": [
     "search/preprocess/chains",
     "search/preprocess/versions",
@@ -180,11 +248,12 @@
    "type": "unit",
    "strand": "search",
    "path": "results/strands/search/units/open_weight_vs_proprietary",
-   "description": "Comparison (b), per experiment: the selected rule of the extended GLM-5.3 run against the best rule of the proprietary-model campaigns of November 2026 (pf-20261104-12-v7 in experiment 2, pf-20261105-7-v3 in experiment 1), both re-evaluated on the same seeds, so the difference and each rule's gain over never punishing are paired over the slices.",
+   "description": "Comparison (b), per experiment: the selected rule of the extended GLM-5.3 run against the best rule of the proprietary-model campaigns of November 2026 (pf-20261104-12-v7 in experiment 2, pf-20261105-7-v3 in experiment 1), both re-evaluated on the same seeds, so the difference and each rule's gain over never punishing are paired over the slices. Also the proprietary campaign's best first-generation rule (selected by recorded score; its 12 first rules were written without a loop), re-evaluated, and the campaign's shape: how many first rules, how many later generations, on how many lineages.",
    "inputs": [
     "search/preprocess/versions",
     "search/preprocess/references",
-    "search/preprocess/slices"
+    "search/preprocess/slices",
+    "search/preprocess/proprietary"
    ],
    "outputs": [
     "stats.json"
@@ -205,6 +274,19 @@
    "awaits": "the labelling outputs of the extended GLM-5.3 run (search/generate/labels)"
   },
   {
+   "id": "search/units/selected_rules",
+   "type": "unit",
+   "strand": "search",
+   "path": "results/strands/search/units/selected_rules",
+   "description": "The two rules the loop arrived at (the selected rules of the extended GLM-5.3 run): their parameters with value, type, the agent's definition and the searched range, and their code; and what follows from the code with these values, as stated in docs/handover/winning_rules.md. Two groups: the target (a blend of the group's mean contribution over the last 4 rounds and the norm, pulled towards the norm by pull) at given group means; the punishment per point of shortfall in each round (rounds counted from 0), zero in rounds 3, 7, ..., 23, after which players may switch groups; the round from which the opening dose is gone; the shortfall that reaches the cap in round 0 and the smallest shortfall punished once the dose is gone. One group: the rounds with punishment, the dose per round, and the punishment (clamped to 0-30 and truncated, as the manager does) by round and contribution. The game has 24 rounds and a punishment cap of 30.",
+   "inputs": [
+    "search/preprocess/rules"
+   ],
+   "outputs": [
+    "stats.json"
+   ]
+  },
+  {
    "id": "search/units/stopped_chain",
    "type": "unit",
    "strand": "search",
@@ -223,7 +305,7 @@
    "type": "unit",
    "strand": "search",
    "path": "results/strands/search/units/three_models",
-   "description": "Comparison (d), per experiment: the three open-weight models in the three-model round, 10 chains of 10 changes each and 20 zero-shot rules per model. Per model and number of changes made, the mean over chains of the re-evaluated score of each chain's best rule so far, with a percentile bootstrap band of that mean (chains resampled; level, resamples and seed in params); after 10 changes also median, minimum and maximum; the zero-shot rules' median, maximum and the campaign's selected rule. GLM-5.3's zero-shot rules are the rerun with 20 slots (glm53-zs20-s20).",
+   "description": "Comparison (d), per experiment: the three open-weight models in the three-model round, 10 chains of 10 changes each and 20 zero-shot rules per model. Per model and number of changes made, the mean over chains of the re-evaluated score of each chain's best rule so far, with a percentile bootstrap band of that mean (chains resampled; level, resamples and seed in params); after 10 changes also median, minimum and maximum; each model's selected rule (its campaign's best final rule by recorded score), re-evaluated; the zero-shot rules' median, maximum and the campaign's selected rule. GLM-5.3's zero-shot rules are the rerun with 20 slots (glm53-zs20-s20).",
    "inputs": [
     "search/preprocess/chains",
     "search/preprocess/versions"
@@ -237,7 +319,7 @@
    "type": "unit",
    "strand": "search",
    "path": "results/strands/search/units/works_cited",
-   "description": "Comparison (e): the works the agents' notes cite, extended GLM-5.3 run, per experiment and mode. Of the labelled versions, how many name any source; per resolved work (citation variants merged), the number and share of versions whose notes list it and the number of chains; the most cited works (params top).",
+   "description": "Comparison (e): the works the agents' notes cite, extended GLM-5.3 run, per experiment and mode. Of the labelled versions, how many name any source; per resolved work (citation variants merged), the number and share of versions whose notes list it and the number of chains; the most cited works (params top), labelled as in a reference list. Per version the number of distinct works its notes list: the median over all versions and over those naming any, and the number and share of versions naming none.",
    "inputs": [
     "search/preprocess/citations",
     "search/preprocess/versions"
@@ -257,10 +339,25 @@
     "search/units/loop_vs_baselines",
     "search/units/features_over_changes",
     "search/units/three_models",
-    "search/units/open_weight_vs_proprietary"
+    "search/units/open_weight_vs_proprietary",
+    "search/units/changes_made"
    ],
    "outputs": [
     "fig2.pdf"
+   ]
+  },
+  {
+   "id": "figures/si_fig_changes",
+   "type": "figure",
+   "strand": null,
+   "path": "results/figures/si_fig_changes",
+   "description": "Supplementary figure | The changes the chains made, per experiment (extended GLM-5.3 run): for each change number, the number and share of rated changes touching each rulebook feature (by the raters' majority). Replaces the earlier supplementary figure 'Kind of idea implemented at each change'.",
+   "supports": "figures/fig2",
+   "inputs": [
+    "search/units/changes_made"
+   ],
+   "outputs": [
+    "si_fig_changes.pdf"
    ]
   },
   {
@@ -275,11 +372,25 @@
     "search/units/features_over_changes",
     "search/units/three_models",
     "search/units/open_weight_vs_proprietary",
+    "search/units/changes_made",
     "search/units/exp1_vs_rl",
     "search/units/stopped_chain"
    ],
    "outputs": [
     "si_fig_exp1.pdf"
+   ]
+  },
+  {
+   "id": "tables/box_selected_rules",
+   "type": "table",
+   "strand": null,
+   "path": "results/tables/box_selected_rules",
+   "description": "Box | The rule the loop arrived at, per setting: the selected rule of the extended GLM-5.3 run in plain words with its values (rendered text), and its parameters with value, searched range and the agent's definition (table).",
+   "inputs": [
+    "search/units/selected_rules"
+   ],
+   "outputs": [
+    "box_selected_rules.md"
    ]
   },
   {
@@ -320,11 +431,19 @@
   },
   {
    "from": "search/generate/labels",
+   "to": "search/preprocess/changes"
+  },
+  {
+   "from": "search/generate/labels",
    "to": "search/preprocess/citations"
   },
   {
    "from": "search/generate/labels",
    "to": "search/preprocess/labels"
+  },
+  {
+   "from": "search/generate/proprietary_reference",
+   "to": "search/preprocess/proprietary"
   },
   {
    "from": "search/generate/reevaluation",
@@ -333,6 +452,10 @@
   {
    "from": "search/generate/proprietary_reference",
    "to": "search/preprocess/references"
+  },
+  {
+   "from": "search/generate/winning_rules",
+   "to": "search/preprocess/rules"
   },
   {
    "from": "search/generate/reevaluation",
@@ -345,6 +468,22 @@
   {
    "from": "search/generate/reevaluation",
    "to": "search/preprocess/versions"
+  },
+  {
+   "from": "search/preprocess/chains",
+   "to": "search/units/changes_made"
+  },
+  {
+   "from": "search/preprocess/versions",
+   "to": "search/units/changes_made"
+  },
+  {
+   "from": "search/preprocess/labels",
+   "to": "search/units/changes_made"
+  },
+  {
+   "from": "search/preprocess/changes",
+   "to": "search/units/changes_made"
   },
   {
    "from": "search/preprocess/chains",
@@ -367,6 +506,10 @@
    "to": "search/units/features_over_changes"
   },
   {
+   "from": "search/preprocess/versions",
+   "to": "search/units/features_over_changes"
+  },
+  {
    "from": "search/preprocess/chains",
    "to": "search/units/loop_vs_baselines"
   },
@@ -395,8 +538,16 @@
    "to": "search/units/open_weight_vs_proprietary"
   },
   {
+   "from": "search/preprocess/proprietary",
+   "to": "search/units/open_weight_vs_proprietary"
+  },
+  {
    "from": "search/preprocess/agreement",
    "to": "search/units/rater_agreement"
+  },
+  {
+   "from": "search/preprocess/rules",
+   "to": "search/units/selected_rules"
   },
   {
    "from": "search/preprocess/versions",
@@ -439,6 +590,14 @@
    "to": "figures/fig2"
   },
   {
+   "from": "search/units/changes_made",
+   "to": "figures/fig2"
+  },
+  {
+   "from": "search/units/changes_made",
+   "to": "figures/si_fig_changes"
+  },
+  {
    "from": "search/units/loop_vs_baselines",
    "to": "figures/si_fig_exp1"
   },
@@ -455,12 +614,20 @@
    "to": "figures/si_fig_exp1"
   },
   {
+   "from": "search/units/changes_made",
+   "to": "figures/si_fig_exp1"
+  },
+  {
    "from": "search/units/exp1_vs_rl",
    "to": "figures/si_fig_exp1"
   },
   {
    "from": "search/units/stopped_chain",
    "to": "figures/si_fig_exp1"
+  },
+  {
+   "from": "search/units/selected_rules",
+   "to": "tables/box_selected_rules"
   },
   {
    "from": "search/units/rater_agreement",

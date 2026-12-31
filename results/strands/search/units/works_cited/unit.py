@@ -7,23 +7,38 @@ from shared import style
 from shared.sources import select
 from shared.vocabulary import EXPERIMENTS, MODES
 
+MAX_NAMED = 5  # authors named in a label; more get 'et al.'
+
 
 def label(work: pd.Series) -> str:
-    """'<first author> et al., <year>' of a resolved work, its citation otherwise."""
+    """A resolved work as in a reference list: 'Fehr (2000)', 'Fehr & Gächter (2000)',
+    'Herrmann, Thöni & Gächter (2008)', '<first> et al. (<year>)' from 6 authors; an
+    unresolved one as cited. A resolved work without authors keeps its title."""
     if not work.found:
         return work.title
-    others = " et al." if work.authors > 1 else ""
-    return f"{work.first_author}{others}, {int(work.year)}"
+    if not isinstance(work.last_names, str):
+        return f"{work.title} ({int(work.year)})"
+    names = work.last_names.split(";")
+    if len(names) > MAX_NAMED:
+        authors = f"{names[0]} et al."
+    elif len(names) > 1:
+        authors = ", ".join(names[:-1]) + f" & {names[-1]}"
+    else:
+        authors = names[0]
+    return f"{authors} ({int(work.year)})"
 
 
 def group(cited: pd.DataFrame, top: int) -> dict:
     versions = cited.drop_duplicates("stem")
     works = cited.dropna(subset=["work"])
+    per_version = (
+        works.groupby("stem").work.nunique().reindex(versions.stem, fill_value=0)
+    )
     counts = works.groupby("work").agg(
         versions=("stem", "nunique"),
         chains=("lineage", "nunique"),
         found=("found", "first"),
-        first_author=("first_author", "first"),
+        last_names=("last_names", "first"),
         authors=("authors", "first"),
         year=("year", "first"),
         title=("title", "first"),
@@ -34,6 +49,10 @@ def group(cited: pd.DataFrame, top: int) -> dict:
         "versions": len(versions),
         "any_source": int((versions.source == "note").sum()),
         "absent": int((versions.source == "absent").sum()),
+        "no_work": int((per_version == 0).sum()),
+        "no_work_share": (per_version == 0).mean(),
+        "median_works": per_version.median(),
+        "median_works_citing": per_version[per_version > 0].median(),
         "works": int(works.work.nunique()),
         "found": int(works.drop_duplicates("work").found.sum()),
         "top": [

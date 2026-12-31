@@ -1,0 +1,296 @@
+{
+ "rounds": 24,
+ "cap": 30,
+ "exp2": {
+  "stem": "pfoc-exp2-glm53-high-ext-1-v19",
+  "parameters": {
+   "norm": {
+    "value": 9,
+    "type": "int",
+    "definition": "contribution ceiling; one end of the punishment target's blend, reached when pull = 1",
+    "range": [
+     9.0,
+     12.0
+    ],
+    "log": false
+   },
+   "slope": {
+    "value": 0.11995395017079279,
+    "type": "float",
+    "definition": "punishment points dealt per point of contribution shortfall below the ratcheting target",
+    "range": [
+     0.05,
+     0.35
+    ],
+    "log": true
+   },
+   "dose": {
+    "value": 116.10852649472508,
+    "type": "float",
+    "definition": "opening burst; extra punishment points dealt to a member per point of shortfall below the target, measured on the fixed 0-20 contribution scale, decaying linearly to zero by round taper",
+    "range": [
+     60.0,
+     122.0
+    ],
+    "log": false
+   },
+   "taper": {
+    "value": 13,
+    "type": "int",
+    "definition": "round by which the opening dose has decayed linearly back to zero",
+    "range": [
+     9.0,
+     13.0
+    ],
+    "log": false
+   },
+   "pull": {
+    "value": 0.295970460811285,
+    "type": "float",
+    "definition": "target-climb weight; the punishment target is the blend (1-pull)*m + pull*norm between the group's trailing 4-round mean contribution over contributing member-rounds only (m) and the ceiling norm, so pull = 0 hugs the group's own mean, 0.5 is the fixed midpoint of the earlier versions and 1 is the fixed ceiling",
+    "range": [
+     0.05,
+     0.7
+    ],
+    "log": false
+   }
+  },
+  "code": "w = in_group[..., -4:] * valid[..., -4:]\nm = (c[..., -4:] * w).sum(dim=(1, 2)) / th.clamp(w.sum(dim=(1, 2)), min=1.0)\ntarget = (1.0 - pull) * m + pull * norm\nshortfall = th.clamp(target[:, None] - c[..., -1], min=0)\nphase = th.clamp((taper - t) / taper, min=0)\nburst = slope * shortfall + dose * phase * shortfall / 20.0\ntruce = th.clamp(th.abs((t % 4) - 3.0 + dose * 0.0), max=1.0)\npunishment = burst * truce\n",
+  "does": {
+   "window": 4,
+   "target": {
+    "pull": 0.295970460811285,
+    "norm": 9.0,
+    "at_group_mean": {
+     "0": 2.6637341473015645,
+     "5": 6.18388184324514,
+     "10": 9.704029539188715,
+     "15": 13.22417723513229,
+     "20": 16.744324931075866
+    }
+   },
+   "rate": [
+    5.925380274907047,
+    5.4788090191581045,
+    5.032237763409162,
+    0.0,
+    4.139095251911276,
+    3.6925239961623344,
+    3.2459527404133914,
+    0.0,
+    2.3528102289155064,
+    1.9062389731665634,
+    1.4596677174176207,
+    0.0,
+    0.5665252059197354,
+    0.11995395017079279,
+    0.11995395017079279,
+    0.0,
+    0.11995395017079279,
+    0.11995395017079279,
+    0.11995395017079279,
+    0.0,
+    0.11995395017079279,
+    0.11995395017079279,
+    0.11995395017079279,
+    0.0
+   ],
+   "truce_rounds": [
+    3,
+    7,
+    11,
+    15,
+    19,
+    23
+   ],
+   "dose_gone_from": 13,
+   "late_rate": 0.11995395017079279,
+   "cap_shortfall_round_0": 5.062966190886478,
+   "smallest_late_shortfall": 8.336532465801922
+  }
+ },
+ "exp1": {
+  "stem": "pfoc-exp1-glm53-high-ext-20-v20",
+  "parameters": {
+   "threshold": {
+    "value": 18,
+    "type": "int",
+    "definition": "contribution norm; a valid player is punished only below it",
+    "range": [
+     15.0,
+     19.0
+    ],
+    "log": false
+   },
+   "slope": {
+    "value": 0.7924968665104696,
+    "type": "float",
+    "definition": "punishment points per point of contribution below the norm at full dose; the per-point-of-shortfall dose is full through round 7 and then ramps down linearly to zero at the end of the punishment phase",
+    "range": [
+     0.5,
+     1.4
+    ],
+    "log": false
+   },
+   "last_rounds": {
+    "value": 13,
+    "type": "int",
+    "definition": "number of final rounds in which the manager punishes nobody; the per-point-of-shortfall dose ramps out from round 7 to the phase end, the deep surcharge stops hard at the phase end",
+    "range": [
+     8.0,
+     13.0
+    ],
+    "log": false
+   },
+   "deep_cut": {
+    "value": 8,
+    "type": "int",
+    "definition": "contribution level below which a shortfall counts as deep, capped at the norm",
+    "range": [
+     4.0,
+     8.0
+    ],
+    "log": false
+   },
+   "deep_boost": {
+    "value": 16.847289108779673,
+    "type": "float",
+    "definition": "extra punishment points at the deepest shortfall (deep = deep_cut), before the front-load; the surcharge rises quadratically in the deep shortfall, is front-loaded (quadratically to 1.75x in round 0, average over the phase 1.25x, as in the base rule) and stops at the fade boundary",
+    "range": [
+     4.0,
+     20.0
+    ],
+    "log": false
+   }
+  },
+  "code": "shortfall = th.clamp(threshold - c[..., -1], min=0)\ncut = th.minimum(deep_cut, threshold)\ndeep = th.clamp(cut - c[..., -1], min=0)\ndenom = th.clamp(cut, min=1).float()\nfade = th.clamp(24 - t - last_rounds, min=0, max=1)\ntstart = th.clamp(24 - last_rounds, min=1).float()\nw = th.clamp(tstart - t, min=0) / tstart\nfl = 1.0 + 0.75 * w * w\ng = th.clamp(tstart - 7.0, min=1.0)\ntp = th.clamp((tstart - t) / g, min=0.0, max=1.0)\npunishment = (slope * tp * shortfall + deep_boost * fl * deep * deep / (denom * denom)) * valid[..., -1] * fade\n",
+  "does": {
+   "punishing_rounds": [
+    0,
+    10
+   ],
+   "free_rounds": 13,
+   "threshold": 18,
+   "deep_cut": 8,
+   "full_dose_through": 7,
+   "dose": {
+    "0": 1,
+    "1": 1,
+    "2": 1,
+    "3": 1,
+    "4": 1,
+    "5": 1,
+    "6": 1,
+    "7": 1.0,
+    "8": 0.75,
+    "9": 0.5,
+    "10": 0.25
+   },
+   "front_load": {
+    "0": 1.75,
+    "11": 1.0
+   },
+   "max_surcharge": 29.482755940364427,
+   "punishment": {
+    "0": {
+     "0": 30,
+     "2": 29,
+     "4": 18,
+     "6": 11,
+     "8": 7,
+     "10": 6,
+     "12": 4,
+     "14": 3,
+     "16": 1,
+     "17": 0,
+     "18": 0,
+     "20": 0
+    },
+    "4": {
+     "0": 30,
+     "2": 25,
+     "4": 16,
+     "6": 10,
+     "8": 7,
+     "10": 6,
+     "12": 4,
+     "14": 3,
+     "16": 1,
+     "17": 0,
+     "18": 0,
+     "20": 0
+    },
+    "7": {
+     "0": 30,
+     "2": 23,
+     "4": 15,
+     "6": 10,
+     "8": 7,
+     "10": 6,
+     "12": 4,
+     "14": 3,
+     "16": 1,
+     "17": 0,
+     "18": 0,
+     "20": 0
+    },
+    "8": {
+     "0": 28,
+     "2": 19,
+     "4": 12,
+     "6": 8,
+     "8": 5,
+     "10": 4,
+     "12": 3,
+     "14": 2,
+     "16": 1,
+     "17": 0,
+     "18": 0,
+     "20": 0
+    },
+    "9": {
+     "0": 24,
+     "2": 16,
+     "4": 9,
+     "6": 5,
+     "8": 3,
+     "10": 3,
+     "12": 2,
+     "14": 1,
+     "16": 0,
+     "17": 0,
+     "18": 0,
+     "20": 0
+    },
+    "10": {
+     "0": 20,
+     "2": 12,
+     "4": 7,
+     "6": 3,
+     "8": 1,
+     "10": 1,
+     "12": 1,
+     "14": 0,
+     "16": 0,
+     "17": 0,
+     "18": 0,
+     "20": 0
+    },
+    "11": {
+     "0": 0,
+     "2": 0,
+     "4": 0,
+     "6": 0,
+     "8": 0,
+     "10": 0,
+     "12": 0,
+     "14": 0,
+     "16": 0,
+     "17": 0,
+     "18": 0,
+     "20": 0
+    }
+   }
+  }
+ }
+}

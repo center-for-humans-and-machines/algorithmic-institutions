@@ -10,7 +10,7 @@ from shared.sources import select
 from shared.vocabulary import EXPERIMENTS, FEATURES, LABEL
 
 
-def experiment(chains: pd.DataFrame, labels: pd.DataFrame) -> dict:
+def experiment(chains: pd.DataFrame, labels: pd.DataFrame, versions) -> dict:
     rules = labels.query("item == 'rule'").pivot(
         index="stem", columns="feature", values="named"
     )
@@ -20,7 +20,14 @@ def experiment(chains: pd.DataFrame, labels: pd.DataFrame) -> dict:
     shares = held.groupby("changes")[list(FEATURES)].mean()
     zero_shot = labels.query("item == 'rule' and mode == 'zero_shot'")
     zs_shares = zero_shot.groupby("feature").named.mean()
+    zs_counts = zero_shot.groupby("feature").named.sum()
+    selected = versions[(versions["mode"] == "one_change") & versions.selected]
+    stem = selected.stem.iloc[0]
     return {
+        "selected": {
+            "stem": stem,
+            "features": [f for f in FEATURES if rules.loc[stem, f]],
+        },
         "changes": shares.index.tolist(),
         "labelled_chains": held.groupby("changes").size().tolist(),
         "share": {f: shares[f].tolist() for f in FEATURES},
@@ -28,6 +35,7 @@ def experiment(chains: pd.DataFrame, labels: pd.DataFrame) -> dict:
         "zero_shot": {
             "rules": zero_shot.stem.nunique(),
             "share": {f: zs_shares.get(f, np.nan) for f in FEATURES},
+            "count": {f: int(zs_counts.get(f, 0)) for f in FEATURES},
         },
     }
 
@@ -37,7 +45,8 @@ def compute(frames: dict, params: dict) -> dict:
     for name in EXPERIMENTS:
         chains = select(frames["chains"], round=params["round"], experiment=name)
         labels = select(frames["labels"], experiment=name)
-        stats[name] = experiment(chains, labels)
+        versions = select(frames["versions"], round=params["round"], experiment=name)
+        stats[name] = experiment(chains, labels, versions)
     return stats
 
 

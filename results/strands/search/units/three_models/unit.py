@@ -15,7 +15,12 @@ def model(chains, versions, params: dict) -> dict:
     )
     final = curves[curves.columns.max()]
     zero_shot = versions.query("mode == 'zero_shot' and status == 'scored'")
+    selected = versions[(versions["mode"] == "one_change") & versions.selected]
     return {
+        "selected": {
+            **score(selected.iloc[0]),
+            "changes": int(selected.changes.iloc[0]),
+        },
         "chains": len(curves),
         "mean": curves.mean().tolist(),
         "low": low.tolist(),

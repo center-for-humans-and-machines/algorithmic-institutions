@@ -37,6 +37,7 @@ def experiment(frames: dict, name: str, round_: str) -> dict:
             "changes": int(p.changes),
             "score": None if pd.isna(p.reevaluated) else p.reevaluated,
             "kept": bool(p.kept),
+            "best_so_far": p.best_reevaluated,
             "status": p.status,
         }
         for p in best_chain.sort_values("changes").itertuples()
