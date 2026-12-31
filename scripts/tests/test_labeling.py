@@ -105,6 +105,11 @@ def test_a_rater_sees_the_rule_and_the_diff_and_no_names():
     assert len(rate.items_of({**VERSION, "change_kind": "first rule"})) == 1
 
 
+def test_a_short_base_version_is_read():
+    change = "- Base version: v9 (score 1)\n- Operation: add\n"
+    assert collect.change_fields(change, "pf-x-1") == (9, "add")
+
+
 def test_the_change_kind_is_decided_by_script():
     agent = {"seed": False}
     assert collect.change_kind(None, CODE, None) == "first rule"

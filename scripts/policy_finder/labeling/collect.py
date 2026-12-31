@@ -90,7 +90,11 @@ def change_fields(change, chain):
     number = None
     if base:
         found = re.fullmatch(re.escape(chain) + r"(?:-v(\d+))?", base.group(1))
-        number = int(found.group(1) or 1) if found else None
+        short = re.fullmatch(r"v(\d+)", base.group(1))  # "Base version: v9"
+        if found:
+            number = int(found.group(1) or 1)
+        elif short:
+            number = int(short.group(1))
     return number, op.group(1).lower() if op else None
 
 
