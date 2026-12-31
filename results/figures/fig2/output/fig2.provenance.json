@@ -1,0 +1,39 @@
+{
+ "node": "figures/fig2",
+ "type": "figure",
+ "time": "2026-12-31T12:15:16+00:00",
+ "git_commit": "93a4a8153130f7adb0f63d2628281db7e553653a",
+ "git_dirty": false,
+ "params": {
+  "experiment": "exp2"
+ },
+ "inputs": [
+  {
+   "node": "search/units/loop_vs_baselines",
+   "file": "stats.json",
+   "sha256": "c2129cc537d80361419acc3d534204e44685cb796642c2379732a06cc75c8c1c"
+  },
+  {
+   "node": "search/units/features_over_changes",
+   "file": "stats.json",
+   "sha256": null
+  },
+  {
+   "node": "search/units/three_models",
+   "file": "stats.json",
+   "sha256": "ddd56687610217543f5e5f2e24ba77f408981d262c064b0c5664caa7caee4a30"
+  },
+  {
+   "node": "search/units/open_weight_vs_proprietary",
+   "file": "stats.json",
+   "sha256": "2db65ccf9352464d1c845ea28f2aae14979244eb3f4ce6713117f0a63c12cf7c"
+  }
+ ],
+ "outputs": [
+  {
+   "node": "figures/fig2",
+   "file": "fig2.pdf",
+   "sha256": "a761cedcfb6b31c557f49dde21d4e705c433a009fe06e7b338a6527fa0e45417"
+  }
+ ]
+}

@@ -1,0 +1,32 @@
+{
+ "node": "search/units/three_models",
+ "type": "unit",
+ "time": "2026-12-31T12:15:15+00:00",
+ "git_commit": "93a4a8153130f7adb0f63d2628281db7e553653a",
+ "git_dirty": false,
+ "params": {
+  "round": "three_model",
+  "level": 0.95,
+  "n_resamples": 10000,
+  "seed": 0
+ },
+ "inputs": [
+  {
+   "node": "search/preprocess/chains",
+   "file": "chains.parquet",
+   "sha256": "c53d0b3f24cf39c2689a718b8e14f3a208b0d0c001bb5dd569d7791b1bedeba6"
+  },
+  {
+   "node": "search/preprocess/versions",
+   "file": "versions.parquet",
+   "sha256": "4366bf9d6777f13c3d917409d5ed2bc8684043b0cb720f38abe60cd4aa55083f"
+  }
+ ],
+ "outputs": [
+  {
+   "node": "search/units/three_models",
+   "file": "stats.json",
+   "sha256": "ddd56687610217543f5e5f2e24ba77f408981d262c064b0c5664caa7caee4a30"
+  }
+ ]
+}
