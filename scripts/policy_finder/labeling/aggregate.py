@@ -202,7 +202,7 @@ def report_md(results, sha):
     lines.append("## Overall\n")
     lines.append(
         "| items | pooled Fleiss' kappa (n) | mean of the features' Fleiss' kappas |"
-        " same feature set, all three (n) |"
+        " same feature set, all raters (n) |"
     )
     lines.append("|---|---|---|---|")
     for kind in KINDS:
@@ -267,7 +267,7 @@ def report_md(results, sha):
                     f" {fmt(p['agreement'])} | {fmt(p['cohen_kappa'])} | {conf} |"
                 )
             lines.append("")
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def joined(features):
@@ -361,8 +361,13 @@ def main():
         fields = list(rows[0]) if rows else FIELDS
         writer = csv.DictWriter(f, fieldnames=fields, delimiter="\t")
         writer.writeheader()
-        writer.writerows(rows)
-    (out / "agreement.json").write_text(json.dumps(results, indent=1))
+        # "n/a", not an empty last field: trailing tabs do not survive editors
+        # and the repository's whitespace hook
+        writer.writerows(
+            {**r, "consistent": "n/a" if r["consistent"] is None else r["consistent"]}
+            for r in rows
+        )
+    (out / "agreement.json").write_text(json.dumps(results, indent=1) + "\n")
     (out / "agreement.md").write_text(report_md(results, sha))
     print(f"{len(rows)} versions to {out}; consistency {results['consistency']}")
 

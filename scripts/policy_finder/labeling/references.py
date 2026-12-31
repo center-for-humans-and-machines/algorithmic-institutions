@@ -219,9 +219,9 @@ def same_work(a, b):
 
 def canonical_keys(records, counts):
     """{work key: canonical key}: found records of one work (same_work) go
-    to the key cited most often."""
+    to one key: a DOI's before another, then the one cited most often."""
     found = {k: r for k, r in records.items() if r.get("found")}
-    keys = sorted(found, key=lambda k: (-counts.get(k, 0), k))
+    keys = sorted(found, key=lambda k: (not k.startswith("doi:"), -counts.get(k, 0), k))
     canon = {}
     for k in keys:
         canon[k] = next(
@@ -339,7 +339,7 @@ def citations_md(groups, rows, top):
                     f" {row['share']:.1%} |"
                 )
         lines.append("")
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def main():
