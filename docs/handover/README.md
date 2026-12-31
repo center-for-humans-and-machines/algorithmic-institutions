@@ -109,11 +109,11 @@ node's "Supplementary Figure S2"; rounds in the boxes count from 1, the code fro
 
 ## 6. Open points
 
-1. **The rulebook is marked preliminary.** Its first line (repo and Codebook tab) says the
-   categories are revised on the full runs before any labels are used. It was applied to
-   the full run as drafted. Levin decides: accept it as final (then remove the line), or
-   revise it and rerun the three rating jobs (about 45 minutes; commands in the labelling
-   README).
+1. **The rulebook is final** (Levin, 2026-12-31). It was applied to the full run as drafted.
+   Its opening line still says "preliminary": that line stays in
+   `scripts/policy_finder/labeling/rulebook.md`, because the file is the text the raters
+   received word for word and the ratings are tied to its hash (a changed file would make
+   `aggregate.py` leave out every rating). The Codebook tab says the same.
 2. **Human check of the labels.** A sample of 227 items is drawn (`sample.json` on S3 under
    `policy_finder/labels/glm53-ext-2026-12-31/labels/`); nobody has rated it yet.
 3. **Citations.** 70 of 188 cited works were not resolved, because the free lookup budget of
