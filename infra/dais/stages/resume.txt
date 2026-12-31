@@ -1,0 +1,5 @@
+# The resume check: the kill test (an agent killed with every process of the
+# job once it has run KILL_AFTER seconds), then the same campaign resumed to
+# its end, every version scored.
+killtest 20 20 scripts/policy_finder/campaigns/dais-smoke-one-change-exp1.yml
+run scored 20 20 scripts/policy_finder/campaigns/dais-smoke-one-change-exp1.yml

@@ -1,0 +1,19 @@
+# The deployed RL manager of experiment 1 (the DQN of
+# configs/simulation/manager_testing/31_EXP1_confirm), as a reference of its own
+# for infra/dais/reevaluate.py --references <this file> --references-only.
+# It is not in exp1.yml because its model is not in the sims' shared artifacts
+# on DAIS ($PF_ARTIFACTS; the preflight would fail), and `rl` punishes only
+# unbatched: it plays its own seeds, not the versions'.
+#
+# Run of 2026-12-31 (job 1252677): 656.43 +- 0.18 over 45 slices of 2000 games,
+# seed 100000, on the code and final-run setting of
+# run_folders/glm53-ext-oc20x20-exp1-2026-12-26 (commit 0414d8d6), with
+# PF_ARTIFACTS a copy of the shared artifacts plus the model
+# (scripts/fetch_large_files.py, sha256 11e34336...). 93 s per slice on one
+# hyperthread. Output: run_folders/rl-reference-exp1-2026-12-31/reevaluate/
+# rl-deployed-exp1. The selected rule pfoc-exp1-glm53-high-ext-20-v20 has
+# 653.87 +- 0.19 by the same procedure on batched seeds.
+
+rl_deployed:
+  type: rl
+  path: artifacts/manager/17_exp2_group_payoff_heavy_optimize/model/_manager.pt

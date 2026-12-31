@@ -1,0 +1,5 @@
+# The one-change runs, both experiments at once (PF_CHAINS chains each:
+# AGENT_CORES and PF_AGENT_SLOTS at twice PF_CHAINS). Resubmitted unchanged
+# after a cut: each campaign resumes from its state. The re-evaluation is a
+# CPU job of its own afterwards (infra/dais/README.md).
+run finished default default scripts/policy_finder/campaigns/dais-one-change-exp2.yml scripts/policy_finder/campaigns/dais-one-change-exp1.yml

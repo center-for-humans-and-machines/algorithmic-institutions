@@ -41,8 +41,6 @@ python scripts/fetch_large_files.py --lfs                       # everything, LF
 ```
 
 - **Default: `s3cmd`** with an `~/.s3cfg` that can read the bucket.
-- **`--via command-server`** from the Claude proxy. The command server writes only under
-  `/opt/algorithmic-institutions` or `/var/cluster_transfer`.
 - **`--lfs`** restores the files that have no S3 copy from commit `720a7075` with
   `git show <commit>:<path> | git lfs smudge`. It needs git-lfs and read access to the
   GitHub repo. Without `--lfs` those files are listed and skipped.
