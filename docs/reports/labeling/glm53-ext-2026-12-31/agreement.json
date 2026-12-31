@@ -1,0 +1,1083 @@
+{
+ "rule": {
+  "fixed standard": {
+   "pairs": [
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "zai-org/GLM-5.3"
+     ],
+     "n": 823,
+     "agreement": 0.9611178614823815,
+     "cohen_kappa": 0.6948178362844164,
+     "confusion": {
+      "no | no": 40,
+      "no | yes": 30,
+      "yes | no": 2,
+      "yes | yes": 751
+     }
+    },
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 823,
+     "agreement": 0.9574726609963548,
+     "cohen_kappa": 0.6929399098167549,
+     "confusion": {
+      "no | no": 44,
+      "no | yes": 26,
+      "yes | no": 9,
+      "yes | yes": 744
+     }
+    },
+    {
+     "raters": [
+      "zai-org/GLM-5.3",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 823,
+     "agreement": 0.9842041312272175,
+     "cohen_kappa": 0.8548953657114182,
+     "confusion": {
+      "no | no": 41,
+      "no | yes": 1,
+      "yes | no": 12,
+      "yes | yes": 769
+     }
+    }
+   ],
+   "fleiss": {
+    "n": 823,
+    "kappa": 0.7402146464646451
+   }
+  },
+  "relative standard": {
+   "pairs": [
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "zai-org/GLM-5.3"
+     ],
+     "n": 823,
+     "agreement": 0.9635479951397327,
+     "cohen_kappa": 0.9023153130341204,
+     "confusion": {
+      "no | no": 604,
+      "no | yes": 25,
+      "yes | no": 5,
+      "yes | yes": 189
+     }
+    },
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 823,
+     "agreement": 0.9720534629404617,
+     "cohen_kappa": 0.92419515672368,
+     "confusion": {
+      "no | no": 611,
+      "no | yes": 18,
+      "yes | no": 5,
+      "yes | yes": 189
+     }
+    },
+    {
+     "raters": [
+      "zai-org/GLM-5.3",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 823,
+     "agreement": 0.9720534629404617,
+     "cohen_kappa": 0.9265996347237355,
+     "confusion": {
+      "no | no": 601,
+      "no | yes": 8,
+      "yes | no": 15,
+      "yes | yes": 199
+     }
+    }
+   ],
+   "fleiss": {
+    "n": 823,
+    "kappa": 0.917715157734102
+   }
+  },
+  "graded amount": {
+   "pairs": [
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "zai-org/GLM-5.3"
+     ],
+     "n": 823,
+     "agreement": 1.0,
+     "cohen_kappa": 1.0,
+     "confusion": {
+      "no | no": 49,
+      "yes | yes": 774
+     }
+    },
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 823,
+     "agreement": 0.9987849331713244,
+     "cohen_kappa": 0.9892526476618307,
+     "confusion": {
+      "no | no": 49,
+      "yes | no": 1,
+      "yes | yes": 773
+     }
+    },
+    {
+     "raters": [
+      "zai-org/GLM-5.3",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 823,
+     "agreement": 0.9987849331713244,
+     "cohen_kappa": 0.9892526476618307,
+     "confusion": {
+      "no | no": 49,
+      "yes | no": 1,
+      "yes | yes": 773
+     }
+    }
+   ],
+   "fleiss": {
+    "n": 823,
+    "kappa": 0.9928123944711623
+   }
+  },
+  "flat amount": {
+   "pairs": [
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "zai-org/GLM-5.3"
+     ],
+     "n": 823,
+     "agreement": 0.9817739975698664,
+     "cohen_kappa": 0.8642526473207908,
+     "confusion": {
+      "no | no": 756,
+      "no | yes": 1,
+      "yes | no": 14,
+      "yes | yes": 52
+     }
+    },
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 823,
+     "agreement": 0.9878493317132442,
+     "cohen_kappa": 0.9152943598188552,
+     "confusion": {
+      "no | no": 754,
+      "no | yes": 3,
+      "yes | no": 7,
+      "yes | yes": 59
+     }
+    },
+    {
+     "raters": [
+      "zai-org/GLM-5.3",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 823,
+     "agreement": 0.9866342648845686,
+     "cohen_kappa": 0.8972102687543286,
+     "confusion": {
+      "no | no": 760,
+      "no | yes": 10,
+      "yes | no": 1,
+      "yes | yes": 52
+     }
+    }
+   ],
+   "fleiss": {
+    "n": 823,
+    "kappa": 0.8926853533207124
+   }
+  },
+  "limit on amount": {
+   "pairs": [
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "zai-org/GLM-5.3"
+     ],
+     "n": 823,
+     "agreement": 0.9392466585662211,
+     "cohen_kappa": 0.8751948658534366,
+     "confusion": {
+      "no | no": 454,
+      "no | yes": 16,
+      "yes | no": 34,
+      "yes | yes": 319
+     }
+    },
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 823,
+     "agreement": 0.9441069258809235,
+     "cohen_kappa": 0.884688251956992,
+     "confusion": {
+      "no | no": 462,
+      "no | yes": 8,
+      "yes | no": 38,
+      "yes | yes": 315
+     }
+    },
+    {
+     "raters": [
+      "zai-org/GLM-5.3",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 823,
+     "agreement": 0.9635479951397327,
+     "cohen_kappa": 0.9240597433594566,
+     "confusion": {
+      "no | no": 479,
+      "no | yes": 9,
+      "yes | no": 21,
+      "yes | yes": 314
+     }
+    }
+   ],
+   "fleiss": {
+    "n": 823,
+    "kappa": 0.8944755833974429
+   }
+  },
+  "round dependence": {
+   "pairs": [
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "zai-org/GLM-5.3"
+     ],
+     "n": 823,
+     "agreement": 0.982989064398542,
+     "cohen_kappa": 0.9167016092884719,
+     "confusion": {
+      "no | no": 88,
+      "no | yes": 6,
+      "yes | no": 8,
+      "yes | yes": 721
+     }
+    },
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 823,
+     "agreement": 0.9696233292831106,
+     "cohen_kappa": 0.8433419371540388,
+     "confusion": {
+      "no | no": 77,
+      "no | yes": 17,
+      "yes | no": 8,
+      "yes | yes": 721
+     }
+    },
+    {
+     "raters": [
+      "zai-org/GLM-5.3",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 823,
+     "agreement": 0.9793438639125152,
+     "cohen_kappa": 0.8945213844680833,
+     "confusion": {
+      "no | no": 82,
+      "no | yes": 14,
+      "yes | no": 3,
+      "yes | yes": 724
+     }
+    }
+   ],
+   "fleiss": {
+    "n": 823,
+    "kappa": 0.8854197397861949
+   }
+  },
+  "switching dependence": {
+   "pairs": [
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "zai-org/GLM-5.3"
+     ],
+     "n": 823,
+     "agreement": 0.9477521263669502,
+     "cohen_kappa": 0.8834166252128967,
+     "confusion": {
+      "no | no": 523,
+      "no | yes": 33,
+      "yes | no": 10,
+      "yes | yes": 257
+     }
+    },
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 823,
+     "agreement": 0.9428918590522479,
+     "cohen_kappa": 0.8749527205485388,
+     "confusion": {
+      "no | no": 511,
+      "no | yes": 45,
+      "yes | no": 2,
+      "yes | yes": 265
+     }
+    },
+    {
+     "raters": [
+      "zai-org/GLM-5.3",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 823,
+     "agreement": 0.9562575941676792,
+     "cohen_kappa": 0.9056433121019107,
+     "confusion": {
+      "no | no": 505,
+      "no | yes": 28,
+      "yes | no": 8,
+      "yes | yes": 282
+     }
+    }
+   ],
+   "fleiss": {
+    "n": 823,
+    "kappa": 0.8880097974417822
+   }
+  },
+  "history dependence": {
+   "pairs": [
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "zai-org/GLM-5.3"
+     ],
+     "n": 823,
+     "agreement": 0.9939246658566221,
+     "cohen_kappa": 0.9876674189091584,
+     "confusion": {
+      "no | no": 459,
+      "no | yes": 4,
+      "yes | no": 1,
+      "yes | yes": 359
+     }
+    },
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 823,
+     "agreement": 0.9951397326852977,
+     "cohen_kappa": 0.9901369797346691,
+     "confusion": {
+      "no | no": 459,
+      "no | yes": 4,
+      "yes | yes": 360
+     }
+    },
+    {
+     "raters": [
+      "zai-org/GLM-5.3",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 823,
+     "agreement": 0.9987849331713244,
+     "cohen_kappa": 0.9975363485872172,
+     "confusion": {
+      "no | no": 459,
+      "no | yes": 1,
+      "yes | yes": 363
+     }
+    }
+   ],
+   "fleiss": {
+    "n": 823,
+    "kappa": 0.9917822389854043
+   }
+  },
+  "none of these": {
+   "pairs": [
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "zai-org/GLM-5.3"
+     ],
+     "n": 823,
+     "agreement": 1.0,
+     "cohen_kappa": null,
+     "confusion": {
+      "no | no": 823
+     }
+    },
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 823,
+     "agreement": 1.0,
+     "cohen_kappa": null,
+     "confusion": {
+      "no | no": 823
+     }
+    },
+    {
+     "raters": [
+      "zai-org/GLM-5.3",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 823,
+     "agreement": 1.0,
+     "cohen_kappa": null,
+     "confusion": {
+      "no | no": 823
+     }
+    }
+   ],
+   "fleiss": {
+    "n": 823,
+    "kappa": null
+   }
+  }
+ },
+ "change": {
+  "fixed standard": {
+   "pairs": [
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "zai-org/GLM-5.3"
+     ],
+     "n": 694,
+     "agreement": 0.9423631123919308,
+     "cohen_kappa": 0.7470707217960165,
+     "confusion": {
+      "no | no": 583,
+      "no | yes": 18,
+      "yes | no": 22,
+      "yes | yes": 71
+     }
+    },
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 694,
+     "agreement": 0.9293948126801153,
+     "cohen_kappa": 0.7290401746585712,
+     "confusion": {
+      "no | no": 563,
+      "no | yes": 38,
+      "yes | no": 11,
+      "yes | yes": 82
+     }
+    },
+    {
+     "raters": [
+      "zai-org/GLM-5.3",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 694,
+     "agreement": 0.9265129682997119,
+     "cohen_kappa": 0.7138398848697509,
+     "confusion": {
+      "no | no": 564,
+      "no | yes": 41,
+      "yes | no": 10,
+      "yes | yes": 79
+     }
+    }
+   ],
+   "fleiss": {
+    "n": 694,
+    "kappa": 0.7288860778331703
+   }
+  },
+  "relative standard": {
+   "pairs": [
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "zai-org/GLM-5.3"
+     ],
+     "n": 694,
+     "agreement": 0.9582132564841499,
+     "cohen_kappa": 0.8224124238948206,
+     "confusion": {
+      "no | no": 585,
+      "no | yes": 11,
+      "yes | no": 18,
+      "yes | yes": 80
+     }
+    },
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 694,
+     "agreement": 0.978386167146974,
+     "cohen_kappa": 0.9089445970295469,
+     "confusion": {
+      "no | no": 591,
+      "no | yes": 5,
+      "yes | no": 10,
+      "yes | yes": 88
+     }
+    },
+    {
+     "raters": [
+      "zai-org/GLM-5.3",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 694,
+     "agreement": 0.968299711815562,
+     "cohen_kappa": 0.8621648460774578,
+     "confusion": {
+      "no | no": 591,
+      "no | yes": 12,
+      "yes | no": 10,
+      "yes | yes": 81
+     }
+    }
+   ],
+   "fleiss": {
+    "n": 694,
+    "kappa": 0.8646453900709249
+   }
+  },
+  "graded amount": {
+   "pairs": [
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "zai-org/GLM-5.3"
+     ],
+     "n": 694,
+     "agreement": 0.9351585014409222,
+     "cohen_kappa": 0.7155167702089671,
+     "confusion": {
+      "no | no": 581,
+      "no | yes": 6,
+      "yes | no": 39,
+      "yes | yes": 68
+     }
+    },
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 694,
+     "agreement": 0.9538904899135446,
+     "cohen_kappa": 0.8258715049632265,
+     "confusion": {
+      "no | no": 569,
+      "no | yes": 18,
+      "yes | no": 14,
+      "yes | yes": 93
+     }
+    },
+    {
+     "raters": [
+      "zai-org/GLM-5.3",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 694,
+     "agreement": 0.9438040345821326,
+     "cohen_kappa": 0.7582572658580591,
+     "confusion": {
+      "no | no": 582,
+      "no | yes": 38,
+      "yes | no": 1,
+      "yes | yes": 73
+     }
+    }
+   ],
+   "fleiss": {
+    "n": 694,
+    "kappa": 0.768967628376829
+   }
+  },
+  "flat amount": {
+   "pairs": [
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "zai-org/GLM-5.3"
+     ],
+     "n": 694,
+     "agreement": 0.9913544668587896,
+     "cohen_kappa": 0.8081459638776255,
+     "confusion": {
+      "no | no": 675,
+      "no | yes": 1,
+      "yes | no": 5,
+      "yes | yes": 13
+     }
+    },
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 694,
+     "agreement": 0.9971181556195965,
+     "cohen_kappa": 0.9458911585841251,
+     "confusion": {
+      "no | no": 674,
+      "no | yes": 2,
+      "yes | yes": 18
+     }
+    },
+    {
+     "raters": [
+      "zai-org/GLM-5.3",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 694,
+     "agreement": 0.9913544668587896,
+     "cohen_kappa": 0.8192394512936264,
+     "confusion": {
+      "no | no": 674,
+      "no | yes": 6,
+      "yes | yes": 14
+     }
+    }
+   ],
+   "fleiss": {
+    "n": 694,
+    "kappa": 0.8619363395225432
+   }
+  },
+  "limit on amount": {
+   "pairs": [
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "zai-org/GLM-5.3"
+     ],
+     "n": 694,
+     "agreement": 0.9409221902017291,
+     "cohen_kappa": 0.7621022356737955,
+     "confusion": {
+      "no | no": 573,
+      "no | yes": 8,
+      "yes | no": 33,
+      "yes | yes": 80
+     }
+    },
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 694,
+     "agreement": 0.962536023054755,
+     "cohen_kappa": 0.8564404487230488,
+     "confusion": {
+      "no | no": 574,
+      "no | yes": 7,
+      "yes | no": 19,
+      "yes | yes": 94
+     }
+    },
+    {
+     "raters": [
+      "zai-org/GLM-5.3",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 694,
+     "agreement": 0.9668587896253602,
+     "cohen_kappa": 0.8592292089249491,
+     "confusion": {
+      "no | no": 588,
+      "no | yes": 18,
+      "yes | no": 5,
+      "yes | yes": 83
+     }
+    }
+   ],
+   "fleiss": {
+    "n": 694,
+    "kappa": 0.8257124786070411
+   }
+  },
+  "round dependence": {
+   "pairs": [
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "zai-org/GLM-5.3"
+     ],
+     "n": 694,
+     "agreement": 0.9048991354466859,
+     "cohen_kappa": 0.8016799445791479,
+     "confusion": {
+      "no | no": 387,
+      "no | yes": 13,
+      "yes | no": 53,
+      "yes | yes": 241
+     }
+    },
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 694,
+     "agreement": 0.9322766570605188,
+     "cohen_kappa": 0.8611302696673224,
+     "confusion": {
+      "no | no": 378,
+      "no | yes": 22,
+      "yes | no": 25,
+      "yes | yes": 269
+     }
+    },
+    {
+     "raters": [
+      "zai-org/GLM-5.3",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 694,
+     "agreement": 0.9322766570605188,
+     "cohen_kappa": 0.8584300483502748,
+     "confusion": {
+      "no | no": 398,
+      "no | yes": 42,
+      "yes | no": 5,
+      "yes | yes": 249
+     }
+    }
+   ],
+   "fleiss": {
+    "n": 694,
+    "kappa": 0.8402879725988784
+   }
+  },
+  "switching dependence": {
+   "pairs": [
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "zai-org/GLM-5.3"
+     ],
+     "n": 694,
+     "agreement": 0.9495677233429395,
+     "cohen_kappa": 0.8348450439914601,
+     "confusion": {
+      "no | no": 546,
+      "no | yes": 17,
+      "yes | no": 18,
+      "yes | yes": 113
+     }
+    },
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 694,
+     "agreement": 0.9409221902017291,
+     "cohen_kappa": 0.8202594974290297,
+     "confusion": {
+      "no | no": 530,
+      "no | yes": 33,
+      "yes | no": 8,
+      "yes | yes": 123
+     }
+    },
+    {
+     "raters": [
+      "zai-org/GLM-5.3",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 694,
+     "agreement": 0.9481268011527377,
+     "cohen_kappa": 0.841797320229984,
+     "confusion": {
+      "no | no": 533,
+      "no | yes": 31,
+      "yes | no": 5,
+      "yes | yes": 125
+     }
+    }
+   ],
+   "fleiss": {
+    "n": 694,
+    "kappa": 0.8320738004191262
+   }
+  },
+  "history dependence": {
+   "pairs": [
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "zai-org/GLM-5.3"
+     ],
+     "n": 694,
+     "agreement": 0.9596541786743515,
+     "cohen_kappa": 0.9031740495291244,
+     "confusion": {
+      "no | no": 475,
+      "no | yes": 4,
+      "yes | no": 24,
+      "yes | yes": 191
+     }
+    },
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 694,
+     "agreement": 0.978386167146974,
+     "cohen_kappa": 0.949263566269288,
+     "confusion": {
+      "no | no": 473,
+      "no | yes": 6,
+      "yes | no": 9,
+      "yes | yes": 206
+     }
+    },
+    {
+     "raters": [
+      "zai-org/GLM-5.3",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 694,
+     "agreement": 0.9726224783861671,
+     "cohen_kappa": 0.9339967363773788,
+     "confusion": {
+      "no | no": 481,
+      "no | yes": 18,
+      "yes | no": 1,
+      "yes | yes": 194
+     }
+    }
+   ],
+   "fleiss": {
+    "n": 694,
+    "kappa": 0.9289278949918516
+   }
+  },
+  "none of these": {
+   "pairs": [
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "zai-org/GLM-5.3"
+     ],
+     "n": 694,
+     "agreement": 0.9221902017291066,
+     "cohen_kappa": 0.5338110165696369,
+     "confusion": {
+      "no | no": 604,
+      "no | yes": 48,
+      "yes | no": 6,
+      "yes | yes": 36
+     }
+    },
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 694,
+     "agreement": 0.9553314121037464,
+     "cohen_kappa": 0.6429685684888313,
+     "confusion": {
+      "no | no": 632,
+      "no | yes": 20,
+      "yes | no": 11,
+      "yes | yes": 31
+     }
+    },
+    {
+     "raters": [
+      "zai-org/GLM-5.3",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 694,
+     "agreement": 0.9438040345821326,
+     "cohen_kappa": 0.6820328469725807,
+     "confusion": {
+      "no | no": 607,
+      "no | yes": 3,
+      "yes | no": 36,
+      "yes | yes": 48
+     }
+    }
+   ],
+   "fleiss": {
+    "n": 694,
+    "kappa": 0.6171715823657664
+   }
+  }
+ },
+ "overall": {
+  "rule": {
+   "pooled_fleiss": {
+    "n": 7407,
+    "kappa": 0.9538121647803331
+   },
+   "pooled_pairs": [
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "zai-org/GLM-5.3"
+     ],
+     "n": 7407,
+     "agreement": 0.9744835965978129,
+     "cohen_kappa": 0.9488383230224093
+    },
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 7407,
+     "agreement": 0.9742135817469961,
+     "cohen_kappa": 0.9483047700327664
+    },
+    {
+     "raters": [
+      "zai-org/GLM-5.3",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 7407,
+     "agreement": 0.9821790198460916,
+     "cohen_kappa": 0.964290198837022
+    }
+   ],
+   "mean_feature_fleiss": 0.900389363950181,
+   "exact_pairs": [
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "zai-org/GLM-5.3"
+     ],
+     "n": 823,
+     "exact": 0.7946537059538274
+    },
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 823,
+     "exact": 0.7995139732685298
+    },
+    {
+     "raters": [
+      "zai-org/GLM-5.3",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 823,
+     "exact": 0.8566221142162819
+    }
+   ],
+   "exact_all": {
+    "n": 823,
+    "rate": 0.7399756986634265
+   }
+  },
+  "change": {
+   "pooled_fleiss": {
+    "n": 6246,
+    "kappa": 0.8368461503684451
+   },
+   "pooled_pairs": [
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "zai-org/GLM-5.3"
+     ],
+     "n": 6246,
+     "agreement": 0.9449247518411783,
+     "cohen_kappa": 0.8053740651293024
+    },
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 6246,
+     "agreement": 0.9586935638808838,
+     "cohen_kappa": 0.8609247964059112
+    },
+    {
+     "raters": [
+      "zai-org/GLM-5.3",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 6246,
+     "agreement": 0.9548511047070125,
+     "cohen_kappa": 0.8430836975677498
+    }
+   ],
+   "mean_feature_fleiss": 0.8076232405317948,
+   "exact_pairs": [
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "zai-org/GLM-5.3"
+     ],
+     "n": 694,
+     "exact": 0.6628242074927954
+    },
+    {
+     "raters": [
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 694,
+     "exact": 0.7204610951008645
+    },
+    {
+     "raters": [
+      "zai-org/GLM-5.3",
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview"
+     ],
+     "n": 694,
+     "exact": 0.7046109510086456
+    }
+   ],
+   "exact_all": {
+    "n": 694,
+    "rate": 0.579250720461095
+   }
+  }
+ },
+ "consistency": {
+  "n": 694,
+  "consistent": 630,
+  "rate": 0.9077809798270894,
+  "no_difference": 387
+ }
+}

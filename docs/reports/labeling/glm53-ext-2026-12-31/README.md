@@ -1,0 +1,44 @@
+# Labels of the extended GLM-5.3 run (2026-12-31)
+
+Every scored agent version of the extended GLM-5.3 run, labelled by three raters
+with `scripts/policy_finder/labeling/` (rulebook sha256 `0c62c004b4ec`), and the
+works the agents cite.
+
+| Run folder (DAIS `policy-finder-agents/run_folders/`) | Campaign | Versions | Rated changes | First punishment | Values only | First rule |
+|---|---|---|---|---|---|---|
+| `glm53-ext-oc20x20-exp2-2026-12-26` | dais-one-change-exp2 | 400 | 370 | 20 | 10 | 0 |
+| `glm53-ext-oc20x20-exp1-2026-12-26` | dais-one-change-exp1 | 383 | 324 | 20 | 39 | 0 |
+| `glm53-ext-zs20-2026-12-26` | dais-zero-shot-exp1 | 20 | 0 | 0 | 0 | 20 |
+| `glm53-ext-zs20-2026-12-26` | dais-zero-shot-exp2 | 20 | 0 | 0 | 0 | 20 |
+
+823 rule items and 694 change items, 1517 items per rater. Left out: the seeds, and
+in experiment 1 chain 5 (cut on 2026-12-31) its failed versions 4-6 and 8-14 (no
+rule), version 15 (cut mid-run) and 16-21 (never started).
+
+Raters (DAIS jobs, reasoning effort high, temperature 0, guided JSON): DeepSeek-V4.1-Flash-1017
+(job 1252887), GLM-5.3 (job 1252888, 20 requests at once), Mistral-5-Flash
+(`mistralai/NemoChonk-Flash-422B-A24B-Preview`, job 1252889). Every item got a valid
+answer from every rater (0 invalid, 0 endpoint failures; DeepSeek needed a second
+attempt on 15 items). GLM-5.3 rates its own rules: raters see code only, chain
+names masked.
+
+Files:
+
+- `labels.tsv`: one row per version, each rater's rule and change features, the
+  majority sets, the consistency check.
+- `agreement.md`, `agreement.json`: overall and per feature, rule and change items
+  apart: pairwise agreement, Cohen's kappa, Fleiss' kappa.
+- `citations.md`, `citations.tsv`: per experiment and mode, the share of versions
+  (changes, in the one-change chains) whose notes list each work, and the share
+  that name any source.
+
+The citations were resolved with Crossref and, for the first 100, OpenAlex: the
+shared anonymous OpenAlex budget ran out during the run, and `references.py` went
+on with Crossref alone. Citations found nowhere (70 works) are kept as
+unresolved strings and counted by their normalised text.
+
+Full outputs (versions.jsonl, the raw ratings, references.tsv, works.json, the
+lookup cache, sample.json for the human check, the job logs):
+`s3://chm-algorithmic-institutions/policy_finder/labels/glm53-ext-2026-12-31/`;
+on DAIS `/dais/fs/scratch/levinb/policy-finder-labeling/glm53-ext-2026-12-31/`.
+The commands: `scripts/policy_finder/labeling/README.md`.
