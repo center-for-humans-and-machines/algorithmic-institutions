@@ -84,13 +84,21 @@ Job 1194511 was cut at its 24 h limit (2026-12-27 03:14) with chain 5 on version
 resubmitted as 1202267, with re-evaluation 1202268 after it. Job 1202267 was cut in turn
 (2026-12-28 03:11) with chain 5 on version 15 (versions 8 to 14 all failed at the time limit);
 the ssh connection was closed from 2026-12-27 evening to 2026-12-31, so it was resubmitted
-only on 2026-12-31 as 1252223, with re-evaluation 1252224 after it. Interim re-evaluation (1194512;
+only on 2026-12-31 as 1252223, with re-evaluation 1252224 after it.
+
+**Chain 5 stopped (decided 2026-12-31, Levin):** jobs 1252223 and 1252224 were cancelled before
+they started; the chain is not finished and is reported as an incident instead. It ends with
+version 7 as its best rule (646.99 re-evaluated); versions 4 to 6 and 8 to 14 failed at the
+agent time limit, version 15 was cut with the job, versions 16 to 21 were never started. The
+re-evaluation lists versions 15 to 21 as "no final" like the failed ones. **Step 3 is
+finished with this**; the table below is final (re-evaluation 1202268 for exp1; its numbers
+equal the interim ones, since chain 5 gained nothing after version 7). Interim re-evaluation (1194512;
 19 chains of exp1 complete, chain 5 up to version 7):
 
 | Run | Selected rule, re-evaluated (se) | Chains at the last version: median (min to max) | Median chain after 5, 10, 15 changes |
 |---|---|---|---|
 | exp2 one-change | 73.05 (0.29), `pfoc-exp2-glm53-high-ext-1-v19` | 70.33 (64.29 to 73.05) | 66.39, 67.92, 69.76 |
-| exp1 one-change (interim) | 653.87 (0.19), `pfoc-exp1-glm53-high-ext-20-v20` | 650.05 (637.95 to 653.87) | 648.87, 649.20, 650.06 |
+| exp1 one-change (chain 5 stopped at version 14) | 653.87 (0.19), `pfoc-exp1-glm53-high-ext-20-v20` | 650.05 (637.95 to 653.87) | 648.87, 649.20, 650.06 |
 | exp2 zero-shot | 69.57 (0.28) | 63.66 (60.19 to 69.57) over 20 rules | |
 | exp1 zero-shot | 646.81 (0.21) | 637.55 (588.21 to 647.76) over 20 rules | |
 
