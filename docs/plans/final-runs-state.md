@@ -81,7 +81,10 @@ idle). Plan: the job runs to its 24 h limit, the re-evaluation then runs on what
 job is resubmitted for the rest of chain 5, and the re-evaluation is run again at the end.
 
 Job 1194511 was cut at its 24 h limit (2026-12-27 03:14) with chain 5 on version 9; it was
-resubmitted as 1202267, with re-evaluation 1202268 after it. Interim re-evaluation (1194512;
+resubmitted as 1202267, with re-evaluation 1202268 after it. Job 1202267 was cut in turn
+(2026-12-28 03:11) with chain 5 on version 15 (versions 8 to 14 all failed at the time limit);
+the ssh connection was closed from 2026-12-27 evening to 2026-12-31, so it was resubmitted
+only on 2026-12-31 as 1252223, with re-evaluation 1252224 after it. Interim re-evaluation (1194512;
 19 chains of exp1 complete, chain 5 up to version 7):
 
 | Run | Selected rule, re-evaluated (se) | Chains at the last version: median (min to max) | Median chain after 5, 10, 15 changes |
