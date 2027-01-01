@@ -39,6 +39,9 @@ budget ran out during the first run; the lookup was completed on 2026-12-31
 after its reset). Citations found nowhere (64 of 187 works) are kept as
 unresolved strings and counted by their normalised text.
 
+`rule_in_words_sample.jsonl` holds the ten texts of the selected two-group rule in words
+for participants, with their checks (`scripts/policy_finder/explain/README.md`).
+
 `citation_checks.tsv` is a hand check of the citations (2027-01-01, by Claude from its
 knowledge of the literature, with web searches for eight uncertain titles; not yet
 checked by a person). It covers every citation no database matched (64) and every

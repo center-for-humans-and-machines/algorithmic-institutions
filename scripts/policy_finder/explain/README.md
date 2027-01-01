@@ -1,23 +1,18 @@
-# The rules in words for participants
+# The selected rule in words for participants
 
-One condition of the experiment shows participants the rule as text. `explain.py` asks one
-model (GLM-5.3) to describe every rule of a labelling run (`versions.jsonl` of
-`../labeling/collect.py`) in 10 styles, each once with the fitted parameter values in the
-text and once without any value: 20 texts per rule, one request each, temperature 0.
+One condition of the experiment shows participants the rule as text. The text is for the
+selected two-group rule only (`pfoc-exp2-glm53-high-ext-1-v19`).
 
-- `prompts.json`: the shared text, the two value instructions (`with_values`,
-  `without_values`), the game as participants know it per setting, and the 10 style
-  instructions. Every text carries the file's hash; an edit means writing all texts again.
-- The words follow the design document of Experiment 2 (`experiment_2/docs/exp2_design.md`
-  on S3): governor, group members, contribution, punishment tokens, common pool. The oTree
-  app itself was not available when the prompts were written; check the words against its
-  screens before a text is used.
-- The fitted values are the `best` of each version's final sweep
-  (`<run folder>/chains/<chain>/versions/<stem>/sims/sweep/final/sweep.json`), shown to the
-  model with 4 significant digits.
-- `infra/dais/explain.slurm.sh` serves the model and runs `explain.py`; its header has the
-  submit lines. Texts: `<labelling scratch>/explain/<model tag>.<i>of<n>.jsonl`, one line
-  per text (`id` = `<version id>#<variant>#<style>`, `text`, `prompt`, `valid`).
+- `prompt.txt`: the prompt as sent, with the rule's fitted values and code. The words
+  follow the instructions of the oTree app (stage 3); "period" and "closing round" are
+  names given here, the app has none.
+- `sample.py`: one request to a model on OpenRouter for a given seed. A seed does not
+  reproduce a text: OpenRouter routes each request to one of several providers.
+- `docs/reports/labeling/glm53-ext-2026-12-31/rule_in_words_sample.jsonl`: the ten texts
+  written from the prompt (GLM-5.3 as `z-ai/glm-5.3`, high reasoning effort, temperature
+  0.7, seeds 1 to 10), each with its check against the code and the provider that served
+  it. Sample 9 is the selected text (`selected: true`); it is also in the tab "Rule in
+  words" of the manuscript draft.
 
-The model can get a number or a round wrong. Only the texts of the selected two-group rule
-were checked against the code; see the tab "Rule in words" of the manuscript draft.
+The prompt was revised several times, with a batch of ten texts each; only the last batch
+is kept. The checks are Claude's; no person has checked the texts yet.
