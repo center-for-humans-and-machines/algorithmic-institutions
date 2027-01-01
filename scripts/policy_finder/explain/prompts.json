@@ -1,0 +1,53 @@
+{
+ "shared": "You are given a punishment rule from a public goods game: its parameters and its code. The rule is run by the governor of a group. Describe the rule for the group members of an experiment who will play under it.\n\nThe game, as the group members know it: {game}\n\nWhat the code sees: `c` holds each group member's contributions of every round so far (`c[..., -1]` is the current round), `valid` says whether a member contributed in time, `in_group` whether a member is in this governor's group, `p` holds the punishments of earlier rounds, and `t` is the current round, counted from 0. The code sets `punishment`, one number per group member; it is then limited to 0 to 30 and cut to a whole number.\n\nRequirements for your text:\n- {values}\n- Never mention parameter names, variable names or code.\n- Count rounds from 1 (the code counts from 0).\n- Use the words of the experiment: governor, group members, contribution, punishment tokens, common pool.\n- Every statement must follow from the code. Do not add reasons, goals, judgements or advice on how to play.\n- Do not explain the game itself; the group members know it.\n- Plain English, short sentences, no formulas, no jargon.\n- {style}\n- Answer with the description only.\n\n{rule}\n",
+ "values": {
+  "with_values": "Put the values of the parameters into the description, so that a group member could work out roughly how many punishment tokens a contribution brings. Rounding and small simplifications are fine where they do not change what a group member would expect; say \"about\" when you round.",
+  "without_values": "Do not state the value of any parameter or any number computed from one. Describe what the rule depends on and in which direction (for example \"a target level\", \"more tokens the further below\", \"less as the game goes on\"). Numbers that are fixed in the code itself, such as which rounds are treated differently, may be stated. Where the style below asks for numbers that depend on parameter values, describe the case in words instead."
+ },
+ "games": {
+  "exp2": "Eight group members and two governors play 24 rounds. In every round each group member receives 20 points and contributes 0 to 20 of them to the common pool of their group. After the contributions, each governor can give each member of their group 0 to 30 punishment tokens; each token reduces that member's payoff by one point. After rounds 4, 8, 12, 16 and 20 every group member chooses their governor for the next four rounds. A group member who does not contribute in time cannot be punished in that round.",
+  "exp1": "Four group members and one governor play 24 rounds; nobody joins or leaves the group. In every round each group member receives 20 points and contributes 0 to 20 of them to the common pool. After the contributions, the governor can give each group member 0 to 30 punishment tokens; each token reduces that member's payoff by one point. A group member who does not contribute in time cannot be punished in that round."
+ },
+ "styles": [
+  {
+   "name": "paragraph",
+   "text": "Write one paragraph of at most 120 words."
+  },
+  {
+   "name": "steps",
+   "text": "Write a numbered list of at most five steps, in the order the governor applies them after the contributions of a round."
+  },
+  {
+   "name": "participant",
+   "text": "Write from the group member's point of view (\"you\"): what happens to you after a round, depending on what you contributed. At most 120 words."
+  },
+  {
+   "name": "examples",
+   "text": "Write two sentences that state the rule, then three worked examples of a contribution and the punishment tokens it brings: one in an early round, one in a late round, and one case in which nobody is punished (if the rule has such a case)."
+  },
+  {
+   "name": "short",
+   "text": "Write at most 60 words. Keep only what a group member most needs to know to predict their punishment tokens."
+  },
+  {
+   "name": "questions",
+   "text": "Write it as four short questions with their answers: Who is punished? How much? Does it change over the game? When is nobody punished?"
+  },
+  {
+   "name": "if_then",
+   "text": "Write it as a list of at most six statements of the form \"If ..., then ...\"."
+  },
+  {
+   "name": "timeline",
+   "text": "Describe the rule along the course of the game: what holds in the first rounds, what changes and when, what holds at the end. At most 120 words."
+  },
+  {
+   "name": "headline",
+   "text": "Write one sentence that sums up the rule, then up to four bullet points with the details."
+  },
+  {
+   "name": "simple",
+   "text": "Write for a reader of about 14 years who has just learned the game. Use everyday words and at most 100 words."
+  }
+ ]
+}
