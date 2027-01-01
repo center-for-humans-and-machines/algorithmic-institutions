@@ -1,14 +1,14 @@
 {
- "shared": "Write the punishment rule below for the group members who play under it, in the form of the example: a title and five numbered sections in plain words. {values} State only what the code does, count rounds from 1 (the code's `t` starts at 0), and use no parameter or variable names.\n\nExample:\n{example}\n\nThe rule:\n{rule}\n\nAfter the code, the game limits the result to 0 to 30 and drops fractions, and a member who did not contribute in time is not punished.\n",
+ "shared": "Write the punishment rule below for the group members who play under it, as a title and a few numbered sections, each with a short heading, in plain words and in the third person, like a short set of rules. Write the fitted values into the text, rounded where that helps. State only what the code does, count rounds from 1 (the code's `t` starts at 0), and use no parameter or variable names. Give it a plain title and use no evaluating words.\n\nWords to use (as in the game's instructions):\n- governor: who applies the rule\n- group members: the players under this governor\n- contribution: the points a group member puts into the common project in a round (0 to 20)\n- negative tokens: the punishment; each negative token takes 1 point from the member's private account\n- round: one of the 24 rounds\n\nThe rule:\n{rule}\n\nIn the code, `c` holds the contributions of all group members in every round so far, and its last entry is the current round. After the code, the game limits the result to 0 to 30 and drops fractions, and a member who did not contribute in time is not punished.\n",
  "variants": [
   "with_values"
  ],
  "param_definitions": false,
  "values": {
-  "with_values": "Write the fitted values into the text, rounded where that helps."
+  "with_values": ""
  },
  "examples": {
-  "with_values": "Punishment rule of your governor\n1. Standard. Your contribution is compared with a fixed level of 12 points.\n2. Punishment. For every point below 12 you receive 2 punishment tokens. At 12 or above you receive none.\n3. Course of the game. The rule is the same in every round.\n4. Exceptions. Nobody is punished in round 24. A member who does not contribute in time is not punished.\n5. Limits. Tokens are whole numbers from 0 to 30; fractions are dropped."
+  "with_values": ""
  },
  "games": {
   "exp1": "",
