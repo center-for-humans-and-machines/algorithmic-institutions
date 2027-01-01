@@ -1,0 +1,25 @@
+{
+ "node": "tables/table1_citations",
+ "type": "table",
+ "time": "2027-01-01T11:35:22+00:00",
+ "git_commit": "57919e169e457c2eb77a31bb7d260d30d9708606",
+ "git_dirty": true,
+ "params": {
+  "mode": "one_change",
+  "rows": 10
+ },
+ "inputs": [
+  {
+   "node": "search/units/works_cited",
+   "file": "stats.json",
+   "sha256": "0665f327bfcddce727a65928cf49c71b4e4429c4f459b4555057d77917077ec8"
+  }
+ ],
+ "outputs": [
+  {
+   "node": "tables/table1_citations",
+   "file": "table1_citations.md",
+   "sha256": "1b39c81104e789be622e2ecd4064cd73189007b495a49483027f013645ce5740"
+  }
+ ]
+}

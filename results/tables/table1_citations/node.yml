@@ -1,0 +1,10 @@
+type: table
+description: >-
+  Table 1 | The works the agents cite most often in the notes of the extended GLM-5.3 run
+  (chains of one change at a time), per experiment: share of versions whose notes list the
+  work, and the number of chains.
+inputs: [search/units/works_cited]
+outputs: [table1_citations.md]
+params:
+  mode: one_change
+  rows: 10

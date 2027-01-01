@@ -1,0 +1,17 @@
+type: unit
+description: >-
+  Comparison (b), per experiment: the selected rule of the extended GLM-5.3 run against the
+  best rule of the proprietary-model campaigns of November 2026 (pf-20261104-12-v7 in
+  experiment 2, pf-20261105-7-v3 in experiment 1), both re-evaluated on the same seeds, so the
+  difference and each rule's gain over never punishing are paired over the slices. Also the
+  proprietary campaign's best first-generation rule (selected by recorded score; its 12
+  first rules were written without a loop), re-evaluated, and the campaign's shape: how
+  many first rules, how many later generations, on how many lineages.
+inputs:
+  - search/preprocess/versions
+  - search/preprocess/references
+  - search/preprocess/slices
+  - search/preprocess/proprietary
+outputs: [stats.json]
+params:
+  round: extended

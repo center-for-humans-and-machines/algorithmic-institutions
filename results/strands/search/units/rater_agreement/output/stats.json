@@ -1,0 +1,176 @@
+{
+ "rule": {
+  "features": {
+   "fixed standard": {
+    "fleiss_kappa": 0.7381340411001422,
+    "n": 823.0,
+    "pair_agreement_mean": 0.9667881733495342,
+    "pair_kappa_min": 0.6990996755175723,
+    "pair_kappa_max": 0.7996463669327457
+   },
+   "flat amount": {
+    "fleiss_kappa": 0.909650898977824,
+    "n": 823.0,
+    "pair_agreement_mean": 0.9878493317132442,
+    "pair_kappa_min": 0.8905124054899003,
+    "pair_kappa_max": 0.9394006332376115
+   },
+   "graded amount": {
+    "fleiss_kappa": 0.9928123944711623,
+    "n": 823.0,
+    "pair_agreement_mean": 0.9991899554475495,
+    "pair_kappa_min": 0.9892526476618307,
+    "pair_kappa_max": 1.0
+   },
+   "history dependence": {
+    "fleiss_kappa": 0.9917822389854045,
+    "n": 823.0,
+    "pair_agreement_mean": 0.995949777237748,
+    "pair_kappa_min": 0.98766727106529,
+    "pair_kappa_max": 0.995071295536618
+   },
+   "limit on amount": {
+    "fleiss_kappa": 0.9012351789375487,
+    "n": 823.0,
+    "pair_agreement_mean": 0.9522073714054272,
+    "pair_kappa_min": 0.8801179883711049,
+    "pair_kappa_max": 0.9441334921349978
+   },
+   "none of these": {
+    "fleiss_kappa": null,
+    "n": 823.0,
+    "pair_agreement_mean": 1.0,
+    "pair_kappa_min": null,
+    "pair_kappa_max": null
+   },
+   "relative standard": {
+    "fleiss_kappa": 0.9234573215775683,
+    "n": 823.0,
+    "pair_agreement_mean": 0.9716484406642366,
+    "pair_kappa_min": 0.9170720697118582,
+    "pair_kappa_max": 0.9271540764105699
+   },
+   "round dependence": {
+    "fleiss_kappa": 0.9093957044776736,
+    "n": 823.0,
+    "pair_agreement_mean": 0.9821790198460915,
+    "pair_kappa_min": 0.8944736504680085,
+    "pair_kappa_max": 0.9323721659881222
+   },
+   "switching dependence": {
+    "fleiss_kappa": 0.9021269081631211,
+    "n": 823.0,
+    "pair_agreement_mean": 0.9554475496152288,
+    "pair_kappa_min": 0.8875756195927925,
+    "pair_kappa_max": 0.9265763899952207
+   }
+  },
+  "pooled_fleiss_kappa": 0.9579574577456179,
+  "n": 7407.0,
+  "mean_feature_fleiss_kappa": 0.9085743358363054,
+  "exact_all": 0.764277035236938,
+  "pairs": {
+   "deepseek-ai/DeepSeek-V4.1-Flash-1017 / zai-org/GLM-5.3": {
+    "agreement": 0.9759686782773053,
+    "kappa": 0.9518158546912777
+   },
+   "deepseek-ai/DeepSeek-V4.1-Flash-1017 / mistralai/NemoChonk-Flash-422B-A24B-Preview": {
+    "agreement": 0.976913730255164,
+    "kappa": 0.9537127718298464
+   },
+   "zai-org/GLM-5.3 / mistralai/NemoChonk-Flash-422B-A24B-Preview": {
+    "agreement": 0.9842041312272175,
+    "kappa": 0.9683407732346359
+   }
+  }
+ },
+ "change": {
+  "features": {
+   "fixed standard": {
+    "fleiss_kappa": 0.7514405472307346,
+    "n": 694.0,
+    "pair_agreement_mean": 0.9385206532180596,
+    "pair_kappa_min": 0.7104907473844047,
+    "pair_kappa_max": 0.7723136428781104
+   },
+   "flat amount": {
+    "fleiss_kappa": 0.8970326409495508,
+    "n": 694.0,
+    "pair_agreement_mean": 0.9942363112391931,
+    "pair_kappa_min": 0.8455604183665894,
+    "pair_kappa_max": 0.9748678206706739
+   },
+   "graded amount": {
+    "fleiss_kappa": 0.7941617031754534,
+    "n": 694.0,
+    "pair_agreement_mean": 0.9490874159462056,
+    "pair_kappa_min": 0.7636033329257429,
+    "pair_kappa_max": 0.840409166600587
+   },
+   "history dependence": {
+    "fleiss_kappa": 0.9449255522820387,
+    "n": 694.0,
+    "pair_agreement_mean": 0.9769452449567723,
+    "pair_kappa_min": 0.93774295795706,
+    "pair_kappa_max": 0.9559132533888449
+   },
+   "limit on amount": {
+    "fleiss_kappa": 0.824259965448487,
+    "n": 694.0,
+    "pair_agreement_mean": 0.9567723342939481,
+    "pair_kappa_min": 0.8049401494610147,
+    "pair_kappa_max": 0.8455003651000019
+   },
+   "none of these": {
+    "fleiss_kappa": 0.6167575674938681,
+    "n": 694.0,
+    "pair_agreement_mean": 0.9481268011527377,
+    "pair_kappa_min": 0.5028198640368262,
+    "pair_kappa_max": 0.7156113681427626
+   },
+   "relative standard": {
+    "fleiss_kappa": 0.8762089741557036,
+    "n": 694.0,
+    "pair_agreement_mean": 0.9711815561959654,
+    "pair_kappa_min": 0.8510969264603334,
+    "pair_kappa_max": 0.9097372756438046
+   },
+   "round dependence": {
+    "fleiss_kappa": 0.8507234392401856,
+    "n": 694.0,
+    "pair_agreement_mean": 0.9279538904899135,
+    "pair_kappa_min": 0.8244725087236467,
+    "pair_kappa_max": 0.8646232655969059
+   },
+   "switching dependence": {
+    "fleiss_kappa": 0.8329723225030115,
+    "n": 694.0,
+    "pair_agreement_mean": 0.9462055715658022,
+    "pair_kappa_min": 0.8124420879234018,
+    "pair_kappa_max": 0.8612762980360801
+   }
+  },
+  "pooled_fleiss_kappa": 0.8496213414027671,
+  "n": 6246.0,
+  "mean_feature_fleiss_kappa": 0.8209425236087832,
+  "exact_all": 0.6167146974063401,
+  "pairs": {
+   "deepseek-ai/DeepSeek-V4.1-Flash-1017 / zai-org/GLM-5.3": {
+    "agreement": 0.9516490553954531,
+    "kappa": 0.8305024617368669
+   },
+   "deepseek-ai/DeepSeek-V4.1-Flash-1017 / mistralai/NemoChonk-Flash-422B-A24B-Preview": {
+    "agreement": 0.9604546910022415,
+    "kappa": 0.8657810269831325
+   },
+   "zai-org/GLM-5.3 / mistralai/NemoChonk-Flash-422B-A24B-Preview": {
+    "agreement": 0.957572846621838,
+    "kappa": 0.8521000014475557
+   }
+  }
+ },
+ "consistency": {
+  "n": 694.0,
+  "rate": 0.9034582132564841
+ }
+}

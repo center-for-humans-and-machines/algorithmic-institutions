@@ -1,0 +1,30 @@
+{
+ "node": "search/units/stopped_chain",
+ "type": "unit",
+ "time": "2027-01-01T11:35:17+00:00",
+ "git_commit": "57919e169e457c2eb77a31bb7d260d30d9708606",
+ "git_dirty": true,
+ "params": {
+  "round": "extended",
+  "experiment": "exp1"
+ },
+ "inputs": [
+  {
+   "node": "search/preprocess/versions",
+   "file": "versions.parquet",
+   "sha256": "4366bf9d6777f13c3d917409d5ed2bc8684043b0cb720f38abe60cd4aa55083f"
+  },
+  {
+   "node": "search/preprocess/chains",
+   "file": "chains.parquet",
+   "sha256": "c53d0b3f24cf39c2689a718b8e14f3a208b0d0c001bb5dd569d7791b1bedeba6"
+  }
+ ],
+ "outputs": [
+  {
+   "node": "search/units/stopped_chain",
+   "file": "stats.json",
+   "sha256": "e209c952827b600cc7aed8fbe265b82f9d491505692e72a4a4fa59dd01176c13"
+  }
+ ]
+}

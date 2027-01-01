@@ -1,0 +1,13 @@
+type: unit
+description: >-
+  Comparison (f): the chain of experiment 1 that was stopped (extended GLM-5.3 run, chain 5,
+  cut on 2026-12-31): the first chain with a version cut or not run, and how many such
+  chains there are. Counts of its versions after the starting rule by the campaign's
+  status: scored, failed (all three agent attempts ended at the time limit), cut (running
+  when the campaign was stopped) and not run; their version numbers; its best rule, which
+  counts for the chain at every later step.
+inputs: [search/preprocess/versions, search/preprocess/chains]
+outputs: [stats.json]
+params:
+  round: extended
+  experiment: exp1

@@ -1,0 +1,55 @@
+{
+ "node": "search/units/selected_rules",
+ "type": "unit",
+ "time": "2027-01-01T11:35:17+00:00",
+ "git_commit": "57919e169e457c2eb77a31bb7d260d30d9708606",
+ "git_dirty": true,
+ "params": {
+  "rounds": 24,
+  "cap": 30,
+  "group_means": [
+   0,
+   5,
+   10,
+   15,
+   20
+  ],
+  "table_rounds": [
+   0,
+   4,
+   7,
+   8,
+   9,
+   10,
+   11
+  ],
+  "table_contributions": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   17,
+   18,
+   20
+  ]
+ },
+ "inputs": [
+  {
+   "node": "search/preprocess/rules",
+   "file": "rules.parquet",
+   "sha256": "7d26334f4f10eda310e9c06045014851c39a54ba34abbcd0816f6974b76372c0"
+  }
+ ],
+ "outputs": [
+  {
+   "node": "search/units/selected_rules",
+   "file": "stats.json",
+   "sha256": "289b324004ed11402d53c8d6e5a53bc66312d9dbb40077f4f9c375fdf82047ce"
+  }
+ ]
+}

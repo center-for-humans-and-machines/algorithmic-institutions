@@ -1,0 +1,15 @@
+type: figure
+description: >-
+  Figure 2 | The loop of one change at a time, two-group setting (experiment 2). a, the 20
+  chains of the extended GLM-5.3 run against never punishing, the zero-shot rules and the
+  proprietary-model rule; b, the features of each chain's best rule so far; c, the three
+  open-weight models at 10 changes.
+inputs:
+  - search/units/loop_vs_baselines
+  - search/units/features_over_changes
+  - search/units/three_models
+  - search/units/open_weight_vs_proprietary
+  - search/units/changes_made
+outputs: [fig2.pdf]
+params:
+  experiment: exp2

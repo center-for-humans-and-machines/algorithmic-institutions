@@ -1,0 +1,11 @@
+type: generate
+strand: search
+description: >-
+  The proprietary-model policy-finder campaigns of November 2026 (pf-20261104, experiment 2;
+  pf-20261105, experiment 1), re-evaluated on the same common seeds as the open-weight runs
+  (seed 100000; 15 slices in experiment 2, 45 in experiment 1). Copied from the tag
+  open-weights-2026-11-29, docs/reports/policy_finder_reference_curves/, and committed here.
+committed: true
+outputs: [files]
+params:
+  rules: {exp2: pf-20261104-12-v7, exp1: pf-20261105-7-v3}

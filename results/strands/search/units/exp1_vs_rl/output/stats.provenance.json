@@ -1,0 +1,34 @@
+{
+ "node": "search/units/exp1_vs_rl",
+ "type": "unit",
+ "time": "2027-01-01T11:35:16+00:00",
+ "git_commit": "57919e169e457c2eb77a31bb7d260d30d9708606",
+ "git_dirty": true,
+ "params": {
+  "round": "extended"
+ },
+ "inputs": [
+  {
+   "node": "search/preprocess/chains",
+   "file": "chains.parquet",
+   "sha256": "c53d0b3f24cf39c2689a718b8e14f3a208b0d0c001bb5dd569d7791b1bedeba6"
+  },
+  {
+   "node": "search/preprocess/versions",
+   "file": "versions.parquet",
+   "sha256": "4366bf9d6777f13c3d917409d5ed2bc8684043b0cb720f38abe60cd4aa55083f"
+  },
+  {
+   "node": "search/preprocess/references",
+   "file": "references.parquet",
+   "sha256": "e72f3d137b5f01fccf5474ec8ea760bf4c7d1b14791adb7259275487cc2aea10"
+  }
+ ],
+ "outputs": [
+  {
+   "node": "search/units/exp1_vs_rl",
+   "file": "stats.json",
+   "sha256": "809c84e1ce4d20c759df546d02825f39fc44e9e6a40848fbbf0f7cfa4b0a1b0c"
+  }
+ ]
+}

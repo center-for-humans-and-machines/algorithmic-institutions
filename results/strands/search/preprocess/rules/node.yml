@@ -1,0 +1,10 @@
+type: preprocess
+description: >-
+  The two selected rules, one row per rule and parameter: its type, value, the definition
+  the agent wrote, the searched range (low, high, log scale) and the rule's code.
+inputs: [search/generate/winning_rules]
+outputs: [derived/rules.parquet]
+params:
+  rules:
+    exp2: pfoc-exp2-glm53-high-ext-1-v19
+    exp1: pfoc-exp1-glm53-high-ext-20-v20

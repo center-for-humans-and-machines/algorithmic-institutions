@@ -1,0 +1,16 @@
+type: unit
+description: >-
+  Comparison (c), experiment 1: the selected rule of the extended GLM-5.3 run, the
+  proprietary-model rule and the mean over chains after the last change, against the
+  deployed RL manager. The RL manager was re-evaluated on its own seeds, so differences are
+  unpaired (standard errors added in quadrature, normal interval). The share of the RL
+  manager's gain over never punishing is (rule - never punishing) / (RL - never punishing).
+  The same share for the best first attempt (the zero-shot rule selected by recorded score)
+  and for the median of the zero-shot rules (no standard error, so no difference to RL).
+inputs:
+  - search/preprocess/chains
+  - search/preprocess/versions
+  - search/preprocess/references
+outputs: [stats.json]
+params:
+  round: extended

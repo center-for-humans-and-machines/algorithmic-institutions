@@ -1,0 +1,17 @@
+type: unit
+description: >-
+  Comparison (d), per experiment: the three open-weight models in the three-model round, 10
+  chains of 10 changes each and 20 zero-shot rules per model. Per model and number of changes
+  made, the mean over chains of the re-evaluated score of each chain's best rule so far, with
+  a percentile bootstrap band of that mean (chains resampled; level, resamples and seed in
+  params); after 10 changes also median, minimum and maximum; each model's selected rule (its
+  campaign's best final rule by recorded score), re-evaluated; the zero-shot rules' median,
+  maximum and the campaign's selected rule. GLM-5.3's zero-shot rules are the rerun with 20
+  slots (glm53-zs20-s20).
+inputs: [search/preprocess/chains, search/preprocess/versions]
+outputs: [stats.json]
+params:
+  round: three_model
+  level: 0.95
+  n_resamples: 10000
+  seed: 0

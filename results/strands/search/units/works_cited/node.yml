@@ -1,0 +1,17 @@
+type: unit
+description: >-
+  Comparison (e): the works the agents' notes cite, extended GLM-5.3 run, per experiment and
+  mode. Of the labelled versions, how many name any source; per resolved work (citation
+  variants merged), the number and share of versions whose notes list it and the number of
+  chains; the most cited works (params top),
+  labelled as in a reference list. Per version the number of distinct works its notes list:
+  the median over all versions and over those naming any, and the number and share of
+  versions naming none. The hand check of the citations (citation_checks.tsv): per class
+  (real, altered_title, untraceable, fragment) the number and share of citations and the
+  number of versions with one.
+inputs: [search/preprocess/citations, search/preprocess/versions]
+outputs: [stats.json]
+awaits: the labelling outputs of the extended GLM-5.3 run (search/generate/labels)
+params:
+  round: extended
+  top: 15

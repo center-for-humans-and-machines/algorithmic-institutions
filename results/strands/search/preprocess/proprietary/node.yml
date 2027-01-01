@@ -1,0 +1,9 @@
+type: preprocess
+description: >-
+  Every version of the proprietary-model campaigns of November 2026 (pf-20261104, experiment
+  2; pf-20261105, experiment 1), one row each: lineage, generation (1: the first rules,
+  written without a loop; later generations build on the best lineages), recorded and
+  re-evaluated score (same common seeds as the open-weight runs), and whether it is the
+  campaign's best first-generation rule or its final best rule, as its summary names them.
+inputs: [search/generate/proprietary_reference]
+outputs: [derived/proprietary.parquet]

@@ -1,0 +1,15 @@
+{#- Plain words for the code of each rule; reread when a rule changes. -#}
+{%- set r = selected_rules -%}
+{%- set two = r.exp2.does -%}
+{%- set p2 = r.exp2.parameters -%}
+{%- set one = r.exp1.does -%}
+{%- set p1 = r.exp1.parameters -%}
+# Box: the rule the loop arrived at
+
+> **The rule the loop arrived at: two groups (experiment 2, `{{ r.exp2.stem }}`).** After the members of its group have contributed in a round, the manager sets a target: the mean contribution of its group over the last {{ two.window }} rounds (counting only rounds in which a player was in the group and contributed), moved {{ two.target.pull | pct }} of the way towards {{ two.target.norm | int }} points. A group mean of {{ two.target.at_group_mean.keys() | join(", ") }} points gives a target of {% for t in two.target.at_group_mean.values() %}{{ t | num(2) }}{{ ", " if not loop.last else "" }}{% endfor %}. Each member below the target is punished in proportion to the shortfall: {{ two.rate[0] | num(2) }} points per point of shortfall in the first round, falling evenly to {{ two.late_rate | num(2) }} by round {{ two.dose_gone_from + 1 }} and staying there, so a shortfall of {{ two.cap_shortfall_round_0 | num(1) }} points already reaches the cap of {{ r.cap }} in the first round, while late in the game only shortfalls of {{ two.smallest_late_shortfall | num(1) }} points or more are punished at all. In the last round of every block of four (rounds {% for t in two.truce_rounds %}{{ t + 1 }}{{ ", " if loop.revindex > 2 else (" and " if not loop.last else "") }}{% endfor %} of {{ r.rounds }}), after which players may switch groups, nobody is punished.
+
+> **The rule the loop arrived at: one group (experiment 1, `{{ r.exp1.stem }}`).** A player who contributes less than {{ one.threshold }} points is punished; one at {{ one.threshold }} or above never is. The punishment is {{ p1.slope.value | num(2) }} points per point below {{ one.threshold }}, plus a surcharge for contributions below {{ one.deep_cut }} that grows with the square of the gap, up to {{ p1.deep_boost.value | num(1) }} points for a contribution of 0 ({{ one.max_surcharge | num(1) }} in the first round, where it is largest). The per-point part is at full strength through round {{ one.full_dose_through + 1 }}, falls to {{ one.dose["8"] | pct }}, {{ one.dose["9"] | pct }} and {{ one.dose["10"] | pct }} in rounds 9 to 11, and in the last {{ one.free_rounds }} rounds (from round {{ one.punishing_rounds[1] + 2 }} of {{ r.rounds }}) nobody is punished. A contribution of 0 costs {{ one.punishment["0"]["0"] }} points in the first round (the cap), of 8 costs {{ one.punishment["0"]["8"] }}, of 16 costs {{ one.punishment["0"]["16"] }}.
+
+Rounds are counted from 1 here; the code and `docs/handover/winning_rules.md` count from 0. Punishment is capped at {{ r.cap }} points and rounded down to a whole number.
+
+{{ table }}

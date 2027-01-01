@@ -1,0 +1,9 @@
+type: preprocess
+description: >-
+  The works the notes of each labelled version cite (references.py of the labelling), one row
+  per version and cited work, with the resolved record (the authors' last names, number
+  of authors, year, title, DOI, found or not); a version that cites nothing has one row with source none
+  (the notes say so) or absent (no References section) and no work. checked is the class of
+  the citation in the hand check (citation_checks.tsv).
+inputs: [search/generate/labels]
+outputs: [derived/citations.parquet]

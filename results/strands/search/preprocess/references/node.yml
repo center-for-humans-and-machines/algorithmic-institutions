@@ -1,0 +1,9 @@
+type: preprocess
+description: >-
+  Reference managers scored in each re-evaluation, one row per campaign and reference: the
+  campaign's own references on its seeds (zero, the never-punishing rule; ah; levin_sigmoid;
+  ...), the proprietary-model rule of November 2026 for each experiment (same seeds), and the
+  deployed RL manager of experiment 1 (re-evaluated on its own seeds, so not paired). Score,
+  standard error, slices, episodes, and whether the seeds are the common ones.
+inputs: [search/generate/reevaluation, search/generate/proprietary_reference]
+outputs: [derived/references.parquet]

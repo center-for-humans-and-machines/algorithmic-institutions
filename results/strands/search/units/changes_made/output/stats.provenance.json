@@ -1,0 +1,47 @@
+{
+ "node": "search/units/changes_made",
+ "type": "unit",
+ "time": "2027-01-01T11:35:15+00:00",
+ "git_commit": "57919e169e457c2eb77a31bb7d260d30d9708606",
+ "git_dirty": true,
+ "params": {
+  "round": "extended",
+  "early": [
+   2,
+   6
+  ],
+  "late": [
+   12,
+   20
+  ]
+ },
+ "inputs": [
+  {
+   "node": "search/preprocess/chains",
+   "file": "chains.parquet",
+   "sha256": "c53d0b3f24cf39c2689a718b8e14f3a208b0d0c001bb5dd569d7791b1bedeba6"
+  },
+  {
+   "node": "search/preprocess/versions",
+   "file": "versions.parquet",
+   "sha256": "4366bf9d6777f13c3d917409d5ed2bc8684043b0cb720f38abe60cd4aa55083f"
+  },
+  {
+   "node": "search/preprocess/labels",
+   "file": "labels.parquet",
+   "sha256": "70a518cf0a4979bf97d689c6e6da9616f21681686546cc5cb3e0da8dc44340de"
+  },
+  {
+   "node": "search/preprocess/changes",
+   "file": "changes.parquet",
+   "sha256": "eccb85c7ba51efa62cf7e960041006851a849613f1a9a8c18f9c2a59f44801de"
+  }
+ ],
+ "outputs": [
+  {
+   "node": "search/units/changes_made",
+   "file": "stats.json",
+   "sha256": "549d7651a1eaebf81cba650670893f4cf70f7eaa2e7303e738c5301a03402917"
+  }
+ ]
+}

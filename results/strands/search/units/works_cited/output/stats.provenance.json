@@ -1,0 +1,30 @@
+{
+ "node": "search/units/works_cited",
+ "type": "unit",
+ "time": "2027-01-01T11:35:18+00:00",
+ "git_commit": "57919e169e457c2eb77a31bb7d260d30d9708606",
+ "git_dirty": true,
+ "params": {
+  "round": "extended",
+  "top": 15
+ },
+ "inputs": [
+  {
+   "node": "search/preprocess/citations",
+   "file": "citations.parquet",
+   "sha256": "b4707d10753d6ef9a744d725f008a74f616f28eee6e3ddc6d15034af81fb90cc"
+  },
+  {
+   "node": "search/preprocess/versions",
+   "file": "versions.parquet",
+   "sha256": "4366bf9d6777f13c3d917409d5ed2bc8684043b0cb720f38abe60cd4aa55083f"
+  }
+ ],
+ "outputs": [
+  {
+   "node": "search/units/works_cited",
+   "file": "stats.json",
+   "sha256": "0665f327bfcddce727a65928cf49c71b4e4429c4f459b4555057d77917077ec8"
+  }
+ ]
+}

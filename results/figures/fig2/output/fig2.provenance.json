@@ -1,0 +1,44 @@
+{
+ "node": "figures/fig2",
+ "type": "figure",
+ "time": "2027-01-01T11:35:19+00:00",
+ "git_commit": "57919e169e457c2eb77a31bb7d260d30d9708606",
+ "git_dirty": true,
+ "params": {
+  "experiment": "exp2"
+ },
+ "inputs": [
+  {
+   "node": "search/units/loop_vs_baselines",
+   "file": "stats.json",
+   "sha256": "379e543f16ac33a14d838d845b70414db38f40e2fa7e9a91e7c729b7f33d7462"
+  },
+  {
+   "node": "search/units/features_over_changes",
+   "file": "stats.json",
+   "sha256": "8ce9c22fea35e700e116a4e8ab66ccca7e34b2e6cb9f28a727d79e2ea81be7e0"
+  },
+  {
+   "node": "search/units/three_models",
+   "file": "stats.json",
+   "sha256": "25c40b448de8b2b0e47556de69c2c298a3bea7649f726509a5f20988d9046dad"
+  },
+  {
+   "node": "search/units/open_weight_vs_proprietary",
+   "file": "stats.json",
+   "sha256": "d07dd9bbee7380cc0e590e1190dbc90af01a0854cdddc69014b689c7c89305f2"
+  },
+  {
+   "node": "search/units/changes_made",
+   "file": "stats.json",
+   "sha256": "549d7651a1eaebf81cba650670893f4cf70f7eaa2e7303e738c5301a03402917"
+  }
+ ],
+ "outputs": [
+  {
+   "node": "figures/fig2",
+   "file": "fig2.pdf",
+   "sha256": "daa2c86afe69baf5c50d2450dbc1bdf6837c0a85072ffd8e2b52281dc4cbddd6"
+  }
+ ]
+}

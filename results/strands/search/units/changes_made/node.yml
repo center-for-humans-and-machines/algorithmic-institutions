@@ -1,0 +1,25 @@
+type: unit
+description: >-
+  The changes themselves, per experiment, extended GLM-5.3 run. A change is a version of a
+  chain of one change at a time, numbered by the changes made (change 1 turns the
+  never-punishing starting rule into the first punishing one); kept means the change became
+  the chain's best rule so far (by recorded score). Over the rated changes (those whose
+  features the raters named; first punishments and changes of values only are not rated):
+  for each rulebook feature the number and share of changes touching it (by the raters'
+  majority), per change number, early (changes params.early) against late
+  (params.late), and the share of the changes touching it that were kept. Over all
+  labelled changes: the share kept, by kind of change and by the operation the agent
+  states. The chain of the selected rule: after each change the re-evaluated score of the
+  best rule so far, and for each change its kind, operation, features touched and whether
+  it was kept, with the first kept change touching each feature.
+inputs:
+  - search/preprocess/chains
+  - search/preprocess/versions
+  - search/preprocess/labels
+  - search/preprocess/changes
+outputs: [stats.json]
+awaits: the labelling outputs of the extended GLM-5.3 run (search/generate/labels)
+params:
+  round: extended
+  early: [2, 6]
+  late: [12, 20]

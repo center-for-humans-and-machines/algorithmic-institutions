@@ -1,0 +1,1971 @@
+{
+ "exp2": {
+  "changes": 400,
+  "kept": 180,
+  "kept_share": 0.45,
+  "by_kind": {
+   "first punishment": {
+    "n": 20,
+    "kept": 19,
+    "kept_share": 0.95
+   },
+   "values only": {
+    "n": 10,
+    "kept": 2,
+    "kept_share": 0.2
+   },
+   "rated": {
+    "n": 370,
+    "kept": 159,
+    "kept_share": 0.4297297297297297
+   }
+  },
+  "by_operation": {
+   "add": {
+    "n": 102,
+    "kept": 72,
+    "kept_share": 0.7058823529411765,
+    "share": 0.255
+   },
+   "remove": {
+    "n": 26,
+    "kept": 9,
+    "kept_share": 0.34615384615384615,
+    "share": 0.065
+   },
+   "modify": {
+    "n": 192,
+    "kept": 76,
+    "kept_share": 0.3958333333333333,
+    "share": 0.48
+   },
+   "replace": {
+    "n": 80,
+    "kept": 23,
+    "kept_share": 0.2875,
+    "share": 0.2
+   }
+  },
+  "rated": {
+   "n": 370,
+   "unlabelled": 0,
+   "share": {
+    "fixed standard": 0.12972972972972974,
+    "relative standard": 0.20270270270270271,
+    "graded amount": 0.08108108108108109,
+    "flat amount": 0.008108108108108109,
+    "limit on amount": 0.1864864864864865,
+    "round dependence": 0.3162162162162162,
+    "switching dependence": 0.3621621621621622,
+    "history dependence": 0.2864864864864865,
+    "none of these": 0.06486486486486487
+   },
+   "kept_share": {
+    "fixed standard": 0.3541666666666667,
+    "relative standard": 0.28,
+    "graded amount": 0.43333333333333335,
+    "flat amount": 0.3333333333333333,
+    "limit on amount": 0.34782608695652173,
+    "round dependence": 0.4700854700854701,
+    "switching dependence": 0.44029850746268656,
+    "history dependence": 0.33962264150943394,
+    "none of these": 0.5
+   },
+   "touching": {
+    "fixed standard": 48,
+    "relative standard": 75,
+    "graded amount": 30,
+    "flat amount": 3,
+    "limit on amount": 69,
+    "round dependence": 117,
+    "switching dependence": 134,
+    "history dependence": 106,
+    "none of these": 24
+   },
+   "early": {
+    "changes": [
+     2,
+     6
+    ],
+    "n": 100,
+    "share": {
+     "fixed standard": 0.14,
+     "relative standard": 0.12,
+     "graded amount": 0.11,
+     "flat amount": 0.02,
+     "limit on amount": 0.13,
+     "round dependence": 0.35,
+     "switching dependence": 0.38,
+     "history dependence": 0.28,
+     "none of these": 0.04
+    }
+   },
+   "late": {
+    "changes": [
+     12,
+     20
+    ],
+    "n": 170,
+    "share": {
+     "fixed standard": 0.15294117647058825,
+     "relative standard": 0.25882352941176473,
+     "graded amount": 0.03529411764705882,
+     "flat amount": 0.0058823529411764705,
+     "limit on amount": 0.17647058823529413,
+     "round dependence": 0.27058823529411763,
+     "switching dependence": 0.3352941176470588,
+     "history dependence": 0.25882352941176473,
+     "none of these": 0.08823529411764706
+    }
+   }
+  },
+  "per_change": {
+   "changes": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20
+   ],
+   "rated": [
+    0,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    19,
+    19,
+    19,
+    19,
+    19,
+    19,
+    19,
+    17,
+    20
+   ],
+   "count": {
+    "fixed standard": [
+     0,
+     3,
+     3,
+     2,
+     5,
+     1,
+     1,
+     3,
+     2,
+     1,
+     1,
+     5,
+     6,
+     3,
+     6,
+     2,
+     2,
+     1,
+     0,
+     1
+    ],
+    "relative standard": [
+     0,
+     0,
+     2,
+     2,
+     5,
+     3,
+     3,
+     3,
+     2,
+     5,
+     6,
+     5,
+     6,
+     5,
+     7,
+     4,
+     4,
+     8,
+     3,
+     2
+    ],
+    "graded amount": [
+     0,
+     2,
+     2,
+     2,
+     2,
+     3,
+     5,
+     3,
+     1,
+     2,
+     2,
+     0,
+     0,
+     1,
+     0,
+     0,
+     2,
+     1,
+     1,
+     1
+    ],
+    "flat amount": [
+     0,
+     1,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "limit on amount": [
+     0,
+     2,
+     1,
+     3,
+     3,
+     4,
+     6,
+     5,
+     5,
+     4,
+     6,
+     6,
+     5,
+     4,
+     2,
+     3,
+     4,
+     4,
+     0,
+     2
+    ],
+    "round dependence": [
+     0,
+     7,
+     8,
+     8,
+     8,
+     4,
+     5,
+     9,
+     9,
+     7,
+     6,
+     7,
+     8,
+     7,
+     5,
+     3,
+     3,
+     3,
+     3,
+     7
+    ],
+    "switching dependence": [
+     0,
+     8,
+     6,
+     8,
+     11,
+     5,
+     9,
+     7,
+     8,
+     10,
+     5,
+     6,
+     4,
+     9,
+     4,
+     8,
+     8,
+     6,
+     7,
+     5
+    ],
+    "history dependence": [
+     0,
+     1,
+     5,
+     6,
+     8,
+     8,
+     8,
+     9,
+     4,
+     6,
+     7,
+     4,
+     4,
+     6,
+     6,
+     6,
+     4,
+     3,
+     8,
+     3
+    ],
+    "none of these": [
+     0,
+     0,
+     0,
+     1,
+     0,
+     3,
+     1,
+     2,
+     1,
+     0,
+     1,
+     2,
+     1,
+     1,
+     2,
+     1,
+     1,
+     3,
+     2,
+     2
+    ]
+   },
+   "share": {
+    "fixed standard": [
+     null,
+     0.15,
+     0.15,
+     0.1,
+     0.25,
+     0.05,
+     0.05,
+     0.15,
+     0.1,
+     0.05,
+     0.05,
+     0.2631578947368421,
+     0.3157894736842105,
+     0.15789473684210525,
+     0.3157894736842105,
+     0.10526315789473684,
+     0.10526315789473684,
+     0.05263157894736842,
+     0.0,
+     0.05
+    ],
+    "relative standard": [
+     null,
+     0.0,
+     0.1,
+     0.1,
+     0.25,
+     0.15,
+     0.15,
+     0.15,
+     0.1,
+     0.25,
+     0.3,
+     0.2631578947368421,
+     0.3157894736842105,
+     0.2631578947368421,
+     0.3684210526315789,
+     0.21052631578947367,
+     0.21052631578947367,
+     0.42105263157894735,
+     0.17647058823529413,
+     0.1
+    ],
+    "graded amount": [
+     null,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.15,
+     0.25,
+     0.15,
+     0.05,
+     0.1,
+     0.1,
+     0.0,
+     0.0,
+     0.05263157894736842,
+     0.0,
+     0.0,
+     0.10526315789473684,
+     0.05263157894736842,
+     0.058823529411764705,
+     0.05
+    ],
+    "flat amount": [
+     null,
+     0.05,
+     0.0,
+     0.05,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.05263157894736842,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "limit on amount": [
+     null,
+     0.1,
+     0.05,
+     0.15,
+     0.15,
+     0.2,
+     0.3,
+     0.25,
+     0.25,
+     0.2,
+     0.3,
+     0.3157894736842105,
+     0.2631578947368421,
+     0.21052631578947367,
+     0.10526315789473684,
+     0.15789473684210525,
+     0.21052631578947367,
+     0.21052631578947367,
+     0.0,
+     0.1
+    ],
+    "round dependence": [
+     null,
+     0.35,
+     0.4,
+     0.4,
+     0.4,
+     0.2,
+     0.25,
+     0.45,
+     0.45,
+     0.35,
+     0.3,
+     0.3684210526315789,
+     0.42105263157894735,
+     0.3684210526315789,
+     0.2631578947368421,
+     0.15789473684210525,
+     0.15789473684210525,
+     0.15789473684210525,
+     0.17647058823529413,
+     0.35
+    ],
+    "switching dependence": [
+     null,
+     0.4,
+     0.3,
+     0.4,
+     0.55,
+     0.25,
+     0.45,
+     0.35,
+     0.4,
+     0.5,
+     0.25,
+     0.3157894736842105,
+     0.21052631578947367,
+     0.47368421052631576,
+     0.21052631578947367,
+     0.42105263157894735,
+     0.42105263157894735,
+     0.3157894736842105,
+     0.4117647058823529,
+     0.25
+    ],
+    "history dependence": [
+     null,
+     0.05,
+     0.25,
+     0.3,
+     0.4,
+     0.4,
+     0.4,
+     0.45,
+     0.2,
+     0.3,
+     0.35,
+     0.21052631578947367,
+     0.21052631578947367,
+     0.3157894736842105,
+     0.3157894736842105,
+     0.3157894736842105,
+     0.21052631578947367,
+     0.15789473684210525,
+     0.47058823529411764,
+     0.15
+    ],
+    "none of these": [
+     null,
+     0.0,
+     0.0,
+     0.05,
+     0.0,
+     0.15,
+     0.05,
+     0.1,
+     0.05,
+     0.0,
+     0.05,
+     0.10526315789473684,
+     0.05263157894736842,
+     0.05263157894736842,
+     0.10526315789473684,
+     0.05263157894736842,
+     0.05263157894736842,
+     0.15789473684210525,
+     0.11764705882352941,
+     0.1
+    ]
+   }
+  },
+  "selected_chain": {
+   "lineage": "pfoc-exp2-glm53-high-ext-1",
+   "selected": "pfoc-exp2-glm53-high-ext-1-v19",
+   "steps": [
+    {
+     "changes": 1,
+     "version": "pfoc-exp2-glm53-high-ext-1-v2",
+     "status": "scored",
+     "score": 61.6376,
+     "kept": true,
+     "best_so_far": 61.6376,
+     "kind": "first punishment",
+     "operation": "add",
+     "features": [
+      "fixed standard",
+      "graded amount",
+      "limit on amount"
+     ]
+    },
+    {
+     "changes": 2,
+     "version": "pfoc-exp2-glm53-high-ext-1-v3",
+     "status": "scored",
+     "score": 63.3671,
+     "kept": true,
+     "best_so_far": 63.3671,
+     "kind": "rated",
+     "operation": "add",
+     "features": [
+      "limit on amount",
+      "round dependence"
+     ]
+    },
+    {
+     "changes": 3,
+     "version": "pfoc-exp2-glm53-high-ext-1-v4",
+     "status": "scored",
+     "score": 67.1474,
+     "kept": true,
+     "best_so_far": 67.1474,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "graded amount",
+      "round dependence"
+     ]
+    },
+    {
+     "changes": 4,
+     "version": "pfoc-exp2-glm53-high-ext-1-v5",
+     "status": "scored",
+     "score": 65.4815,
+     "kept": false,
+     "best_so_far": 67.1474,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "relative standard",
+      "round dependence"
+     ]
+    },
+    {
+     "changes": 5,
+     "version": "pfoc-exp2-glm53-high-ext-1-v6",
+     "status": "scored",
+     "score": 69.1595,
+     "kept": true,
+     "best_so_far": 69.1595,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "fixed standard",
+      "relative standard",
+      "switching dependence",
+      "history dependence"
+     ]
+    },
+    {
+     "changes": 6,
+     "version": "pfoc-exp2-glm53-high-ext-1-v7",
+     "status": "scored",
+     "score": 70.8077,
+     "kept": true,
+     "best_so_far": 70.8077,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "graded amount"
+     ]
+    },
+    {
+     "changes": 7,
+     "version": "pfoc-exp2-glm53-high-ext-1-v8",
+     "status": "scored",
+     "score": 70.7656,
+     "kept": false,
+     "best_so_far": 70.8077,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "relative standard",
+      "graded amount",
+      "history dependence"
+     ]
+    },
+    {
+     "changes": 8,
+     "version": "pfoc-exp2-glm53-high-ext-1-v9",
+     "status": "scored",
+     "score": 68.7616,
+     "kept": false,
+     "best_so_far": 70.8077,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "graded amount",
+      "history dependence"
+     ]
+    },
+    {
+     "changes": 9,
+     "version": "pfoc-exp2-glm53-high-ext-1-v10",
+     "status": "scored",
+     "score": 70.4217,
+     "kept": false,
+     "best_so_far": 70.8077,
+     "kind": "rated",
+     "operation": "replace",
+     "features": [
+      "limit on amount",
+      "switching dependence"
+     ]
+    },
+    {
+     "changes": 10,
+     "version": "pfoc-exp2-glm53-high-ext-1-v11",
+     "status": "scored",
+     "score": 70.5939,
+     "kept": false,
+     "best_so_far": 70.8077,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "switching dependence"
+     ]
+    },
+    {
+     "changes": 11,
+     "version": "pfoc-exp2-glm53-high-ext-1-v12",
+     "status": "scored",
+     "score": 71.1532,
+     "kept": true,
+     "best_so_far": 71.1532,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "limit on amount",
+      "switching dependence"
+     ]
+    },
+    {
+     "changes": 12,
+     "version": "pfoc-exp2-glm53-high-ext-1-v13",
+     "status": "scored",
+     "score": 70.6853,
+     "kept": false,
+     "best_so_far": 71.1532,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "fixed standard",
+      "relative standard",
+      "round dependence"
+     ]
+    },
+    {
+     "changes": 13,
+     "version": "pfoc-exp2-glm53-high-ext-1-v14",
+     "status": "scored",
+     "score": 72.562,
+     "kept": true,
+     "best_so_far": 72.562,
+     "kind": "rated",
+     "operation": "add",
+     "features": [
+      "switching dependence"
+     ]
+    },
+    {
+     "changes": 14,
+     "version": "pfoc-exp2-glm53-high-ext-1-v15",
+     "status": "scored",
+     "score": 73.3566,
+     "kept": true,
+     "best_so_far": 73.3566,
+     "kind": "rated",
+     "operation": "replace",
+     "features": [
+      "switching dependence"
+     ]
+    },
+    {
+     "changes": 15,
+     "version": "pfoc-exp2-glm53-high-ext-1-v16",
+     "status": "scored",
+     "score": 71.6871,
+     "kept": false,
+     "best_so_far": 73.3566,
+     "kind": "rated",
+     "operation": "replace",
+     "features": [
+      "relative standard",
+      "switching dependence"
+     ]
+    },
+    {
+     "changes": 16,
+     "version": "pfoc-exp2-glm53-high-ext-1-v17",
+     "status": "scored",
+     "score": 71.0606,
+     "kept": false,
+     "best_so_far": 73.3566,
+     "kind": "rated",
+     "operation": "replace",
+     "features": [
+      "limit on amount",
+      "switching dependence"
+     ]
+    },
+    {
+     "changes": 17,
+     "version": "pfoc-exp2-glm53-high-ext-1-v18",
+     "status": "scored",
+     "score": 72.6033,
+     "kept": true,
+     "best_so_far": 72.6033,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "relative standard"
+     ]
+    },
+    {
+     "changes": 18,
+     "version": "pfoc-exp2-glm53-high-ext-1-v19",
+     "status": "scored",
+     "score": 73.0469,
+     "kept": true,
+     "best_so_far": 73.0469,
+     "kind": "rated",
+     "operation": "replace",
+     "features": [
+      "relative standard",
+      "switching dependence"
+     ]
+    },
+    {
+     "changes": 19,
+     "version": "pfoc-exp2-glm53-high-ext-1-v20",
+     "status": "scored",
+     "score": 70.6302,
+     "kept": false,
+     "best_so_far": 73.0469,
+     "kind": "rated",
+     "operation": "add",
+     "features": [
+      "switching dependence"
+     ]
+    },
+    {
+     "changes": 20,
+     "version": "pfoc-exp2-glm53-high-ext-1-v21",
+     "status": "scored",
+     "score": 68.1201,
+     "kept": false,
+     "best_so_far": 73.0469,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "history dependence"
+     ]
+    }
+   ],
+   "kept": [
+    {
+     "changes": 1,
+     "version": "pfoc-exp2-glm53-high-ext-1-v2",
+     "status": "scored",
+     "score": 61.6376,
+     "kept": true,
+     "best_so_far": 61.6376,
+     "kind": "first punishment",
+     "operation": "add",
+     "features": [
+      "fixed standard",
+      "graded amount",
+      "limit on amount"
+     ]
+    },
+    {
+     "changes": 2,
+     "version": "pfoc-exp2-glm53-high-ext-1-v3",
+     "status": "scored",
+     "score": 63.3671,
+     "kept": true,
+     "best_so_far": 63.3671,
+     "kind": "rated",
+     "operation": "add",
+     "features": [
+      "limit on amount",
+      "round dependence"
+     ]
+    },
+    {
+     "changes": 3,
+     "version": "pfoc-exp2-glm53-high-ext-1-v4",
+     "status": "scored",
+     "score": 67.1474,
+     "kept": true,
+     "best_so_far": 67.1474,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "graded amount",
+      "round dependence"
+     ]
+    },
+    {
+     "changes": 5,
+     "version": "pfoc-exp2-glm53-high-ext-1-v6",
+     "status": "scored",
+     "score": 69.1595,
+     "kept": true,
+     "best_so_far": 69.1595,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "fixed standard",
+      "relative standard",
+      "switching dependence",
+      "history dependence"
+     ]
+    },
+    {
+     "changes": 6,
+     "version": "pfoc-exp2-glm53-high-ext-1-v7",
+     "status": "scored",
+     "score": 70.8077,
+     "kept": true,
+     "best_so_far": 70.8077,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "graded amount"
+     ]
+    },
+    {
+     "changes": 11,
+     "version": "pfoc-exp2-glm53-high-ext-1-v12",
+     "status": "scored",
+     "score": 71.1532,
+     "kept": true,
+     "best_so_far": 71.1532,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "limit on amount",
+      "switching dependence"
+     ]
+    },
+    {
+     "changes": 13,
+     "version": "pfoc-exp2-glm53-high-ext-1-v14",
+     "status": "scored",
+     "score": 72.562,
+     "kept": true,
+     "best_so_far": 72.562,
+     "kind": "rated",
+     "operation": "add",
+     "features": [
+      "switching dependence"
+     ]
+    },
+    {
+     "changes": 14,
+     "version": "pfoc-exp2-glm53-high-ext-1-v15",
+     "status": "scored",
+     "score": 73.3566,
+     "kept": true,
+     "best_so_far": 73.3566,
+     "kind": "rated",
+     "operation": "replace",
+     "features": [
+      "switching dependence"
+     ]
+    },
+    {
+     "changes": 17,
+     "version": "pfoc-exp2-glm53-high-ext-1-v18",
+     "status": "scored",
+     "score": 72.6033,
+     "kept": true,
+     "best_so_far": 72.6033,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "relative standard"
+     ]
+    },
+    {
+     "changes": 18,
+     "version": "pfoc-exp2-glm53-high-ext-1-v19",
+     "status": "scored",
+     "score": 73.0469,
+     "kept": true,
+     "best_so_far": 73.0469,
+     "kind": "rated",
+     "operation": "replace",
+     "features": [
+      "relative standard",
+      "switching dependence"
+     ]
+    }
+   ],
+   "first_kept_touching": {
+    "fixed standard": 1,
+    "relative standard": 5,
+    "graded amount": 1,
+    "flat amount": null,
+    "limit on amount": 1,
+    "round dependence": 2,
+    "switching dependence": 5,
+    "history dependence": 5
+   }
+  }
+ },
+ "exp1": {
+  "changes": 383,
+  "kept": 135,
+  "kept_share": 0.3524804177545692,
+  "by_kind": {
+   "first punishment": {
+    "n": 20,
+    "kept": 20,
+    "kept_share": 1.0
+   },
+   "values only": {
+    "n": 39,
+    "kept": 7,
+    "kept_share": 0.1794871794871795
+   },
+   "rated": {
+    "n": 324,
+    "kept": 108,
+    "kept_share": 0.3333333333333333
+   }
+  },
+  "by_operation": {
+   "add": {
+    "n": 82,
+    "kept": 45,
+    "kept_share": 0.5487804878048781,
+    "share": 0.21409921671018275
+   },
+   "remove": {
+    "n": 33,
+    "kept": 8,
+    "kept_share": 0.24242424242424243,
+    "share": 0.08616187989556136
+   },
+   "modify": {
+    "n": 232,
+    "kept": 72,
+    "kept_share": 0.3103448275862069,
+    "share": 0.6057441253263708
+   },
+   "replace": {
+    "n": 36,
+    "kept": 10,
+    "kept_share": 0.2777777777777778,
+    "share": 0.09399477806788512
+   }
+  },
+  "rated": {
+   "n": 324,
+   "unlabelled": 0,
+   "share": {
+    "fixed standard": 0.15123456790123457,
+    "relative standard": 0.05864197530864197,
+    "graded amount": 0.20987654320987653,
+    "flat amount": 0.05246913580246913,
+    "limit on amount": 0.08950617283950617,
+    "round dependence": 0.5030864197530864,
+    "switching dependence": 0.012345679012345678,
+    "history dependence": 0.3117283950617284,
+    "none of these": 0.08024691358024691
+   },
+   "kept_share": {
+    "fixed standard": 0.30612244897959184,
+    "relative standard": 0.3157894736842105,
+    "graded amount": 0.36764705882352944,
+    "flat amount": 0.11764705882352941,
+    "limit on amount": 0.3103448275862069,
+    "round dependence": 0.32515337423312884,
+    "switching dependence": 0.25,
+    "history dependence": 0.26732673267326734,
+    "none of these": 0.38461538461538464
+   },
+   "touching": {
+    "fixed standard": 49,
+    "relative standard": 19,
+    "graded amount": 68,
+    "flat amount": 17,
+    "limit on amount": 29,
+    "round dependence": 163,
+    "switching dependence": 4,
+    "history dependence": 101,
+    "none of these": 26
+   },
+   "early": {
+    "changes": [
+     2,
+     6
+    ],
+    "n": 97,
+    "share": {
+     "fixed standard": 0.14432989690721648,
+     "relative standard": 0.07216494845360824,
+     "graded amount": 0.18556701030927836,
+     "flat amount": 0.07216494845360824,
+     "limit on amount": 0.08247422680412371,
+     "round dependence": 0.5257731958762887,
+     "switching dependence": 0.0,
+     "history dependence": 0.32989690721649484,
+     "none of these": 0.0
+    }
+   },
+   "late": {
+    "changes": [
+     12,
+     20
+    ],
+    "n": 136,
+    "share": {
+     "fixed standard": 0.1323529411764706,
+     "relative standard": 0.03676470588235294,
+     "graded amount": 0.2647058823529412,
+     "flat amount": 0.058823529411764705,
+     "limit on amount": 0.07352941176470588,
+     "round dependence": 0.5,
+     "switching dependence": 0.022058823529411766,
+     "history dependence": 0.27941176470588236,
+     "none of these": 0.15441176470588236
+    }
+   }
+  },
+  "per_change": {
+   "changes": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20
+   ],
+   "rated": [
+    0,
+    20,
+    19,
+    19,
+    19,
+    20,
+    19,
+    19,
+    18,
+    18,
+    17,
+    17,
+    17,
+    18,
+    16,
+    16,
+    14,
+    12,
+    13,
+    13
+   ],
+   "count": {
+    "fixed standard": [
+     0,
+     0,
+     5,
+     7,
+     0,
+     2,
+     5,
+     3,
+     2,
+     4,
+     3,
+     1,
+     2,
+     3,
+     2,
+     3,
+     1,
+     2,
+     2,
+     2
+    ],
+    "relative standard": [
+     0,
+     1,
+     0,
+     2,
+     2,
+     2,
+     1,
+     1,
+     1,
+     3,
+     1,
+     1,
+     1,
+     1,
+     0,
+     0,
+     1,
+     0,
+     0,
+     1
+    ],
+    "graded amount": [
+     0,
+     3,
+     3,
+     4,
+     4,
+     4,
+     5,
+     4,
+     2,
+     1,
+     2,
+     2,
+     5,
+     6,
+     4,
+     6,
+     7,
+     3,
+     2,
+     1
+    ],
+    "flat amount": [
+     0,
+     1,
+     1,
+     1,
+     2,
+     2,
+     1,
+     0,
+     0,
+     1,
+     0,
+     0,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    "limit on amount": [
+     0,
+     2,
+     1,
+     2,
+     2,
+     1,
+     3,
+     1,
+     2,
+     3,
+     2,
+     2,
+     1,
+     0,
+     2,
+     2,
+     1,
+     1,
+     0,
+     1
+    ],
+    "round dependence": [
+     0,
+     11,
+     11,
+     8,
+     9,
+     12,
+     7,
+     9,
+     11,
+     8,
+     9,
+     10,
+     6,
+     7,
+     7,
+     8,
+     7,
+     6,
+     9,
+     8
+    ],
+    "switching dependence": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     1,
+     1,
+     1,
+     1,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "history dependence": [
+     0,
+     5,
+     6,
+     5,
+     9,
+     7,
+     5,
+     6,
+     8,
+     6,
+     6,
+     7,
+     6,
+     4,
+     3,
+     5,
+     4,
+     3,
+     2,
+     4
+    ],
+    "none of these": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     1,
+     2,
+     0,
+     1,
+     1,
+     0,
+     4,
+     4,
+     4,
+     2,
+     1,
+     3,
+     1,
+     2
+    ]
+   },
+   "share": {
+    "fixed standard": [
+     null,
+     0.0,
+     0.2631578947368421,
+     0.3684210526315789,
+     0.0,
+     0.1,
+     0.2631578947368421,
+     0.15789473684210525,
+     0.1111111111111111,
+     0.2222222222222222,
+     0.17647058823529413,
+     0.058823529411764705,
+     0.11764705882352941,
+     0.16666666666666666,
+     0.125,
+     0.1875,
+     0.07142857142857142,
+     0.16666666666666666,
+     0.15384615384615385,
+     0.15384615384615385
+    ],
+    "relative standard": [
+     null,
+     0.05,
+     0.0,
+     0.10526315789473684,
+     0.10526315789473684,
+     0.1,
+     0.05263157894736842,
+     0.05263157894736842,
+     0.05555555555555555,
+     0.16666666666666666,
+     0.058823529411764705,
+     0.058823529411764705,
+     0.058823529411764705,
+     0.05555555555555555,
+     0.0,
+     0.0,
+     0.07142857142857142,
+     0.0,
+     0.0,
+     0.07692307692307693
+    ],
+    "graded amount": [
+     null,
+     0.15,
+     0.15789473684210525,
+     0.21052631578947367,
+     0.21052631578947367,
+     0.2,
+     0.2631578947368421,
+     0.21052631578947367,
+     0.1111111111111111,
+     0.05555555555555555,
+     0.11764705882352941,
+     0.11764705882352941,
+     0.29411764705882354,
+     0.3333333333333333,
+     0.25,
+     0.375,
+     0.5,
+     0.25,
+     0.15384615384615385,
+     0.07692307692307693
+    ],
+    "flat amount": [
+     null,
+     0.05,
+     0.05263157894736842,
+     0.05263157894736842,
+     0.10526315789473684,
+     0.1,
+     0.05263157894736842,
+     0.0,
+     0.0,
+     0.05555555555555555,
+     0.0,
+     0.0,
+     0.058823529411764705,
+     0.05555555555555555,
+     0.0625,
+     0.0625,
+     0.07142857142857142,
+     0.08333333333333333,
+     0.07692307692307693,
+     0.07692307692307693
+    ],
+    "limit on amount": [
+     null,
+     0.1,
+     0.05263157894736842,
+     0.10526315789473684,
+     0.10526315789473684,
+     0.05,
+     0.15789473684210525,
+     0.05263157894736842,
+     0.1111111111111111,
+     0.16666666666666666,
+     0.11764705882352941,
+     0.11764705882352941,
+     0.058823529411764705,
+     0.0,
+     0.125,
+     0.125,
+     0.07142857142857142,
+     0.08333333333333333,
+     0.0,
+     0.07692307692307693
+    ],
+    "round dependence": [
+     null,
+     0.55,
+     0.5789473684210527,
+     0.42105263157894735,
+     0.47368421052631576,
+     0.6,
+     0.3684210526315789,
+     0.47368421052631576,
+     0.6111111111111112,
+     0.4444444444444444,
+     0.5294117647058824,
+     0.5882352941176471,
+     0.35294117647058826,
+     0.3888888888888889,
+     0.4375,
+     0.5,
+     0.5,
+     0.5,
+     0.6923076923076923,
+     0.6153846153846154
+    ],
+    "switching dependence": [
+     null,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.058823529411764705,
+     0.058823529411764705,
+     0.058823529411764705,
+     0.05555555555555555,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "history dependence": [
+     null,
+     0.25,
+     0.3157894736842105,
+     0.2631578947368421,
+     0.47368421052631576,
+     0.35,
+     0.2631578947368421,
+     0.3157894736842105,
+     0.4444444444444444,
+     0.3333333333333333,
+     0.35294117647058826,
+     0.4117647058823529,
+     0.35294117647058826,
+     0.2222222222222222,
+     0.1875,
+     0.3125,
+     0.2857142857142857,
+     0.25,
+     0.15384615384615385,
+     0.3076923076923077
+    ],
+    "none of these": [
+     null,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.05263157894736842,
+     0.10526315789473684,
+     0.0,
+     0.05555555555555555,
+     0.058823529411764705,
+     0.0,
+     0.23529411764705882,
+     0.2222222222222222,
+     0.25,
+     0.125,
+     0.07142857142857142,
+     0.25,
+     0.07692307692307693,
+     0.15384615384615385
+    ]
+   }
+  },
+  "selected_chain": {
+   "lineage": "pfoc-exp1-glm53-high-ext-20",
+   "selected": "pfoc-exp1-glm53-high-ext-20-v20",
+   "steps": [
+    {
+     "changes": 1,
+     "version": "pfoc-exp1-glm53-high-ext-20-v2",
+     "status": "scored",
+     "score": 632.0851,
+     "kept": true,
+     "best_so_far": 632.0851,
+     "kind": "first punishment",
+     "operation": "add",
+     "features": [
+      "fixed standard",
+      "graded amount"
+     ]
+    },
+    {
+     "changes": 2,
+     "version": "pfoc-exp1-glm53-high-ext-20-v3",
+     "status": "scored",
+     "score": 648.0275,
+     "kept": true,
+     "best_so_far": 648.0275,
+     "kind": "rated",
+     "operation": "add",
+     "features": [
+      "round dependence"
+     ]
+    },
+    {
+     "changes": 3,
+     "version": "pfoc-exp1-glm53-high-ext-20-v4",
+     "status": "scored",
+     "score": 649.9111,
+     "kept": true,
+     "best_so_far": 649.9111,
+     "kind": "rated",
+     "operation": "add",
+     "features": [
+      "fixed standard",
+      "graded amount"
+     ]
+    },
+    {
+     "changes": 4,
+     "version": "pfoc-exp1-glm53-high-ext-20-v5",
+     "status": "scored",
+     "score": 649.7356,
+     "kept": true,
+     "best_so_far": 649.7356,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "fixed standard"
+     ]
+    },
+    {
+     "changes": 5,
+     "version": "pfoc-exp1-glm53-high-ext-20-v6",
+     "status": "scored",
+     "score": 650.0581,
+     "kept": true,
+     "best_so_far": 650.0581,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "round dependence"
+     ]
+    },
+    {
+     "changes": 6,
+     "version": "pfoc-exp1-glm53-high-ext-20-v7",
+     "status": "scored",
+     "score": 650.3074,
+     "kept": true,
+     "best_so_far": 650.3074,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "round dependence"
+     ]
+    },
+    {
+     "changes": 7,
+     "version": "pfoc-exp1-glm53-high-ext-20-v8",
+     "status": "scored",
+     "score": 649.3996,
+     "kept": false,
+     "best_so_far": 650.3074,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "round dependence"
+     ]
+    },
+    {
+     "changes": 8,
+     "version": "pfoc-exp1-glm53-high-ext-20-v9",
+     "status": "scored",
+     "score": 651.0649,
+     "kept": true,
+     "best_so_far": 651.0649,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "graded amount"
+     ]
+    },
+    {
+     "changes": 9,
+     "version": "pfoc-exp1-glm53-high-ext-20-v10",
+     "status": "scored",
+     "score": 652.1685,
+     "kept": false,
+     "best_so_far": 651.0649,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "round dependence"
+     ]
+    },
+    {
+     "changes": 10,
+     "version": "pfoc-exp1-glm53-high-ext-20-v11",
+     "status": "scored",
+     "score": 651.7887,
+     "kept": false,
+     "best_so_far": 651.0649,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "round dependence"
+     ]
+    },
+    {
+     "changes": 11,
+     "version": "pfoc-exp1-glm53-high-ext-20-v12",
+     "status": "scored",
+     "score": 652.1093,
+     "kept": false,
+     "best_so_far": 651.0649,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "round dependence"
+     ]
+    },
+    {
+     "changes": 12,
+     "version": "pfoc-exp1-glm53-high-ext-20-v13",
+     "status": "scored",
+     "score": 651.3135,
+     "kept": false,
+     "best_so_far": 651.0649,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "round dependence"
+     ]
+    },
+    {
+     "changes": 13,
+     "version": "pfoc-exp1-glm53-high-ext-20-v14",
+     "status": "scored",
+     "score": 651.5841,
+     "kept": true,
+     "best_so_far": 651.5841,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "graded amount"
+     ]
+    },
+    {
+     "changes": 14,
+     "version": "pfoc-exp1-glm53-high-ext-20-v15",
+     "status": "scored",
+     "score": 652.7944,
+     "kept": true,
+     "best_so_far": 652.7944,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "round dependence"
+     ]
+    },
+    {
+     "changes": 15,
+     "version": "pfoc-exp1-glm53-high-ext-20-v16",
+     "status": "scored",
+     "score": 653.1197,
+     "kept": false,
+     "best_so_far": 652.7944,
+     "kind": "values only",
+     "operation": "modify",
+     "features": []
+    },
+    {
+     "changes": 16,
+     "version": "pfoc-exp1-glm53-high-ext-20-v17",
+     "status": "scored",
+     "score": 650.0957,
+     "kept": false,
+     "best_so_far": 652.7944,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "round dependence"
+     ]
+    },
+    {
+     "changes": 17,
+     "version": "pfoc-exp1-glm53-high-ext-20-v18",
+     "status": "scored",
+     "score": 652.1909,
+     "kept": false,
+     "best_so_far": 652.7944,
+     "kind": "values only",
+     "operation": "modify",
+     "features": []
+    },
+    {
+     "changes": 18,
+     "version": "pfoc-exp1-glm53-high-ext-20-v19",
+     "status": "scored",
+     "score": 652.0071,
+     "kept": false,
+     "best_so_far": 652.7944,
+     "kind": "values only",
+     "operation": "modify",
+     "features": []
+    },
+    {
+     "changes": 19,
+     "version": "pfoc-exp1-glm53-high-ext-20-v20",
+     "status": "scored",
+     "score": 653.865,
+     "kept": true,
+     "best_so_far": 653.865,
+     "kind": "values only",
+     "operation": "modify",
+     "features": []
+    },
+    {
+     "changes": 20,
+     "version": "pfoc-exp1-glm53-high-ext-20-v21",
+     "status": "scored",
+     "score": 652.9807,
+     "kept": false,
+     "best_so_far": 653.865,
+     "kind": "values only",
+     "operation": "modify",
+     "features": []
+    }
+   ],
+   "kept": [
+    {
+     "changes": 1,
+     "version": "pfoc-exp1-glm53-high-ext-20-v2",
+     "status": "scored",
+     "score": 632.0851,
+     "kept": true,
+     "best_so_far": 632.0851,
+     "kind": "first punishment",
+     "operation": "add",
+     "features": [
+      "fixed standard",
+      "graded amount"
+     ]
+    },
+    {
+     "changes": 2,
+     "version": "pfoc-exp1-glm53-high-ext-20-v3",
+     "status": "scored",
+     "score": 648.0275,
+     "kept": true,
+     "best_so_far": 648.0275,
+     "kind": "rated",
+     "operation": "add",
+     "features": [
+      "round dependence"
+     ]
+    },
+    {
+     "changes": 3,
+     "version": "pfoc-exp1-glm53-high-ext-20-v4",
+     "status": "scored",
+     "score": 649.9111,
+     "kept": true,
+     "best_so_far": 649.9111,
+     "kind": "rated",
+     "operation": "add",
+     "features": [
+      "fixed standard",
+      "graded amount"
+     ]
+    },
+    {
+     "changes": 4,
+     "version": "pfoc-exp1-glm53-high-ext-20-v5",
+     "status": "scored",
+     "score": 649.7356,
+     "kept": true,
+     "best_so_far": 649.7356,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "fixed standard"
+     ]
+    },
+    {
+     "changes": 5,
+     "version": "pfoc-exp1-glm53-high-ext-20-v6",
+     "status": "scored",
+     "score": 650.0581,
+     "kept": true,
+     "best_so_far": 650.0581,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "round dependence"
+     ]
+    },
+    {
+     "changes": 6,
+     "version": "pfoc-exp1-glm53-high-ext-20-v7",
+     "status": "scored",
+     "score": 650.3074,
+     "kept": true,
+     "best_so_far": 650.3074,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "round dependence"
+     ]
+    },
+    {
+     "changes": 8,
+     "version": "pfoc-exp1-glm53-high-ext-20-v9",
+     "status": "scored",
+     "score": 651.0649,
+     "kept": true,
+     "best_so_far": 651.0649,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "graded amount"
+     ]
+    },
+    {
+     "changes": 13,
+     "version": "pfoc-exp1-glm53-high-ext-20-v14",
+     "status": "scored",
+     "score": 651.5841,
+     "kept": true,
+     "best_so_far": 651.5841,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "graded amount"
+     ]
+    },
+    {
+     "changes": 14,
+     "version": "pfoc-exp1-glm53-high-ext-20-v15",
+     "status": "scored",
+     "score": 652.7944,
+     "kept": true,
+     "best_so_far": 652.7944,
+     "kind": "rated",
+     "operation": "modify",
+     "features": [
+      "round dependence"
+     ]
+    },
+    {
+     "changes": 19,
+     "version": "pfoc-exp1-glm53-high-ext-20-v20",
+     "status": "scored",
+     "score": 653.865,
+     "kept": true,
+     "best_so_far": 653.865,
+     "kind": "values only",
+     "operation": "modify",
+     "features": []
+    }
+   ],
+   "first_kept_touching": {
+    "fixed standard": 1,
+    "relative standard": null,
+    "graded amount": 1,
+    "flat amount": null,
+    "limit on amount": null,
+    "round dependence": 2,
+    "switching dependence": null,
+    "history dependence": null
+   }
+  }
+ }
+}

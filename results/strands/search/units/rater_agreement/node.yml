@@ -1,0 +1,9 @@
+type: unit
+description: >-
+  Comparison (e): agreement of the three raters (DeepSeek-V4.1, GLM-5.3, Mistral-5-flash) on
+  the features, separately for rule and change items: per feature Fleiss' kappa and the
+  pairwise agreement and Cohen's kappa; over all features the pooled Fleiss' kappa, the mean
+  of the features' kappas and exact feature-set agreement; the consistency of rated changes.
+inputs: [search/preprocess/agreement]
+outputs: [stats.json]
+awaits: the labelling outputs of the extended GLM-5.3 run (search/generate/labels)

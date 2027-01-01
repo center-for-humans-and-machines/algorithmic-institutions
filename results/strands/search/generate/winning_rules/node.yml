@@ -1,0 +1,13 @@
+type: generate
+description: >-
+  The two rules the policy finder selected (extended GLM-5.3 run), as the repository keeps
+  them for the handover: the rule YAMLs (parameters with their definitions and searched
+  ranges, and the code) and the values of their parameters,
+  configs/managers/rule_based/<stem>.yml and params/<stem>_best.json, described in
+  docs/handover/winning_rules.md. Not copied: read in place.
+in_repo: true
+outputs: [configs/managers/rule_based]
+params:
+  rules:
+    exp2: pfoc-exp2-glm53-high-ext-1-v19
+    exp1: pfoc-exp1-glm53-high-ext-20-v20

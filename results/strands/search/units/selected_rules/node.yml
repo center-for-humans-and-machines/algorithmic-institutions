@@ -1,0 +1,21 @@
+type: unit
+description: >-
+  The two rules the loop arrived at (the selected rules of the extended GLM-5.3 run): their
+  parameters with value, type, the agent's definition and the searched range, and their
+  code; and what follows from the code with these values, as stated in
+  docs/handover/winning_rules.md. Two groups: the target (a blend of the group's mean
+  contribution over the last 4 rounds and the norm, pulled towards the norm by pull) at
+  given group means; the punishment per point of shortfall in each round (rounds counted
+  from 0), zero in rounds 3, 7, ..., 23, after which players may switch groups; the round
+  from which the opening dose is gone; the shortfall that reaches the cap in round 0 and the
+  smallest shortfall punished once the dose is gone. One group: the rounds with punishment,
+  the dose per round, and the punishment (clamped to 0-30 and truncated, as the manager
+  does) by round and contribution. The game has 24 rounds and a punishment cap of 30.
+inputs: [search/preprocess/rules]
+outputs: [stats.json]
+params:
+  rounds: 24
+  cap: 30
+  group_means: [0, 5, 10, 15, 20]
+  table_rounds: [0, 4, 7, 8, 9, 10, 11]
+  table_contributions: [0, 2, 4, 6, 8, 10, 12, 14, 16, 17, 18, 20]
