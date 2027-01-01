@@ -34,8 +34,16 @@ PROMPTS = HERE / "prompts.json"
 def fitted(runs, version):
     """The fitted values of a version's parameters, or None."""
     path = (
-        Path(runs) / version["run"] / "chains" / version["chain"] / "versions"
-        / version["stem"] / "sims" / "sweep" / "final" / "sweep.json"
+        Path(runs)
+        / version["run"]
+        / "chains"
+        / version["chain"]
+        / "versions"
+        / version["stem"]
+        / "sims"
+        / "sweep"
+        / "final"
+        / "sweep.json"
     )
     if not path.exists():
         return None
@@ -49,14 +57,15 @@ def number(value):
     return str(int(value)) if float(value).is_integer() else f"{value:.4g}"
 
 
-def rule_text(version, values):
-    """The rule's parameters (with their fitted values, or without) and code."""
+def rule_text(version, values, definitions=True):
+    """The rule's parameters (with their fitted values, or without; with the
+    agent's definitions, or without) and code."""
     lines = ["The rule's parameters:"]
     for name, spec in (version["params"] or {}).items():
         head = f"  {name} ({spec.get('type')})"
         if values is not None:
             head += f" = {number(values[name])}"
-        lines.append(f"{head}: {spec.get('definition', '')}")
+        lines.append(f"{head}: {spec.get('definition', '')}" if definitions else head)
     if not version["params"]:
         lines.append("  none")
     lines += ["", "The rule's code:"]
@@ -67,18 +76,23 @@ def rule_text(version, values):
 def items_of(version, values, prompts):
     """[{"id", "version_id", "variant", "style", "prompt"}] of one version."""
     items = []
-    for variant in ("with_values", "without_values"):
+    for variant in prompts.get("variants", ["with_values", "without_values"]):
         if variant == "with_values" and (
             values is None or set(values) != set(version["params"] or {})
         ):
             continue
-        rule = rule_text(version, values if variant == "with_values" else None)
+        rule = rule_text(
+            version,
+            values if variant == "with_values" else None,
+            prompts.get("param_definitions", True),
+        )
         for style in prompts["styles"]:
             prompt = (
                 prompts["shared"]
                 .replace("{game}", prompts["games"][version["setting"]])
                 .replace("{values}", prompts["values"][variant])
                 .replace("{style}", style["text"])
+                .replace("{example}", prompts.get("examples", {}).get(variant, ""))
                 .replace("{rule}", rule)
             )
             items.append(
@@ -127,6 +141,7 @@ def main():
     key = parser.add_mutually_exclusive_group()
     key.add_argument("--key-file")
     key.add_argument("--key-env")
+    parser.add_argument("--prompts", default=str(PROMPTS))
     parser.add_argument("--first", nargs="*", default=[])
     parser.add_argument("--shard", default="0/1", help="i/n: every n-th version")
     parser.add_argument("--workers", type=int, default=16)
@@ -134,7 +149,7 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="print one prompt")
     args = parser.parse_args()
 
-    raw = PROMPTS.read_bytes()
+    raw = Path(args.prompts).read_bytes()
     sha, prompts = hashlib.sha256(raw).hexdigest(), json.loads(raw)
     versions = read_jsonl(args.versions)
     versions.sort(key=lambda v: v["stem"] not in args.first)
@@ -190,9 +205,7 @@ def main():
         list(pool.map(one, todo))
     print(
         "summary "
-        + json.dumps(
-            {"written": count[0], "invalid": count[1], "failed": len(failed)}
-        ),
+        + json.dumps({"written": count[0], "invalid": count[1], "failed": len(failed)}),
         flush=True,
     )
     sys.exit(1 if failed else 0)

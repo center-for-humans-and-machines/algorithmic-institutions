@@ -1,0 +1,23 @@
+{
+ "shared": "Write the punishment rule below for the group members who play under it, in the form of the example: a title and five numbered sections in plain words. {values} State only what the code does, count rounds from 1 (the code's `t` starts at 0), and use no parameter or variable names.\n\nExample:\n{example}\n\nThe rule:\n{rule}\n",
+ "variants": [
+  "with_values"
+ ],
+ "param_definitions": false,
+ "values": {
+  "with_values": "Write the fitted values into the text, rounded where that helps."
+ },
+ "examples": {
+  "with_values": "Punishment rule of your governor\n1. Standard. Your contribution is compared with a fixed level of 12 points.\n2. Punishment. For every point below 12 you receive 2 punishment tokens. At 12 or above you receive none.\n3. Course of the game. The rule is the same in every round.\n4. Exceptions. Nobody is punished in round 24. A member who does not contribute in time is not punished.\n5. Limits. Tokens are whole numbers from 0 to 30; fractions are dropped."
+ },
+ "games": {
+  "exp1": "",
+  "exp2": ""
+ },
+ "styles": [
+  {
+   "name": "sections",
+   "text": ""
+  }
+ ]
+}

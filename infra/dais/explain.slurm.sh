@@ -12,7 +12,8 @@
 #   sbatch $N -J pf_explain -o $S/logs/%x.%j.out --export=$E,EXPLAIN_SHARD=0/2 infra/dais/explain.slurm.sh
 #   sbatch $N -J pf_explain -o $S/logs/%x.%j.out --export=$E,EXPLAIN_SHARD=1/2 infra/dais/explain.slurm.sh
 #
-# EXPLAIN_SHARD i/n: every n-th version (one job per shard); EXPLAIN_FIRST:
+# EXPLAIN_PROMPTS: another prompts file (default prompts.json), with its own
+# LABEL_OUT. EXPLAIN_SHARD i/n: every n-th version (one job per shard); EXPLAIN_FIRST:
 # stems asked first, separated by spaces. Texts go to
 # LABEL_OUT/<model tag>.<i>of<n>.jsonl.
 #
@@ -121,7 +122,8 @@ python3 scripts/policy_finder/explain/explain.py --base-url "$SERVER_URL" \
   --key-file "$SERVER_KEY_FILE" --model "$MODEL" --versions "$LABEL_VERSIONS" \
   --runs "$EXPLAIN_RUNS" --out "$LABEL_OUT/$MODEL_TAG.${EXPLAIN_SHARD//\//of}.jsonl" \
   --shard "$EXPLAIN_SHARD" --workers "${LABEL_WORKERS:-20}" \
-  --max-tokens "${LABEL_MAX_TOKENS:-16384}" ${EXPLAIN_FIRST:+--first $EXPLAIN_FIRST} &
+  --max-tokens "${LABEL_MAX_TOKENS:-16384}" ${EXPLAIN_PROMPTS:+--prompts "$EXPLAIN_PROMPTS"} \
+  ${EXPLAIN_FIRST:+--first $EXPLAIN_FIRST} &
 RATE_PID=$!
 watch_server &
 BG_PIDS+=($!)
