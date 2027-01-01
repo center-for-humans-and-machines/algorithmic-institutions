@@ -91,7 +91,7 @@
    "type": "preprocess",
    "strand": "search",
    "path": "results/strands/search/preprocess/citations",
-   "description": "The works the notes of each labelled version cite (references.py of the labelling), one row per version and cited work, with the resolved record (the authors' last names, number of authors, year, title, DOI, found or not); a version that cites nothing has one row with source none (the notes say so) or absent (no References section) and no work.",
+   "description": "The works the notes of each labelled version cite (references.py of the labelling), one row per version and cited work, with the resolved record (the authors' last names, number of authors, year, title, DOI, found or not); a version that cites nothing has one row with source none (the notes say so) or absent (no References section) and no work. checked is the class of the citation in the hand check (citation_checks.tsv).",
    "inputs": [
     "search/generate/labels"
    ],
@@ -319,7 +319,7 @@
    "type": "unit",
    "strand": "search",
    "path": "results/strands/search/units/works_cited",
-   "description": "Comparison (e): the works the agents' notes cite, extended GLM-5.3 run, per experiment and mode. Of the labelled versions, how many name any source; per resolved work (citation variants merged), the number and share of versions whose notes list it and the number of chains; the most cited works (params top), labelled as in a reference list. Per version the number of distinct works its notes list: the median over all versions and over those naming any, and the number and share of versions naming none.",
+   "description": "Comparison (e): the works the agents' notes cite, extended GLM-5.3 run, per experiment and mode. Of the labelled versions, how many name any source; per resolved work (citation variants merged), the number and share of versions whose notes list it and the number of chains; the most cited works (params top), labelled as in a reference list. Per version the number of distinct works its notes list: the median over all versions and over those naming any, and the number and share of versions naming none. The hand check of the citations (citation_checks.tsv): per class (real, altered_title, untraceable, fragment) the number and share of citations and the number of versions with one.",
    "inputs": [
     "search/preprocess/citations",
     "search/preprocess/versions"

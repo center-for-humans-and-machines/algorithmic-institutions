@@ -39,6 +39,17 @@ budget ran out during the first run; the lookup was completed on 2026-12-31
 after its reset). Citations found nowhere (64 of 187 works) are kept as
 unresolved strings and counted by their normalised text.
 
+`citation_checks.tsv` is a hand check of the citations (2027-01-01, by Claude from its
+knowledge of the literature, with web searches for eight uncertain titles; not yet
+checked by a person). It covers every citation no database matched (64) and every
+matched citation whose cited title differs from the matched record's (screened from
+the 155 matched with a similarity below 0.95). Classes: `real` (the work exists as
+cited; a comment, an edition or a review record kept it from matching), `altered_title`
+(authors and year of a real paper, the title changed or partly made up),
+`untraceable` (no such publication found) and `fragment` (part of a broken line,
+not a citation). Matched citations not in the file count as real. The counts are in
+the unit `works_cited` (`checked`).
+
 Full outputs (versions.jsonl, the raw ratings, references.tsv, works.json, the
 lookup cache, sample.json for the human check, the job logs):
 `s3://chm-algorithmic-institutions/policy_finder/labels/glm53-ext-2026-12-31/`;

@@ -8,4 +8,5 @@ def test_works_get_their_records(frames):
     )
     unresolved = citations[citations.work == "unresolved:someone"].iloc[0]
     assert not unresolved.found and unresolved.title.startswith("Someone")
+    assert unresolved.checked == "untraceable" and (fehr.checked == "real").all()
     assert citations.work.isna().sum() == len(citations) - 4

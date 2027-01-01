@@ -21,6 +21,9 @@ def test_works_are_counted_per_version_and_chain(frames):
     assert (top["versions"], top["chains"]) == (3, 1)
     assert top["share"] == pytest.approx(3 / 9)
     assert stats["zero_shot"]["absent"] == 4
+    checked = chains["checked"]
+    assert chains["citations"] == 4
+    assert (checked["real"]["citations"], checked["untraceable"]["versions"]) == (3, 1)
 
 
 @pytest.mark.parametrize(

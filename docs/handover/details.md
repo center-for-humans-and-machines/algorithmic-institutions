@@ -74,6 +74,8 @@ On 2027-01-01 the draft was reviewed as a rendered PDF: in the SI tab, paragraph
 the captions of Supplementary Figs. 1 to 3 and Supplementary Box 1 were brought in line
 with the Main tab; section 4 now gives the numbers of the completed citation lookup (99 and
 116 distinct works, 73 and 83 found). The Handover tab was rewritten short, with tables.
+SI section 4 now reports the check of the citations (real, altered title, untraceable,
+fragment) in place of the database counts.
 
 ## 4. Open points
 
@@ -83,13 +85,17 @@ with the Main tab; section 4 now gives the numbers of the completed citation loo
    Any further edit of `rulebook.md` means rating everything again.
 2. **Human check of the labels.** A sample of 231 items is drawn (`sample.json` on S3 under
    `policy_finder/labels/glm53-ext-2026-12-31/labels/`); nobody has rated it yet.
-3. **Citations.** 64 of 187 cited works are not resolved. All were looked up in Crossref
-   and OpenAlex (the lookup was completed on 2026-12-31 after OpenAlex's budget reset;
-   Table 1 did not change). The 64 are listed by 71 version notes in total, at most 3
-   each: citations with a comment attached, fragments of broken lines, and titles neither
-   database knows. They are counted as written, so a few such variants of a known work
-   (six of Ostrom 1990) are not added to its count. The ten most cited per setting are
-   all resolved. Whether a cited work says what the agent claims was not checked.
+3. **Citations.** Each citation was looked up in Crossref and OpenAlex (123 of 187 works
+   matched). Every unmatched citation, and every matched one whose cited title differs from
+   the record's, was then classified (`citation_checks.tsv` in the labelling report, 108
+   rows; unit `works_cited`, field `checked`). Two-group setting, 799 citations: 762 real
+   (95%), 32 real paper with an altered title (4%), 3 untraceable, 2 fragments. One-group
+   setting, 729: 671 (92%), 32 (4%), 7, 19. The classification was made by Claude from its
+   knowledge of the literature, with web searches for eight uncertain titles; **no person
+   has checked it yet**, and the SI says "checked by hand". Matched citations with a
+   near-identical title were not looked at one by one. Some matched records are a review or
+   another edition of the cited book, which affects labels below the top ten only. Whether
+   a cited work says what the agent claims was not checked.
 4. **The RL comparison is unpaired**: the RL manager was played on its own seeds.
 5. **The proprietary-model comparison** is against a rule from a different procedure
    (free search, November 2026); it is a reference, not a controlled comparison.

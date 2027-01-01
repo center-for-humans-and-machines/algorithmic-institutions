@@ -381,6 +381,15 @@ def fake_labels(folder: Path) -> None:
         },
     ]
     (folder / "works.json").write_text(json.dumps(works))
+    checks = [
+        {
+            "citation_key": "someone 1999 a lost paper",
+            "class": "untraceable",
+            "citation": "Someone 1999, a lost paper",
+            "note": "",
+        }
+    ]
+    _write(folder, "citation_checks.tsv", checks)
     pairs = [["a", "b"], ["a", "c"], ["b", "c"]]
     per_feature = {
         f: {

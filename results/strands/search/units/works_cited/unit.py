@@ -7,6 +7,7 @@ from shared import style
 from shared.sources import select
 from shared.vocabulary import EXPERIMENTS, MODES
 
+CLASSES = ["real", "altered_title", "untraceable", "fragment"]
 MAX_NAMED = 5  # authors named in a label; more get 'et al.'
 
 
@@ -55,6 +56,15 @@ def group(cited: pd.DataFrame, top: int) -> dict:
         "median_works_citing": per_version[per_version > 0].median(),
         "works": int(works.work.nunique()),
         "found": int(works.drop_duplicates("work").found.sum()),
+        "citations": len(works),
+        "checked": {
+            name: {
+                "citations": int((works.checked == name).sum()),
+                "share": (works.checked == name).mean(),
+                "versions": int(works[works.checked == name].stem.nunique()),
+            }
+            for name in CLASSES
+        },
         "top": [
             {
                 "work": work,

@@ -81,7 +81,7 @@ uv run pytest                                                      # here
 
 Once the labelling outputs exist (branch `handover-labeling`,
 `scripts/policy_finder/labeling/`: `aggregate.py` and `references.py` with `--out-dir`),
-copy `labels.tsv`, `agreement.json`, `references.tsv` and `works.json` to
+copy `labels.tsv`, `agreement.json`, `references.tsv`, `works.json` and `citation_checks.tsv` to
 `data/search/labels/`, then:
 
 ```sh

@@ -6,7 +6,9 @@ description: >-
   chains; the most cited works (params top),
   labelled as in a reference list. Per version the number of distinct works its notes list:
   the median over all versions and over those naming any, and the number and share of
-  versions naming none.
+  versions naming none. The hand check of the citations (citation_checks.tsv): per class
+  (real, altered_title, untraceable, fragment) the number and share of citations and the
+  number of versions with one.
 inputs: [search/preprocess/citations, search/preprocess/versions]
 outputs: [stats.json]
 awaits: the labelling outputs of the extended GLM-5.3 run (search/generate/labels)
